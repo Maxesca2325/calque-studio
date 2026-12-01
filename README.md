@@ -6,7 +6,6 @@ Phase 1 : éditeur web mobile-first + serveur MCP + moteur de rendu partagé.
 ## Lancer
 
 ```bash
-cd studio
 npm install
 npm run dev          # éditeur http://localhost:5173 (+ API/MCP sur :8787)
 ```
@@ -18,6 +17,19 @@ Version « prod » (un seul port) : `npm run build && npm start` → http://loca
   Pour une IA dans le cloud (claude.ai), expose le port avec un tunnel HTTPS et protège-le :
   `STUDIO_TOKEN=un-secret PUBLIC_URL=https://ton-tunnel npm start` (l'IA envoie `Authorization: Bearer un-secret`,
   le navigateur s'ouvre une fois avec `?token=un-secret`).
+
+## Mettre en ligne (Render, gratuit)
+
+[![Deploy to Render](https://render.com/images/deploy-to-render-button.svg)](https://render.com/deploy?repo=https://github.com/Maxesca2325/calque-studio)
+
+1. Clique le bouton ci-dessus, connecte-toi à Render avec GitHub et autorise l'accès au dépôt `calque-studio`.
+2. Valide « Apply » : Render construit l'image (`Dockerfile`, ~3-5 min) et donne une adresse `https://calque-studio-xxxx.onrender.com`.
+3. Le mot de passe est généré automatiquement : Render → calque-studio → **Environment** → `STUDIO_TOKEN`.
+4. Ouvre l'adresse sur ton téléphone et entre le mot de passe (il est mémorisé). L'accueil affiche l'adresse MCP
+   complète à coller dans Claude (Paramètres → Connecteurs → Ajouter un connecteur personnalisé).
+
+Limites du plan gratuit : le service s'endort après 15 min sans visite (réveil ~30 s) et le disque n'est pas permanent
+(les projets peuvent disparaître lors d'un redéploiement : exporte tes designs).
 
 Variables : `PORT` (8787), `HOST` (0.0.0.0), `PUBLIC_URL`, `STUDIO_TOKEN`, `STUDIO_DATA` (dossier `data/`).
 
