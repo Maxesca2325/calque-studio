@@ -6,15 +6,20 @@ import { getCanvasPreset, genericPreset, type Rect } from '../core/presets';
 import { textContentRect } from '../core/render';
 import { layerBounds } from '../core/geometry';
 import { registerFonts, KNOWN_FONTS } from './fonts';
-import { preloadImages, getLoadedImage } from './assets';
+import type { Assets } from './assets';
 import type { Ctx } from '../core/text';
 import type { RGBA } from '../core/color';
 
 registerFonts();
 
+// One runtime per process, so the renderer reads images from the runtime's asset store.
+let assets: Assets | null = null;
+export function useAssets(a: Assets) { assets = a; }
+const preloadImages = async (srcs: string[]) => { await assets?.preload(srcs); };
+
 const env: RenderEnv = {
   createCanvas: (w, h) => createCanvas(w, h) as never,
-  getImage: (src) => getLoadedImage(src) as unknown as CanvasImageSource | undefined,
+  getImage: (src) => assets?.get(src) as unknown as CanvasImageSource | undefined,
 };
 
 export type ImageFormat = 'png' | 'jpeg' | 'webp';

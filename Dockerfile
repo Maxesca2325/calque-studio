@@ -10,7 +10,8 @@ COPY --chown=node package.json package-lock.json ./
 RUN npm ci --include=dev
 
 COPY --chown=node . .
-RUN npx vite build && mkdir -p data
+# Hosts that can't store binary files in git (Hugging Face) get the fonts at build time.
+RUN ([ -f fonts/anton-400.ttf ] || node scripts/fetch-fonts.mjs) && npx vite build && mkdir -p data
 
 ENV HOST=0.0.0.0 PORT=8787 STUDIO_DATA=/home/node/app/data
 EXPOSE 8787

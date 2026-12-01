@@ -65,7 +65,7 @@ export function Editor({ id, meta, onBack }: { id: string; meta: Meta; onBack: (
   }, [toast]);
   const onError = useCallback((m: string) => toast({ kind: 'error', text: m }), [toast]);
 
-  const p = useProject(id, onAgent, onError);
+  const p = useProject(id, meta.realtime, onAgent, onError);
   undoRef.current = p.undo;
   const doc = p.doc;
   const selected = doc?.layers.find((l) => l.id === selectedId) ?? null;

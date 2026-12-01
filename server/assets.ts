@@ -1,9 +1,9 @@
 import { createHash } from 'node:crypto';
-import { mkdir, writeFile, access } from 'node:fs/promises';
-import { join } from 'node:path';
 import { loadImage, type Image } from '@napi-rs/canvas';
-import { ASSETS_DIR, safeJoin } from './paths';
+import type { FileStorage } from './files';
+import { MIME_BY_EXT } from './files';
 
+// Hosted functions reject request bodies above ~4.5 MB; the editor downsizes photos before upload.
 export const MAX_ASSET_BYTES = 15 * 1024 * 1024;
 
 function sniff(buf: Buffer): string | null {
@@ -16,42 +16,44 @@ function sniff(buf: Buffer): string | null {
 
 export interface StoredAsset { src: string; width: number; height: number; bytes: number }
 
-export async function saveAsset(buf: Buffer): Promise<StoredAsset> {
-  if (buf.length > MAX_ASSET_BYTES) throw new Error(`Image too large (max ${MAX_ASSET_BYTES / 1024 / 1024} MB)`);
-  const ext = sniff(buf);
-  if (!ext) throw new Error('Unsupported image: PNG, JPEG, WebP or GIF only');
-  const name = `${createHash('sha1').update(buf).digest('hex').slice(0, 20)}.${ext}`;
-  await mkdir(ASSETS_DIR, { recursive: true });
-  const dest = join(ASSETS_DIR, name);
-  try { await access(dest); } catch { await writeFile(dest, buf); }
-  const img = await loadImage(buf);
-  return { src: `/assets/${name}`, width: img.width, height: img.height, bytes: buf.length };
-}
+export class Assets {
+  private images = new Map<string, Image>();
+  constructor(private files: FileStorage) {}
 
-export async function importFromUrl(url: string): Promise<StoredAsset> {
-  const u = new URL(url);
-  if (u.protocol !== 'https:' && u.protocol !== 'http:') throw new Error('Only http(s) URLs');
-  const h = u.hostname.replace(/^\[|\]$/g, '');
-  if (h === 'localhost' || /^(127\.|10\.|192\.168\.|169\.254\.|172\.(1[6-9]|2\d|3[01])\.|0\.|::1$|f[cd]|fe80)/i.test(h)) {
-    throw new Error('Private network addresses are not allowed');
+  async save(buf: Buffer): Promise<StoredAsset> {
+    if (buf.length > MAX_ASSET_BYTES) throw new Error(`Image too large (max ${MAX_ASSET_BYTES / 1024 / 1024} MB)`);
+    const ext = sniff(buf);
+    if (!ext) throw new Error('Unsupported image: PNG, JPEG, WebP or GIF only');
+    const img = await loadImage(buf);
+    const name = `${createHash('sha1').update(buf).digest('hex').slice(0, 20)}.${ext}`;
+    await this.files.put('asset', name, MIME_BY_EXT[ext], buf, { width: img.width, height: img.height });
+    const src = `/assets/${name}`;
+    this.images.set(src, img);
+    return { src, width: img.width, height: img.height, bytes: buf.length };
   }
-  const res = await fetch(u, { signal: AbortSignal.timeout(20000), redirect: 'follow' });
-  if (!res.ok) throw new Error(`Download failed: HTTP ${res.status}`);
-  const len = Number(res.headers.get('content-length') ?? 0);
-  if (len > MAX_ASSET_BYTES) throw new Error('Image too large');
-  return saveAsset(Buffer.from(await res.arrayBuffer()));
+
+  async importFromUrl(url: string): Promise<StoredAsset> {
+    const u = new URL(url);
+    if (u.protocol !== 'https:' && u.protocol !== 'http:') throw new Error('Only http(s) URLs');
+    const h = u.hostname.replace(/^\[|\]$/g, '');
+    if (h === 'localhost' || /^(127\.|10\.|192\.168\.|169\.254\.|172\.(1[6-9]|2\d|3[01])\.|0\.|::1$|f[cd]|fe80)/i.test(h)) {
+      throw new Error('Private network addresses are not allowed');
+    }
+    const res = await fetch(u, { signal: AbortSignal.timeout(20000), redirect: 'follow' });
+    if (!res.ok) throw new Error(`Download failed: HTTP ${res.status}`);
+    if (Number(res.headers.get('content-length') ?? 0) > MAX_ASSET_BYTES) throw new Error('Image too large');
+    return this.save(Buffer.from(await res.arrayBuffer()));
+  }
+
+  /** Loads every asset src into the in-memory cache used by the server renderer. */
+  async preload(srcs: string[]) {
+    await Promise.all(srcs.map(async (src) => {
+      if (this.images.has(src) || !src.startsWith('/assets/')) return;
+      const f = await this.files.get('asset', src.slice('/assets/'.length));
+      if (!f) return;
+      try { this.images.set(src, await loadImage(f.data)); } catch { /* reported as missing_image */ }
+    }));
+  }
+
+  get = (src: string) => this.images.get(src);
 }
-
-const images = new Map<string, Image>();
-
-/** Loads every asset src into the in-memory cache used by the server renderer. */
-export async function preloadImages(srcs: string[]) {
-  await Promise.all(srcs.map(async (src) => {
-    if (images.has(src) || !src.startsWith('/assets/')) return;
-    const file = safeJoin(ASSETS_DIR, src.slice('/assets/'.length));
-    if (!file) return;
-    try { images.set(src, await loadImage(file)); } catch { /* reported as missing_image by the renderer */ }
-  }));
-}
-
-export const getLoadedImage = (src: string) => images.get(src);

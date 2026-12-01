@@ -10,7 +10,9 @@ export interface Meta {
   textStyles: TextStylePreset[];
   palettes: Palette[];
   mcpUrl: string;
+  realtime: Realtime;
 }
+export type Realtime = { type: 'sse' } | { type: 'supabase'; url: string; key: string };
 export interface ProjectSummary {
   id: string; name: string; preset: string | null; width: number; height: number;
   layers: number; version: number; updatedAt: string;
@@ -70,13 +72,88 @@ export const api = {
   redo: (id: string) => call<{ ok: boolean }>(`/api/projects/${id}/redo`, { method: 'POST' }),
   issues: (id: string) => call<Issue[]>(`/api/projects/${id}/issues`),
   log: (id: string) => call<Commit[]>(`/api/projects/${id}/log`),
-  upload: (file: Blob) => call<{ src: string; width: number; height: number }>('/api/assets', { method: 'POST', body: file }),
-  events(id: string, onEvent: (e: DocEvent) => void, onStatus: (online: boolean) => void) {
-    const token = getToken();
-    const es = new EventSource(`/api/projects/${id}/events${token ? `?token=${encodeURIComponent(token)}` : ''}`);
-    es.onmessage = (m) => onEvent(JSON.parse(m.data));
-    es.onopen = () => onStatus(true);
-    es.onerror = () => onStatus(false);
-    return () => es.close();
+  upload: async (file: Blob) => call<{ src: string; width: number; height: number }>('/api/assets', { method: 'POST', body: await shrinkForUpload(file) }),
+  events(id: string, realtime: Realtime, onEvent: (e: DocEvent) => void, onStatus: (online: boolean) => void) {
+    if (realtime.type === 'sse') {
+      const token = getToken();
+      const es = new EventSource(`/api/projects/${id}/events${token ? `?token=${encodeURIComponent(token)}` : ''}`);
+      es.onmessage = (m) => onEvent(JSON.parse(m.data));
+      es.onopen = () => onStatus(true);
+      es.onerror = () => onStatus(false);
+      return () => es.close();
+    }
+    return hostedEvents(id, realtime, onEvent, onStatus);
   },
 };
+
+/**
+ * Hosted mode: the server can't hold connections open, so it pings a public Supabase
+ * broadcast channel (version only) and the editor fetches the protected state. A slow
+ * poll covers dropped sockets.
+ */
+function hostedEvents(id: string, rt: { url: string; key: string }, onEvent: (e: DocEvent) => void, onStatus: (online: boolean) => void) {
+  let last = -1;
+  let stopped = false;
+  let running: Promise<void> | null = null;
+  let again = false;
+  const pull = async () => {
+    try {
+      const ev = await call<DocEvent>(`/api/projects/${id}`);
+      onStatus(true);
+      if (ev.doc.version > last) {
+        const first = last < 0;
+        last = ev.doc.version;
+        onEvent(first ? { ...ev, commit: null } : ev);
+      }
+    } catch { onStatus(false); }
+  };
+  const trigger = () => {
+    if (stopped) return;
+    if (running) { again = true; return; }
+    running = pull().finally(() => { running = null; if (again) { again = false; trigger(); } });
+  };
+
+  let ws: WebSocket | null = null;
+  let beat = 0;
+  let ref = 1;
+  const connect = () => {
+    if (stopped) return;
+    ws = new WebSocket(`${rt.url.replace(/^http/, 'ws')}/realtime/v1/websocket?apikey=${encodeURIComponent(rt.key)}&vsn=1.0.0`);
+    ws.onopen = () => {
+      ws!.send(JSON.stringify({ topic: `realtime:calque:${id}`, event: 'phx_join', payload: { config: { broadcast: { self: false } } }, ref: String(ref++) }));
+      beat = window.setInterval(() => ws?.send(JSON.stringify({ topic: 'phoenix', event: 'heartbeat', payload: {}, ref: String(ref++) })), 25000);
+      trigger();
+    };
+    ws.onmessage = (m) => { if (JSON.parse(m.data).event === 'broadcast') trigger(); };
+    ws.onclose = () => { window.clearInterval(beat); if (!stopped) window.setTimeout(connect, 2000); };
+  };
+  connect();
+  trigger();
+  const poll = window.setInterval(() => { if (document.visibilityState === 'visible') trigger(); }, 5000);
+  const onVisible = () => { if (document.visibilityState === 'visible') trigger(); };
+  document.addEventListener('visibilitychange', onVisible);
+  return () => {
+    stopped = true;
+    window.clearInterval(poll);
+    window.clearInterval(beat);
+    document.removeEventListener('visibilitychange', onVisible);
+    ws?.close();
+  };
+}
+
+const MAX_UPLOAD = 3.5 * 1024 * 1024;
+const MAX_SIDE = 2560;
+
+/** Phone photos often exceed what hosted functions accept: downscale big ones before upload. */
+async function shrinkForUpload(file: Blob): Promise<Blob> {
+  if (file.size <= MAX_UPLOAD || file.type === 'image/gif') return file;
+  const bmp = await createImageBitmap(file);
+  const k = Math.min(1, MAX_SIDE / Math.max(bmp.width, bmp.height));
+  const c = document.createElement('canvas');
+  c.width = Math.round(bmp.width * k);
+  c.height = Math.round(bmp.height * k);
+  c.getContext('2d')!.drawImage(bmp, 0, 0, c.width, c.height);
+  bmp.close();
+  const type = file.type === 'image/png' ? 'image/png' : 'image/jpeg';
+  return new Promise((resolve) => c.toBlob((b) => resolve(b ?? file), type, 0.9));
+}

@@ -4,7 +4,7 @@ import { join } from 'node:path';
 import { Document, SCHEMA_VERSION, type Background } from '../core/schema';
 import { applyOps, type ApplyResult, type Operation } from '../core/ops';
 import { getCanvasPreset } from '../core/presets';
-import { PROJECTS_DIR } from './paths';
+import type { Rest } from './supabase';
 
 export type Origin = 'user' | 'agent';
 
@@ -23,19 +23,13 @@ export interface DocEvent {
   canRedo: boolean;
 }
 
-interface Entry {
-  doc: Document;
-  past: { doc: Document; commit: Commit }[];
-  future: { doc: Document; commit: Commit }[];
-  log: Commit[];
-  listeners: Set<(e: DocEvent) => void>;
-  saving: Promise<void>;
+export interface ProjectSummary {
+  id: string; name: string; preset: string | null; width: number; height: number;
+  layers: number; version: number; updatedAt: string;
 }
 
 export class ConflictError extends Error {}
 export class NotFoundError extends Error {}
-
-const HISTORY = 100;
 
 export interface CreateInput {
   name?: string;
@@ -45,147 +39,276 @@ export interface CreateInput {
   background?: Background;
 }
 
-export class Store {
+export type MutateResult = ApplyResult & { commit: Commit };
+
+export interface Store {
+  /** Live updates in-process (local server). Hosted stores notify through realtime broadcast instead. */
+  readonly live: boolean;
+  list(): Promise<ProjectSummary[]>;
+  create(input: CreateInput, origin: Origin): Promise<Document>;
+  doc(id: string): Promise<Document>;
+  /** Current document, undo/redo availability and the latest commit. */
+  state(id: string): Promise<DocEvent>;
+  log(id: string): Promise<Commit[]>;
+  mutate(id: string, ops: Operation[], origin: Origin, baseVersion?: number): Promise<MutateResult>;
+  undo(id: string, origin: Origin): Promise<{ doc: Document; undone: Commit } | null>;
+  redo(id: string, origin: Origin): Promise<{ doc: Document; undone: Commit } | null>;
+  remove(id: string): Promise<void>;
+  subscribe?(id: string, fn: (e: DocEvent) => void): () => void;
+  flush?(): Promise<void>;
+}
+
+// ------------------------------------------------------------------ shared record logic
+
+interface Step { doc: Document; commit: Commit }
+interface Rec { doc: Document; history: { past: Step[]; future: Step[] }; log: Commit[] }
+
+const HISTORY = 40;
+const LOG = 200;
+
+function newDoc(input: CreateInput): Document {
+  const preset = getCanvasPreset(input.preset);
+  if (input.preset && !preset) throw new Error(`Unknown format "${input.preset}". Use list_formats.`);
+  const width = input.width ?? preset?.width;
+  const height = input.height ?? preset?.height;
+  if (!width || !height) throw new Error('Give a format preset or width + height');
+  const now = new Date().toISOString();
+  return Document.parse({
+    schemaVersion: SCHEMA_VERSION,
+    id: 'p_' + randomBytes(5).toString('hex'),
+    name: input.name?.trim() || preset?.label || 'Sans titre',
+    preset: preset?.id ?? null,
+    canvas: { width, height, background: input.background ?? { type: 'solid', color: '#ffffff' } },
+    layers: [],
+    version: 0,
+    createdAt: now,
+    updatedAt: now,
+  });
+}
+
+function commitOps(rec: Rec, ops: Operation[], origin: Origin, baseVersion?: number): { rec: Rec; res: MutateResult } {
+  if (baseVersion !== undefined && baseVersion !== rec.doc.version) {
+    throw new ConflictError(`Version conflict: project is at version ${rec.doc.version}, you sent base_version ${baseVersion}. Re-read it with get_project.`);
+  }
+  const res = applyOps(rec.doc, ops);
+  const now = new Date().toISOString();
+  const commit: Commit = { version: rec.doc.version + 1, origin, summary: res.summary, changed: [...res.created, ...res.changed], at: now };
+  const doc = { ...res.doc, version: commit.version, updatedAt: now };
+  return {
+    rec: {
+      doc,
+      history: { past: [...rec.history.past, { doc: rec.doc, commit }].slice(-HISTORY), future: [] },
+      log: [...rec.log, commit].slice(-LOG),
+    },
+    res: { ...res, doc, commit },
+  };
+}
+
+function travel(rec: Rec, dir: 'undo' | 'redo', origin: Origin) {
+  const from = dir === 'undo' ? rec.history.past : rec.history.future;
+  const step = from[from.length - 1];
+  if (!step) return null;
+  const now = new Date().toISOString();
+  const commit: Commit = {
+    version: rec.doc.version + 1, origin,
+    summary: [`${dir === 'undo' ? 'annulé' : 'rétabli'} : ${step.commit.summary.join(', ')}`],
+    changed: step.commit.changed, at: now,
+  };
+  // Version keeps increasing so clients never mistake an undo for a stale update.
+  const doc = { ...step.doc, version: commit.version, updatedAt: now };
+  const moved = { doc: rec.doc, commit: step.commit };
+  const history = dir === 'undo'
+    ? { past: rec.history.past.slice(0, -1), future: [...rec.history.future, moved] }
+    : { past: [...rec.history.past, moved], future: rec.history.future.slice(0, -1) };
+  return { rec: { doc, history, log: [...rec.log, commit].slice(-LOG) }, doc, undone: step.commit, commit };
+}
+
+const summarize = (doc: Document): ProjectSummary => ({
+  id: doc.id, name: doc.name, preset: doc.preset, width: doc.canvas.width, height: doc.canvas.height,
+  layers: doc.layers.length, version: doc.version, updatedAt: doc.updatedAt,
+});
+
+const eventOf = (rec: Rec, commit: Commit | null): DocEvent => ({
+  doc: rec.doc, commit, canUndo: rec.history.past.length > 0, canRedo: rec.history.future.length > 0,
+});
+
+// ------------------------------------------------------------------ local files (PC)
+
+interface Entry { rec: Rec; listeners: Set<(e: DocEvent) => void>; saving: Promise<void> }
+
+export class FileStore implements Store {
+  readonly live = true;
   private entries = new Map<string, Entry>();
-  private loaded = false;
+  private loaded: Promise<void> | null = null;
 
-  async load() {
-    if (this.loaded) return;
-    await mkdir(PROJECTS_DIR, { recursive: true });
-    for (const f of await readdir(PROJECTS_DIR)) {
-      if (!f.endsWith('.json')) continue;
-      try {
-        const raw = JSON.parse(await readFile(join(PROJECTS_DIR, f), 'utf8'));
-        const doc = Document.parse(raw.doc);
-        this.entries.set(doc.id, this.entry(doc, raw.log ?? []));
-      } catch (e) {
-        console.warn(`Skipping unreadable project ${f}: ${(e as Error).message}`);
+  constructor(private dir: string) {}
+
+  private load() {
+    this.loaded ??= (async () => {
+      await mkdir(this.dir, { recursive: true });
+      for (const f of await readdir(this.dir)) {
+        if (!f.endsWith('.json')) continue;
+        try {
+          const raw = JSON.parse(await readFile(join(this.dir, f), 'utf8'));
+          const doc = Document.parse(raw.doc);
+          this.entries.set(doc.id, { rec: { doc, history: { past: [], future: [] }, log: raw.log ?? [] }, listeners: new Set(), saving: Promise.resolve() });
+        } catch (e) {
+          console.warn(`Skipping unreadable project ${f}: ${(e as Error).message}`);
+        }
       }
-    }
-    this.loaded = true;
+    })();
+    return this.loaded;
   }
 
-  private entry(doc: Document, log: Commit[] = []): Entry {
-    return { doc, past: [], future: [], log, listeners: new Set(), saving: Promise.resolve() };
-  }
-
-  private get(id: string) {
+  private async get(id: string) {
+    await this.load();
     const e = this.entries.get(id);
     if (!e) throw new NotFoundError(`Project "${id}" not found. Use list_projects.`);
     return e;
   }
 
-  private persist(e: Entry) {
-    const body = JSON.stringify({ doc: e.doc, log: e.log.slice(-50) });
-    e.saving = e.saving.then(() => writeFile(join(PROJECTS_DIR, `${e.doc.id}.json`), body)).catch((err) => {
-      console.error('Save failed', err);
-    });
-  }
-
-  private emit(e: Entry, commit: Commit | null) {
-    const ev: DocEvent = { doc: e.doc, commit, canUndo: e.past.length > 0, canRedo: e.future.length > 0 };
+  private save(e: Entry, commit: Commit | null) {
+    const body = JSON.stringify({ doc: e.rec.doc, log: e.rec.log.slice(-50) });
+    e.saving = e.saving.then(() => writeFile(join(this.dir, `${e.rec.doc.id}.json`), body)).catch((err) => console.error('Save failed', err));
+    const ev = eventOf(e.rec, commit);
     for (const fn of e.listeners) fn(ev);
   }
 
-  list() {
-    return [...this.entries.values()]
-      .map(({ doc }) => ({
-        id: doc.id, name: doc.name, preset: doc.preset, width: doc.canvas.width, height: doc.canvas.height,
-        layers: doc.layers.length, version: doc.version, updatedAt: doc.updatedAt,
-      }))
-      .sort((a, b) => b.updatedAt.localeCompare(a.updatedAt));
+  async list() {
+    await this.load();
+    return [...this.entries.values()].map((e) => summarize(e.rec.doc)).sort((a, b) => b.updatedAt.localeCompare(a.updatedAt));
   }
 
-  create(input: CreateInput, origin: Origin): Document {
-    const preset = getCanvasPreset(input.preset);
-    if (input.preset && !preset) throw new Error(`Unknown format "${input.preset}". Use list_formats.`);
-    const width = input.width ?? preset?.width;
-    const height = input.height ?? preset?.height;
-    if (!width || !height) throw new Error('Give a format preset or width + height');
-    const now = new Date().toISOString();
-    const doc = Document.parse({
-      schemaVersion: SCHEMA_VERSION,
-      id: 'p_' + randomBytes(5).toString('hex'),
-      name: input.name?.trim() || preset?.label || 'Sans titre',
-      preset: preset?.id ?? null,
-      canvas: { width, height, background: input.background ?? { type: 'solid', color: '#ffffff' } },
-      layers: [],
-      version: 0,
-      createdAt: now,
-      updatedAt: now,
-    });
-    const e = this.entry(doc, [{ version: 0, origin, summary: ['création'], changed: [], at: now }]);
+  async create(input: CreateInput, origin: Origin) {
+    await this.load();
+    const doc = newDoc(input);
+    const e: Entry = {
+      rec: { doc, history: { past: [], future: [] }, log: [{ version: 0, origin, summary: ['création'], changed: [], at: doc.createdAt }] },
+      listeners: new Set(), saving: Promise.resolve(),
+    };
     this.entries.set(doc.id, e);
-    this.persist(e);
+    this.save(e, null);
     return doc;
   }
 
-  doc(id: string) { return this.get(id).doc; }
-  log(id: string) { return this.get(id).log; }
-  state(id: string): DocEvent {
-    const e = this.get(id);
-    return { doc: e.doc, commit: null, canUndo: e.past.length > 0, canRedo: e.future.length > 0 };
+  async doc(id: string) { return (await this.get(id)).rec.doc; }
+  async log(id: string) { return (await this.get(id)).rec.log; }
+  async state(id: string) { const e = await this.get(id); return eventOf(e.rec, e.rec.log[e.rec.log.length - 1] ?? null); }
+
+  async mutate(id: string, ops: Operation[], origin: Origin, baseVersion?: number) {
+    const e = await this.get(id);
+    const { rec, res } = commitOps(e.rec, ops, origin, baseVersion);
+    e.rec = rec;
+    this.save(e, res.commit);
+    return res;
   }
 
-  mutate(id: string, ops: Operation[], origin: Origin, baseVersion?: number): ApplyResult & { commit: Commit } {
-    const e = this.get(id);
-    if (baseVersion !== undefined && baseVersion !== e.doc.version) {
-      throw new ConflictError(`Version conflict: project is at version ${e.doc.version}, you sent base_version ${baseVersion}. Re-read it with get_project.`);
-    }
-    const res = applyOps(e.doc, ops);
-    const now = new Date().toISOString();
-    const commit: Commit = {
-      version: e.doc.version + 1, origin, summary: res.summary, changed: [...res.created, ...res.changed], at: now,
-    };
-    e.past.push({ doc: e.doc, commit });
-    if (e.past.length > HISTORY) e.past.shift();
-    e.future = [];
-    e.doc = { ...res.doc, version: commit.version, updatedAt: now };
-    e.log.push(commit);
-    if (e.log.length > 200) e.log.splice(0, e.log.length - 200);
-    this.persist(e);
-    this.emit(e, commit);
-    return { ...res, doc: e.doc, commit };
+  private async move(id: string, dir: 'undo' | 'redo', origin: Origin) {
+    const e = await this.get(id);
+    const t = travel(e.rec, dir, origin);
+    if (!t) return null;
+    e.rec = t.rec;
+    this.save(e, t.commit);
+    return { doc: t.doc, undone: t.undone };
   }
-
-  private travel(id: string, dir: 'undo' | 'redo', origin: Origin) {
-    const e = this.get(id);
-    const from = dir === 'undo' ? e.past : e.future;
-    const to = dir === 'undo' ? e.future : e.past;
-    const step = from.pop();
-    if (!step) return null;
-    to.push({ doc: e.doc, commit: step.commit });
-    const now = new Date().toISOString();
-    const commit: Commit = {
-      version: e.doc.version + 1, origin,
-      summary: [`${dir === 'undo' ? 'annulé' : 'rétabli'} : ${step.commit.summary.join(', ')}`],
-      changed: step.commit.changed, at: now,
-    };
-    // Version keeps increasing so clients never mistake an undo for a stale update.
-    e.doc = { ...step.doc, version: commit.version, updatedAt: now };
-    e.log.push(commit);
-    this.persist(e);
-    this.emit(e, commit);
-    return { doc: e.doc, undone: step.commit };
-  }
-
-  undo(id: string, origin: Origin) { return this.travel(id, 'undo', origin); }
-  redo(id: string, origin: Origin) { return this.travel(id, 'redo', origin); }
+  undo(id: string, origin: Origin) { return this.move(id, 'undo', origin); }
+  redo(id: string, origin: Origin) { return this.move(id, 'redo', origin); }
 
   async remove(id: string) {
-    const e = this.get(id);
+    const e = await this.get(id);
     this.entries.delete(id);
     await e.saving;
-    await rm(join(PROJECTS_DIR, `${id}.json`), { force: true });
+    await rm(join(this.dir, `${id}.json`), { force: true });
   }
 
   subscribe(id: string, fn: (e: DocEvent) => void) {
-    const e = this.get(id);
+    const e = this.entries.get(id);
+    if (!e) throw new NotFoundError(`Project "${id}" not found.`);
     e.listeners.add(fn);
-    return () => e.listeners.delete(fn);
+    return () => { e.listeners.delete(fn); };
   }
 
   async flush() {
     await Promise.all([...this.entries.values()].map((e) => e.saving));
+  }
+}
+
+// ------------------------------------------------------------------ Supabase (online)
+
+interface Row { id: string; doc: Document; version: number; history: Rec['history']; log: Commit[] }
+
+export class SupabaseStore implements Store {
+  readonly live = false;
+  constructor(private db: Rest) {}
+
+  static topic = (id: string) => `calque:${id}`;
+
+  private async row(id: string): Promise<Row> {
+    const [r] = await this.db.select<Row>('projects', `id=eq.${encodeURIComponent(id)}&select=id,doc,version,history,log`);
+    if (!r) throw new NotFoundError(`Project "${id}" not found. Use list_projects.`);
+    return r;
+  }
+
+  /** Compare-and-swap on version: concurrent writers (user + agent) replay on the newest state. */
+  private async write<T>(id: string, change: (rec: Rec) => { rec: Rec; out: T } | null): Promise<T | null> {
+    for (let attempt = 0; attempt < 6; attempt++) {
+      const r = await this.row(id);
+      const next = change({ doc: r.doc, history: r.history ?? { past: [], future: [] }, log: r.log ?? [] });
+      if (!next) return null;
+      const saved = await this.db.update<Row>('projects', `id=eq.${encodeURIComponent(id)}&version=eq.${r.version}`, {
+        doc: next.rec.doc, version: next.rec.doc.version, name: next.rec.doc.name, preset: next.rec.doc.preset,
+        history: next.rec.history, log: next.rec.log, updated_at: next.rec.doc.updatedAt,
+      });
+      if (saved.length) {
+        await this.db.broadcast(SupabaseStore.topic(id), 'commit', { version: next.rec.doc.version });
+        return next.out;
+      }
+    }
+    throw new ConflictError('The project is being edited too fast by several clients; retry.');
+  }
+
+  async list() {
+    const rows = await this.db.select<{ doc: Document }>('projects', 'select=doc&order=updated_at.desc&limit=200');
+    return rows.map((r) => summarize(r.doc));
+  }
+
+  async create(input: CreateInput, origin: Origin) {
+    const doc = newDoc(input);
+    await this.db.insert('projects', {
+      id: doc.id, name: doc.name, preset: doc.preset, doc, version: 0,
+      history: { past: [], future: [] }, log: [{ version: 0, origin, summary: ['création'], changed: [], at: doc.createdAt }],
+      updated_at: doc.updatedAt,
+    });
+    return doc;
+  }
+
+  async doc(id: string) { return (await this.row(id)).doc; }
+  async log(id: string) { return (await this.row(id)).log ?? []; }
+  async state(id: string) {
+    const r = await this.row(id);
+    const rec: Rec = { doc: r.doc, history: r.history ?? { past: [], future: [] }, log: r.log ?? [] };
+    return eventOf(rec, rec.log[rec.log.length - 1] ?? null);
+  }
+
+  async mutate(id: string, ops: Operation[], origin: Origin, baseVersion?: number) {
+    const out = await this.write(id, (rec) => {
+      const { rec: next, res } = commitOps(rec, ops, origin, baseVersion);
+      return { rec: next, out: res };
+    });
+    return out!;
+  }
+
+  private move(id: string, dir: 'undo' | 'redo', origin: Origin) {
+    return this.write(id, (rec) => {
+      const t = travel(rec, dir, origin);
+      return t && { rec: t.rec, out: { doc: t.doc, undone: t.undone } };
+    });
+  }
+  undo(id: string, origin: Origin) { return this.move(id, 'undo', origin); }
+  redo(id: string, origin: Origin) { return this.move(id, 'redo', origin); }
+
+  async remove(id: string) {
+    await this.row(id);
+    await this.db.remove('projects', `id=eq.${encodeURIComponent(id)}`);
   }
 }

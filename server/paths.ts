@@ -1,7 +1,9 @@
 import { join, dirname, resolve, sep } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
-export const ROOT = join(dirname(fileURLToPath(import.meta.url)), '..');
+// The hosted bundle sets __CALQUE_ROOT__ to its own folder, where fonts/ is copied next to it.
+export const ROOT = (globalThis as { __CALQUE_ROOT__?: string }).__CALQUE_ROOT__
+  ?? join(dirname(fileURLToPath(import.meta.url)), '..');
 export const DATA = process.env.STUDIO_DATA ?? join(ROOT, 'data');
 export const FONTS_DIR = join(ROOT, 'fonts');
 export const ASSETS_DIR = join(DATA, 'assets');

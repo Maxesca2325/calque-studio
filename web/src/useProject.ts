@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import type { Document, Layer } from '../../core/schema';
 import { applyOps, type Operation } from '../../core/ops';
-import { api, type Commit, type DocEvent } from './api';
+import { api, type Commit, type DocEvent, type Realtime } from './api';
 
 interface Pending { ops: Operation[]; version?: number }
 
@@ -11,7 +11,7 @@ export interface Transient { id: string; props: Record<string, unknown> }
  * The displayed document = latest server document + this client's ops not yet echoed
  * back + the gesture in progress. Agent edits arriving mid-gesture are rebased under it.
  */
-export function useProject(id: string, onAgentCommit: (c: Commit) => void, onError: (m: string) => void) {
+export function useProject(id: string, realtime: Realtime, onAgentCommit: (c: Commit) => void, onError: (m: string) => void) {
   const [server, setServer] = useState<DocEvent | null>(null);
   const [pending, setPending] = useState<Pending[]>([]);
   const [transient, setTransient] = useState<Transient | null>(null);
@@ -20,12 +20,12 @@ export function useProject(id: string, onAgentCommit: (c: Commit) => void, onErr
   const agentRef = useRef(onAgentCommit);
   agentRef.current = onAgentCommit;
 
-  useEffect(() => api.events(id, (ev) => {
+  useEffect(() => api.events(id, realtime, (ev) => {
     serverVersion.current = ev.doc.version;
     setServer(ev);
     setPending((p) => p.filter((x) => x.version === undefined || x.version > ev.doc.version));
     if (ev.commit?.origin === 'agent') agentRef.current(ev.commit);
-  }, setOnline), [id]);
+  }, setOnline), [id, realtime]);
 
   const base = useMemo(() => {
     if (!server) return null;

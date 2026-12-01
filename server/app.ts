@@ -8,14 +8,14 @@ import { StreamableHTTPServerTransport } from '@modelcontextprotocol/sdk/server/
 import { Operation, OpError } from '../core/ops';
 import { Background } from '../core/schema';
 import { CANVAS_PRESETS, TEXT_STYLE_PRESETS, PALETTES } from '../core/presets';
-import { Store, ConflictError, NotFoundError } from './store';
+import { ConflictError, NotFoundError } from './store';
 import { buildMcpServer } from './mcp';
 import { FONT_CATALOGUE } from './fonts';
-import { saveAsset, MAX_ASSET_BYTES } from './assets';
-import { analyze } from './renderer';
-import { ASSETS_DIR, EXPORTS_DIR, FONTS_DIR, WEB_DIST, safeJoin } from './paths';
-
-export interface AppOptions { store: Store; publicUrl: string; token?: string }
+import { MAX_ASSET_BYTES } from './assets';
+import { analyze, useAssets } from './renderer';
+import { FONTS_DIR, WEB_DIST, safeJoin } from './paths';
+import { SupabaseError } from './supabase';
+import type { Runtime } from './runtime';
 
 const MIME: Record<string, string> = {
   '.html': 'text/html; charset=utf-8', '.js': 'text/javascript', '.css': 'text/css', '.json': 'application/json',
@@ -71,7 +71,11 @@ const CreateBody = z.object({
 });
 const OpsBody = z.object({ ops: z.array(Operation).min(1).max(200), baseVersion: z.number().int().optional() });
 
-export function createApp({ store, publicUrl, token }: AppOptions) {
+/** Request handler shared by the local server and the hosted (serverless) function. */
+export function createHandler(rt: Runtime) {
+  const { store, publicUrl, token, files } = rt;
+  useAssets(rt.assets);
+
   const authorized = (req: IncomingMessage, url: URL) => {
     if (!token) return true;
     const given = (req.headers.authorization?.replace(/^Bearer\s+/i, '') ?? url.searchParams.get('token') ?? '');
@@ -86,7 +90,7 @@ export function createApp({ store, publicUrl, token }: AppOptions) {
       return;
     }
     const body = await readJson(req);
-    const server = buildMcpServer({ store, publicUrl });
+    const server = buildMcpServer(rt);
     const transport = new StreamableHTTPServerTransport({ sessionIdGenerator: undefined, enableJsonResponse: true });
     res.on('close', () => { void transport.close(); void server.close(); });
     await server.connect(transport);
@@ -100,41 +104,41 @@ export function createApp({ store, publicUrl, token }: AppOptions) {
     if (parts[0] === 'meta' && m === 'GET') {
       return send(res, 200, {
         fonts: FONT_CATALOGUE, formats: CANVAS_PRESETS, textStyles: TEXT_STYLE_PRESETS, palettes: PALETTES,
-        mcpUrl: `${publicUrl}/mcp`,
+        mcpUrl: `${publicUrl}/mcp`, realtime: rt.realtime,
       });
     }
     if (parts[0] === 'assets' && m === 'POST') {
-      return send(res, 201, await saveAsset(await readBody(req, MAX_ASSET_BYTES)));
+      return send(res, 201, await rt.assets.save(await readBody(req, MAX_ASSET_BYTES)));
     }
     if (parts[0] !== 'projects') throw new HttpError(404, 'Not found');
 
     const id = parts[1];
     const action = parts[2];
     if (!id) {
-      if (m === 'GET') return send(res, 200, store.list());
-      if (m === 'POST') return send(res, 201, store.create(CreateBody.parse(await readJson(req)), 'user'));
+      if (m === 'GET') return send(res, 200, await store.list());
+      if (m === 'POST') return send(res, 201, await store.create(CreateBody.parse(await readJson(req)), 'user'));
     } else if (!action) {
-      if (m === 'GET') return send(res, 200, store.state(id));
+      if (m === 'GET') return send(res, 200, await store.state(id));
       if (m === 'DELETE') { await store.remove(id); return send(res, 200, { ok: true }); }
     } else if (action === 'ops' && m === 'POST') {
       const body = OpsBody.parse(await readJson(req));
-      const r = store.mutate(id, body.ops, 'user', body.baseVersion);
+      const r = await store.mutate(id, body.ops, 'user', body.baseVersion);
       return send(res, 200, { version: r.doc.version, created: r.created });
     } else if ((action === 'undo' || action === 'redo') && m === 'POST') {
-      const r = action === 'undo' ? store.undo(id, 'user') : store.redo(id, 'user');
+      const r = action === 'undo' ? await store.undo(id, 'user') : await store.redo(id, 'user');
       return send(res, 200, { ok: !!r });
     } else if (action === 'issues' && m === 'GET') {
-      return send(res, 200, (await analyze(store.doc(id))).issues);
+      return send(res, 200, (await analyze(await store.doc(id))).issues);
     } else if (action === 'log' && m === 'GET') {
-      return send(res, 200, store.log(id).slice(-50).reverse());
-    } else if (action === 'events' && m === 'GET') {
-      const first = store.state(id);
+      return send(res, 200, (await store.log(id)).slice(-50).reverse());
+    } else if (action === 'events' && m === 'GET' && store.subscribe) {
+      const first = await store.state(id);
       res.writeHead(200, {
         'content-type': 'text/event-stream', 'cache-control': 'no-store', connection: 'keep-alive',
         'x-accel-buffering': 'no',
       });
       const push = (ev: unknown) => res.write(`data: ${JSON.stringify(ev)}\n\n`);
-      push(first);
+      push({ ...first, commit: null });
       const off = store.subscribe(id, push);
       const beat = setInterval(() => res.write(': ping\n\n'), 25000);
       req.on('close', () => { off(); clearInterval(beat); });
@@ -143,8 +147,22 @@ export function createApp({ store, publicUrl, token }: AppOptions) {
     throw new HttpError(404, 'Not found');
   }
 
-  return createServer(async (req, res) => {
+  async function serveStored(res: ServerResponse, kind: 'asset' | 'export', name: string) {
+    const f = await files.get(kind, name);
+    if (!f) throw new HttpError(404, 'Not found');
+    res.writeHead(200, {
+      'content-type': f.mime, 'content-length': f.data.length, 'x-content-type-options': 'nosniff',
+      // Asset names are content hashes, so they never change.
+      'cache-control': kind === 'asset' ? 'public, max-age=31536000, immutable' : 'no-store',
+    });
+    res.end(f.data);
+  }
+
+  return async (req: IncomingMessage, res: ServerResponse) => {
     const url = new URL(req.url ?? '/', 'http://local');
+    // Hosted rewrites pass the original path in __p.
+    const rewritten = url.searchParams.get('__p');
+    if (rewritten) { url.pathname = rewritten; url.searchParams.delete('__p'); }
     try {
       const p = url.pathname;
       if (p === '/api/health') return send(res, 200, { ok: true });
@@ -154,14 +172,10 @@ export function createApp({ store, publicUrl, token }: AppOptions) {
         return await handleApi(req, res, url);
       }
       if (req.method !== 'GET' && req.method !== 'HEAD') throw new HttpError(405, 'Method not allowed');
-      const files: [string, string, string][] = [
-        ['/fonts/', FONTS_DIR, 'public, max-age=31536000, immutable'],
-        ['/assets/', ASSETS_DIR, 'public, max-age=31536000, immutable'],
-        ['/exports/', EXPORTS_DIR, 'no-store'],
-      ];
-      const dir = files.find(([prefix]) => p.startsWith(prefix));
-      if (dir) {
-        if (await serveFile(res, dir[1], p.slice(dir[0].length), dir[2])) return;
+      if (p.startsWith('/assets/')) return await serveStored(res, 'asset', p.slice(8));
+      if (p.startsWith('/exports/')) return await serveStored(res, 'export', p.slice(9));
+      if (p.startsWith('/fonts/')) {
+        if (await serveFile(res, FONTS_DIR, p.slice(7), 'public, max-age=31536000, immutable')) return;
         throw new HttpError(404, 'Not found');
       }
       if (p !== '/' && await serveFile(res, WEB_DIST, p.slice(1), 'public, max-age=3600')) return;
@@ -173,11 +187,13 @@ export function createApp({ store, publicUrl, token }: AppOptions) {
         : e instanceof NotFoundError ? 404
         : e instanceof ConflictError ? 409
         : e instanceof OpError || e instanceof z.ZodError ? 422
+        : e instanceof SupabaseError ? 502
         : 500;
       const message = e instanceof z.ZodError ? e.issues.map((i) => `${i.path.join('.')}: ${i.message}`).join('; ') : (e as Error).message;
-      if (status === 500) console.error(e);
+      if (status >= 500) console.error(e);
       send(res, status, { error: { code: status === 422 ? 'VALIDATION_ERROR' : status === 409 ? 'CONFLICT' : 'ERROR', message: status === 500 ? 'Server error' : message } });
     }
-  });
+  };
 }
 
+export const createApp = (rt: Runtime) => createServer(createHandler(rt));

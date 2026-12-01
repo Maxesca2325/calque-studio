@@ -1,6 +1,4 @@
 import { z } from 'zod';
-import { mkdir, writeFile } from 'node:fs/promises';
-import { join } from 'node:path';
 import { createCanvas } from '@napi-rs/canvas';
 import { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
 import { Operation, OpError } from '../core/ops';
@@ -9,13 +7,11 @@ import { CANVAS_PRESETS, TEXT_STYLE_PRESETS, PALETTES } from '../core/presets';
 import { DESIGN_GUIDELINES } from '../core/guidelines';
 import { layoutText, type Ctx } from '../core/text';
 import { TextLayer } from '../core/schema';
-import { Store, ConflictError, NotFoundError } from './store';
+import { ConflictError, NotFoundError } from './store';
+import type { Runtime } from './runtime';
 import { renderToBuffer, lint, layerMetrics, analyze, drawGuides } from './renderer';
 import { FONT_CATALOGUE } from './fonts';
-import { importFromUrl, saveAsset } from './assets';
-import { EXPORTS_DIR } from './paths';
 
-export interface McpContext { store: Store; publicUrl: string }
 
 const json = (data: unknown) => ({ content: [{ type: 'text' as const, text: JSON.stringify(data, null, 1) }] });
 const fail = (message: string) => ({ isError: true, content: [{ type: 'text' as const, text: message }] });
@@ -43,7 +39,7 @@ image: src (from import_image), fit(cover|contain|fill), radius, flipX, stroke, 
 Paint: {type:"solid",color} | {type:"linear",angle,stops:[{offset,color}]} | {type:"radial",stops}
 Colors: "#rrggbb", "#rrggbbaa", "rgba(r,g,b,a)".`;
 
-export function buildMcpServer({ store, publicUrl }: McpContext) {
+export function buildMcpServer({ store, publicUrl, assets, files }: Runtime) {
   const server = new McpServer(
     { name: 'calque-studio', version: '0.1.0' },
     { instructions: DESIGN_GUIDELINES },
@@ -87,7 +83,7 @@ export function buildMcpServer({ store, publicUrl }: McpContext) {
     title: 'List projects',
     description: 'Projects in the editor, most recently edited first.',
     annotations: { readOnlyHint: true },
-  }, async () => json(store.list().map((p) => ({ ...p, editorUrl: editorUrl(p.id) }))));
+  }, async () => guard(async () => json((await store.list()).map((p) => ({ ...p, editorUrl: editorUrl(p.id) })))));
 
   server.registerTool('create_project', {
     title: 'Create project',
@@ -100,7 +96,7 @@ export function buildMcpServer({ store, publicUrl }: McpContext) {
       background: Background.optional().describe('Default solid white'),
     },
   }, async ({ name, format, width, height, background }) => guard(async () => {
-    const doc = store.create({ name, preset: format, width, height, background }, 'agent');
+    const doc = await store.create({ name, preset: format, width, height, background }, 'agent');
     const preset = CANVAS_PRESETS.find((p) => p.id === doc.preset);
     return json({
       projectId: doc.id, editorUrl: editorUrl(doc.id), version: doc.version, canvas: doc.canvas,
@@ -114,7 +110,7 @@ export function buildMcpServer({ store, publicUrl }: McpContext) {
     description: 'Full scene graph (canvas + ordered layers, index 0 = bottom) and current version. The user may have edited it by hand: re-read before editing after a pause.',
     inputSchema: { project_id: z.string() },
     annotations: { readOnlyHint: true },
-  }, async ({ project_id }) => guard(async () => json(store.doc(project_id))));
+  }, async ({ project_id }) => guard(async () => json(await store.doc(project_id))));
 
   server.registerTool('batch_mutate_layers', {
     title: 'Edit layers (batch)',
@@ -128,7 +124,7 @@ ${LAYER_REFERENCE}`,
       base_version: z.number().int().optional().describe('If set, fails when the project changed since (user edits)'),
     },
   }, async ({ project_id, operations, base_version }) => guard(async () => {
-    const res = store.mutate(project_id, operations, 'agent', base_version);
+    const res = await store.mutate(project_id, operations, 'agent', base_version);
     const { issues } = await analyze(res.doc);
     return json({
       version: res.doc.version, created: res.created, changed: res.changed, removed: res.removed,
@@ -146,7 +142,7 @@ ${LAYER_REFERENCE}`,
     },
     annotations: { readOnlyHint: true },
   }, async ({ project_id, size, guides }) => guard(async () => {
-    const doc = store.doc(project_id);
+    const doc = await store.doc(project_id);
     const scale = size / Math.max(doc.canvas.width, doc.canvas.height);
     const { buffer, result, canvas } = await renderToBuffer(doc, scale, 'png');
     let png = buffer;
@@ -209,7 +205,7 @@ ${LAYER_REFERENCE}`,
     },
   }, async ({ url, data_base64 }) => guard(async () => {
     if (!url && !data_base64) return fail('Give url or data_base64');
-    const asset = url ? await importFromUrl(url) : await saveAsset(Buffer.from(data_base64!, 'base64'));
+    const asset = url ? await assets.importFromUrl(url) : await assets.save(Buffer.from(data_base64!, 'base64'));
     return json(asset);
   }));
 
@@ -222,11 +218,10 @@ ${LAYER_REFERENCE}`,
       scale: z.number().min(0.25).max(4).default(1),
     },
   }, async ({ project_id, format, scale }) => guard(async () => {
-    const doc = store.doc(project_id);
+    const doc = await store.doc(project_id);
     const { buffer, result } = await renderToBuffer(doc, scale, format);
-    await mkdir(EXPORTS_DIR, { recursive: true });
     const file = `${doc.id}-v${doc.version}-${scale}x.${format === 'jpeg' ? 'jpg' : format}`;
-    await writeFile(join(EXPORTS_DIR, file), buffer);
+    await files.put('export', file, `image/${format}`, buffer);
     const issues = lint(doc, result);
     return json({
       url: `${publicUrl}/exports/${file}`, width: Math.round(doc.canvas.width * scale), height: Math.round(doc.canvas.height * scale),
@@ -239,7 +234,7 @@ ${LAYER_REFERENCE}`,
     description: 'Undoes the last change on the project (whoever made it).',
     inputSchema: { project_id: z.string() },
   }, async ({ project_id }) => guard(async () => {
-    const r = store.undo(project_id, 'agent');
+    const r = await store.undo(project_id, 'agent');
     return r ? json({ version: r.doc.version, undone: r.undone.summary }) : fail('Nothing to undo');
   }));
 
@@ -248,7 +243,7 @@ ${LAYER_REFERENCE}`,
     description: 'Redoes the last undone change.',
     inputSchema: { project_id: z.string() },
   }, async ({ project_id }) => guard(async () => {
-    const r = store.redo(project_id, 'agent');
+    const r = await store.redo(project_id, 'agent');
     return r ? json({ version: r.doc.version, redone: r.undone.summary }) : fail('Nothing to redo');
   }));
 

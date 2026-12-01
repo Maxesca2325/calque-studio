@@ -7,18 +7,18 @@ import type { AddressInfo } from 'node:net';
 import type { Server } from 'node:http';
 
 process.env.STUDIO_DATA = await mkdtemp(join(tmpdir(), 'calque-test-'));
-const { Store } = await import('./store');
+const { createRuntime } = await import('./runtime');
 const { createApp } = await import('./app');
 const { Client } = await import('@modelcontextprotocol/sdk/client/index.js');
 const { StreamableHTTPClientTransport } = await import('@modelcontextprotocol/sdk/client/streamableHttp.js');
 
 let server: Server;
 let base = '';
-const store = new Store();
+const rt = createRuntime({ STUDIO_STORAGE: 'file', STUDIO_TOKEN: 'secret', PUBLIC_URL: 'http://test' });
+const store = rt.store;
 
 before(async () => {
-  await store.load();
-  server = createApp({ store, publicUrl: 'http://test', token: 'secret' });
+  server = createApp(rt);
   await new Promise<void>((r) => server.listen(0, '127.0.0.1', r));
   base = `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
 });
@@ -26,7 +26,7 @@ before(async () => {
 after(async () => {
   server.closeAllConnections();
   server.close();
-  await store.flush();
+  await store.flush?.();
   await rm(process.env.STUDIO_DATA!, { recursive: true, force: true });
 });
 

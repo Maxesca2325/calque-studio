@@ -1,7 +1,7 @@
 # Calque Studio
 
 Éditeur de design en vrais calques (miniatures, posts, stories, flyers), pilotable à la main **et** par une IA via MCP.
-Phase 1 : éditeur web mobile-first + serveur MCP + moteur de rendu partagé.
+Phase 1 : éditeur web mobile-first + serveur MCP + moteur de rendu partagé, en ligne sur Vercel + Supabase.
 
 ## Lancer
 
@@ -18,20 +18,30 @@ Version « prod » (un seul port) : `npm run build && npm start` → http://loca
   `STUDIO_TOKEN=un-secret PUBLIC_URL=https://ton-tunnel npm start` (l'IA envoie `Authorization: Bearer un-secret`,
   le navigateur s'ouvre une fois avec `?token=un-secret`).
 
-## Mettre en ligne (Render, gratuit)
+## Mettre en ligne (Vercel + Supabase, gratuit, sans carte)
 
-[![Deploy to Render](https://render.com/images/deploy-to-render-button.svg)](https://render.com/deploy?repo=https://github.com/Maxesca2325/calque-studio)
+En ligne, l'éditeur et le serveur MCP tournent sur **Vercel** ; les projets, images et exports sont dans **Supabase**
+(projet `calque-studio`, tables `projects` et `files`). Les lignes ne sont lisibles qu'avec le mot de passe du studio
+(politique RLS sur l'en-tête `x-studio-key`), donc la clé publique Supabase intégrée au code n'ouvre rien seule.
 
-1. Clique le bouton ci-dessus, connecte-toi à Render avec GitHub et autorise l'accès au dépôt `calque-studio`.
-2. Valide « Apply » : Render construit l'image (`Dockerfile`, ~3-5 min) et donne une adresse `https://calque-studio-xxxx.onrender.com`.
-3. Le mot de passe est généré automatiquement : Render → calque-studio → **Environment** → `STUDIO_TOKEN`.
-4. Ouvre l'adresse sur ton téléphone et entre le mot de passe (il est mémorisé). L'accueil affiche l'adresse MCP
-   complète à coller dans Claude (Paramètres → Connecteurs → Ajouter un connecteur personnalisé).
+1. https://vercel.com/signup → **Continue with GitHub** (plan Hobby, gratuit).
+2. **Add New… → Project** → importe le dépôt `calque-studio` (autorise Vercel à le voir si demandé).
+3. Avant **Deploy**, ouvre **Environment Variables** et ajoute `STUDIO_TOKEN` = le mot de passe du studio
+   (le même que celui enregistré dans Supabase, table `private.settings`, clé `studio_key`).
+4. **Deploy**. L'adresse `https://calque-studio-….vercel.app` s'ouvre sur l'écran mot de passe.
+5. L'accueil affiche l'adresse MCP complète à coller dans Claude (Paramètres → Connecteurs → Ajouter un connecteur personnalisé).
 
-Limites du plan gratuit : le service s'endort après 15 min sans visite (réveil ~30 s) et le disque n'est pas permanent
-(les projets peuvent disparaître lors d'un redéploiement : exporte tes designs).
+Le build (`node scripts/vercel-build.mjs`) produit `.vercel/output` : l'éditeur en fichiers statiques et une fonction Node
+autonome (API + MCP + rendu Skia + polices). Le temps réel passe par un canal de diffusion Supabase qui ne transporte
+que le numéro de version ; l'éditeur relit ensuite le projet via l'API protégée.
 
-Variables : `PORT` (8787), `HOST` (0.0.0.0), `PUBLIC_URL`, `STUDIO_TOKEN`, `STUDIO_DATA` (dossier `data/`).
+Limite du plan gratuit Supabase : un projet sans activité pendant 7 jours est mis en pause (relance en un clic dans Supabase).
+
+Sur ton PC, `npm run dev` garde des fichiers locaux (`data/`). Pour travailler sur les projets en ligne :
+`STUDIO_STORAGE=supabase STUDIO_TOKEN=… npm run dev`. Le `Dockerfile` reste utilisable sur tout hébergeur Docker.
+
+Variables : `PORT` (8787), `HOST` (0.0.0.0), `PUBLIC_URL`, `STUDIO_TOKEN`, `STUDIO_STORAGE` (`file` | `supabase`),
+`SUPABASE_URL`, `SUPABASE_KEY`, `STUDIO_DATA` (dossier `data/`).
 
 ## Architecture
 
