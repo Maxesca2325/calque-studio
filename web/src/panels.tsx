@@ -1,0 +1,498 @@
+import { useEffect, useMemo, useRef, useState } from 'react';
+import type { Background, Document, ImageLayer, Layer, Paint, Shadow, ShapeLayer, TextLayer } from '../../core/schema';
+import { BLEND_MODES } from '../../core/schema';
+import type { Operation } from '../../core/ops';
+import { renderDocument } from '../../core/render';
+import { scaleStyle, type TextStylePreset } from '../../core/presets';
+import type { Issue } from '../../core/lint';
+import { api, type Commit, type Meta } from './api';
+import { browserEnv, loadFont } from './browserEnv';
+import { ColorField, Seg, Slider, Switch } from './controls';
+import { Icons, LayerIcon } from './icons';
+
+export interface Bind<T extends Layer = Layer> {
+  layer: T;
+  preview(props: Partial<T>): void;
+  commit(props: Partial<T>): void;
+}
+
+export const swatchesFrom = (meta: Meta) =>
+  ['#ffffff', '#000000', '#ffd400', '#e11d2e', '#ff3fd2', '#2563eb', '#16c79a', ...meta.palettes.flatMap((p) => p.colors)].slice(0, 18);
+
+// ------------------------------------------------------------------ paint
+
+export function PaintEditor({ paint, swatches, allowNone, onPreview, onCommit }: {
+  paint: Paint | null; swatches: string[]; allowNone?: boolean;
+  onPreview: (p: Paint | null) => void; onCommit: (p: Paint | null) => void;
+}) {
+  const kind = paint?.type ?? 'none';
+  const first = paint ? (paint.type === 'solid' ? paint.color : paint.stops[0].color) : '#ffffff';
+  const last = paint && paint.type !== 'solid' ? paint.stops[paint.stops.length - 1].color : '#ff3d77';
+  const angle = paint?.type === 'linear' ? paint.angle : 90;
+  const grad = (a: string, b: string, ang = angle, type: 'linear' | 'radial' = paint?.type === 'radial' ? 'radial' : 'linear'): Paint =>
+    type === 'radial'
+      ? { type: 'radial', stops: [{ offset: 0, color: a }, { offset: 1, color: b }] }
+      : { type: 'linear', angle: ang, stops: [{ offset: 0, color: a }, { offset: 1, color: b }] };
+  return (
+    <>
+      <Seg value={kind} onChange={(k) => onCommit(k === 'none' ? null : k === 'solid' ? { type: 'solid', color: first } : grad(first, last, angle, k as 'linear' | 'radial'))}
+        options={[
+          ...(allowNone ? [{ value: 'none' as const, label: 'Aucun' }] : []),
+          { value: 'solid' as const, label: 'Uni' },
+          { value: 'linear' as const, label: 'Dégradé' },
+          { value: 'radial' as const, label: 'Radial' },
+        ]} />
+      {paint?.type === 'solid' && (
+        <ColorField value={paint.color} swatches={swatches}
+          onPreview={(c) => onPreview({ type: 'solid', color: c })} onCommit={(c) => onCommit({ type: 'solid', color: c })} />
+      )}
+      {paint && paint.type !== 'solid' && (
+        <>
+          <ColorField label="Début" value={first} swatches={swatches} onPreview={(c) => onPreview(grad(c, last))} onCommit={(c) => onCommit(grad(c, last))} />
+          <ColorField label="Fin" value={last} swatches={swatches} onPreview={(c) => onPreview(grad(first, c))} onCommit={(c) => onCommit(grad(first, c))} />
+          {paint.type === 'linear' && (
+            <Slider label="Angle" value={angle} min={0} max={360} unit="°"
+              onPreview={(a) => onPreview(grad(first, last, a))} onCommit={(a) => onCommit(grad(first, last, a))} />
+          )}
+        </>
+      )}
+    </>
+  );
+}
+
+export function ShadowEditor({ value, unit, swatches, onPreview, onCommit, defaults }: {
+  value: Shadow | null; unit: number; swatches: string[]; defaults: Shadow;
+  onPreview: (s: Shadow | null) => void; onCommit: (s: Shadow | null) => void;
+}) {
+  const s = value ?? defaults;
+  const set = (patch: Partial<Shadow>, fn: (s: Shadow) => void) => fn({ ...s, ...patch });
+  return (
+    <>
+      <Switch label="Ombre portée" on={!!value} onChange={(on) => onCommit(on ? defaults : null)} />
+      {value && (
+        <>
+          <ColorField value={s.color} swatches={['rgba(0,0,0,0.6)', '#000000', '#ffffff', ...swatches]}
+            onPreview={(c) => set({ color: c }, onPreview)} onCommit={(c) => set({ color: c }, onCommit)} />
+          <Slider label="Flou" value={s.blur} min={0} max={Math.max(20, unit)} unit="px" onPreview={(v) => set({ blur: v }, onPreview)} onCommit={(v) => set({ blur: v }, onCommit)} />
+          <Slider label="Décalage horizontal" value={s.x} min={-unit} max={unit} unit="px" onPreview={(v) => set({ x: v }, onPreview)} onCommit={(v) => set({ x: v }, onCommit)} />
+          <Slider label="Décalage vertical" value={s.y} min={-unit} max={unit} unit="px" onPreview={(v) => set({ y: v }, onPreview)} onCommit={(v) => set({ y: v }, onCommit)} />
+        </>
+      )}
+    </>
+  );
+}
+
+// ------------------------------------------------------------------ text
+
+function StyleTile({ preset, text, selected, onPick }: { preset: TextStylePreset; text: string; selected: boolean; onPick: () => void }) {
+  const ref = useRef<HTMLCanvasElement>(null);
+  useEffect(() => {
+    let alive = true;
+    const W = 280;
+    const H = 152;
+    const fontSize = 64;
+    const doc: Document = {
+      schemaVersion: 1, id: 'tile', name: '', preset: null, version: 0, createdAt: '', updatedAt: '',
+      canvas: { width: W, height: H, background: { type: 'solid', color: '#4a5060' } },
+      layers: [{
+        id: 't', type: 'text', x: 14, y: 10, width: W - 28, height: H - 20, rotation: 0, opacity: 1, visible: true, locked: false,
+        blendMode: 'normal', text, fontFamily: 'Inter', fontWeight: 400, fontSize, lineHeight: 1.1, letterSpacing: 0,
+        align: 'center', verticalAlign: 'middle', textTransform: 'none', fit: 'shrink', minFontSize: 14,
+        fill: { type: 'solid', color: '#fff' }, strokes: [], shadow: null, glow: null, extrude: null, curve: 0, background: null,
+        ...scaleStyle(preset.style, fontSize),
+      } as TextLayer],
+    };
+    void loadFont(preset.style.fontFamily!).then(() => {
+      const c = ref.current;
+      if (!alive || !c) return;
+      const k = Math.min(window.devicePixelRatio || 1, 2);
+      c.width = W * k;
+      c.height = H * k;
+      renderDocument(c.getContext('2d')!, doc, browserEnv, { scale: k });
+    });
+    return () => { alive = false; };
+  }, [preset, text]);
+  return (
+    <button className={`style-tile ${selected ? 'on' : ''}`} onClick={onPick} aria-label={preset.label} title={`${preset.label} — ${preset.use}`}>
+      <canvas ref={ref} />
+    </button>
+  );
+}
+
+export function StylesPanel({ b, meta, onOps }: { b: Bind<TextLayer>; meta: Meta; onOps: (ops: Operation[]) => void }) {
+  // Non-breaking spaces keep the sample on one line so tiles compare styles, not wrapping.
+  const sample = (b.layer.text.trim().split(/\s+/).slice(0, 2).join('\u00a0') || 'Texte').slice(0, 16);
+  const current = meta.textStyles.find((p) => p.style.fontFamily === b.layer.fontFamily
+    && JSON.stringify(p.style.fill) === JSON.stringify(b.layer.fill));
+  return (
+    <div className="style-grid">
+      {meta.textStyles.map((p) => (
+        <StyleTile key={p.id} preset={p} text={sample} selected={current?.id === p.id}
+          onPick={() => onOps([{ op: 'apply_text_style', id: b.layer.id, style: p.id }])} />
+      ))}
+    </div>
+  );
+}
+
+export function TextPanel({ b }: { b: Bind<TextLayer> }) {
+  const l = b.layer;
+  const [text, setText] = useState(l.text);
+  const timer = useRef<number>();
+  const area = useRef<HTMLTextAreaElement>(null);
+  useEffect(() => { if (document.activeElement !== area.current) setText(l.text); }, [l.text]);
+  useEffect(() => { area.current?.focus(); area.current?.select(); }, [l.id]);
+  const flush = (v: string) => { window.clearTimeout(timer.current); if (v !== l.text) b.commit({ text: v }); };
+  return (
+    <>
+      <div className="field">
+        <textarea ref={area} value={text} aria-label="Texte" rows={3}
+          onChange={(e) => {
+            const v = e.target.value;
+            setText(v);
+            b.preview({ text: v });
+            window.clearTimeout(timer.current);
+            timer.current = window.setTimeout(() => flush(v), 700);
+          }}
+          onBlur={() => flush(text)} />
+      </div>
+      <Slider label="Taille" value={l.fontSize} min={8} max={Math.max(400, l.fontSize)} unit="px"
+        onPreview={(v) => b.preview({ fontSize: v })} onCommit={(v) => b.commit({ fontSize: v })} />
+      <Seg label="Alignement" value={l.align} onChange={(v) => b.commit({ align: v })}
+        options={[{ value: 'left', label: Icons.alignL, title: 'Gauche' }, { value: 'center', label: Icons.alignC, title: 'Centre' }, { value: 'right', label: Icons.alignR, title: 'Droite' }]} />
+      <Seg label="Casse" value={l.textTransform} onChange={(v) => b.commit({ textTransform: v })}
+        options={[{ value: 'none', label: 'Aa' }, { value: 'uppercase', label: 'AA' }, { value: 'lowercase', label: 'aa' }]} />
+      <Switch label="Réduire pour tenir dans la boîte" on={l.fit === 'shrink'} onChange={(on) => b.commit({ fit: on ? 'shrink' : 'none' })} />
+    </>
+  );
+}
+
+export function FontPanel({ b, meta }: { b: Bind<TextLayer>; meta: Meta }) {
+  const cats = useMemo(() => ['tout', ...new Set(meta.fonts.map((f) => f.category))], [meta]);
+  const [cat, setCat] = useState('tout');
+  const fonts = meta.fonts.filter((f) => cat === 'tout' || f.category === cat);
+  const [, force] = useState(0);
+  useEffect(() => {
+    let alive = true;
+    void Promise.all(fonts.map((f) => loadFont(f.family, f.weights[f.weights.length - 1].weight))).then(() => alive && force((n) => n + 1));
+    return () => { alive = false; };
+  }, [cat]); // eslint-disable-line react-hooks/exhaustive-deps
+  const fam = meta.fonts.find((f) => f.family === b.layer.fontFamily);
+  return (
+    <>
+      <div className="chips" role="tablist">
+        {cats.map((c) => <button key={c} className={`chip ${c === cat ? 'on' : ''}`} onClick={() => setCat(c)}>{c}</button>)}
+      </div>
+      {fam && fam.weights.length > 1 && (
+        <Seg label="Graisse" value={fam.weights.reduce((a, w) => (Math.abs(w.weight - b.layer.fontWeight) < Math.abs(a - b.layer.fontWeight) ? w.weight : a), fam.weights[0].weight)}
+          onChange={(w) => b.commit({ fontWeight: w })} options={fam.weights.map((w) => ({ value: w.weight, label: String(w.weight) }))} />
+      )}
+      <div className="font-list">
+        {fonts.map((f) => (
+          <button key={f.family} className={`font-item ${f.family === b.layer.fontFamily ? 'on' : ''}`}
+            style={{ fontFamily: `"${f.family}"`, fontWeight: f.weights[f.weights.length - 1].weight }}
+            onClick={() => b.commit({ fontFamily: f.family, fontWeight: f.weights.some((w) => w.weight === b.layer.fontWeight) ? b.layer.fontWeight : f.weights[f.weights.length - 1].weight })}>
+            {f.family}<small>{f.category}</small>
+          </button>
+        ))}
+      </div>
+    </>
+  );
+}
+
+export function OutlinePanel({ b, swatches }: { b: Bind<TextLayer>; swatches: string[] }) {
+  const l = b.layer;
+  const max = Math.max(10, Math.round(l.fontSize * 0.25));
+  const setStroke = (i: number, patch: Partial<TextLayer['strokes'][number]>, fn: (p: Partial<TextLayer>) => void) =>
+    fn({ strokes: l.strokes.map((s, j) => (j === i ? { ...s, ...patch } : s)) });
+  const count = l.strokes.length;
+  return (
+    <>
+      <Seg label="Contours" value={count} onChange={(n) => {
+        const base = [{ color: '#000000', width: Math.round(l.fontSize * 0.06) }, { color: '#ffffff', width: Math.round(l.fontSize * 0.08) }, { color: '#000000', width: Math.round(l.fontSize * 0.05) }];
+        b.commit({ strokes: Array.from({ length: n }, (_, i) => l.strokes[i] ?? base[i]) });
+      }} options={[0, 1, 2, 3].map((n) => ({ value: n, label: n === 0 ? 'Aucun' : String(n) }))} />
+      {l.strokes.map((s, i) => (
+        <div key={i}>
+          <ColorField label={count > 1 ? `Contour ${i + 1}${i === 0 ? ' (intérieur)' : i === count - 1 ? ' (extérieur)' : ''}` : 'Couleur'} value={s.color} swatches={swatches}
+            onPreview={(c) => setStroke(i, { color: c }, b.preview)} onCommit={(c) => setStroke(i, { color: c }, b.commit)} />
+          <Slider label="Épaisseur" value={s.width} min={0} max={max} step={0.5} unit="px"
+            onPreview={(v) => setStroke(i, { width: v }, b.preview)} onCommit={(v) => setStroke(i, { width: v }, b.commit)} />
+        </div>
+      ))}
+    </>
+  );
+}
+
+export function GlowPanel({ b, swatches }: { b: Bind<TextLayer>; swatches: string[] }) {
+  const g = b.layer.glow ?? { color: '#ff3fd2', blur: Math.round(b.layer.fontSize * 0.2), strength: 2 };
+  const set = (p: Partial<typeof g>, fn: (x: Partial<TextLayer>) => void) => fn({ glow: { ...g, ...p } });
+  return (
+    <>
+      <Switch label="Lueur" on={!!b.layer.glow} onChange={(on) => b.commit({ glow: on ? g : null })} />
+      {b.layer.glow && (
+        <>
+          <ColorField value={g.color} swatches={swatches} onPreview={(c) => set({ color: c }, b.preview)} onCommit={(c) => set({ color: c }, b.commit)} />
+          <Slider label="Rayon" value={g.blur} min={1} max={Math.max(40, b.layer.fontSize)} unit="px" onPreview={(v) => set({ blur: v }, b.preview)} onCommit={(v) => set({ blur: v }, b.commit)} />
+          <Slider label="Intensité" value={g.strength} min={1} max={5} onPreview={(v) => set({ strength: v }, b.preview)} onCommit={(v) => set({ strength: v }, b.commit)} />
+        </>
+      )}
+    </>
+  );
+}
+
+export function ExtrudePanel({ b, swatches }: { b: Bind<TextLayer>; swatches: string[] }) {
+  const e = b.layer.extrude ?? { depth: Math.round(b.layer.fontSize * 0.1), angle: 45, color: '#000000' };
+  const set = (p: Partial<typeof e>, fn: (x: Partial<TextLayer>) => void) => fn({ extrude: { ...e, ...p } });
+  return (
+    <>
+      <Switch label="Effet 3D" on={!!b.layer.extrude} onChange={(on) => b.commit({ extrude: on ? e : null })} />
+      {b.layer.extrude && (
+        <>
+          <Slider label="Profondeur" value={e.depth} min={1} max={Math.min(80, Math.max(20, Math.round(b.layer.fontSize * 0.4)))} unit="px" onPreview={(v) => set({ depth: v }, b.preview)} onCommit={(v) => set({ depth: v }, b.commit)} />
+          <Slider label="Direction" value={e.angle} min={0} max={360} unit="°" onPreview={(v) => set({ angle: v }, b.preview)} onCommit={(v) => set({ angle: v }, b.commit)} />
+          <ColorField label="Couleur du relief" value={e.color} swatches={swatches} onPreview={(c) => set({ color: c }, b.preview)} onCommit={(c) => set({ color: c }, b.commit)} />
+        </>
+      )}
+    </>
+  );
+}
+
+export function BandPanel({ b, swatches }: { b: Bind<TextLayer>; swatches: string[] }) {
+  const k = b.layer.fontSize / 100;
+  const bg = b.layer.background ?? { color: '#e11d2e', paddingX: Math.round(22 * k), paddingY: Math.round(10 * k), radius: Math.round(6 * k) };
+  const set = (p: Partial<typeof bg>, fn: (x: Partial<TextLayer>) => void) => fn({ background: { ...bg, ...p } });
+  return (
+    <>
+      <Switch label="Bandeau derrière le texte" on={!!b.layer.background} onChange={(on) => b.commit({ background: on ? bg : null })} />
+      {b.layer.background && (
+        <>
+          <ColorField value={bg.color} swatches={swatches} onPreview={(c) => set({ color: c }, b.preview)} onCommit={(c) => set({ color: c }, b.commit)} />
+          <Slider label="Marge horizontale" value={bg.paddingX} min={0} max={Math.max(40, b.layer.fontSize)} unit="px" onPreview={(v) => set({ paddingX: v }, b.preview)} onCommit={(v) => set({ paddingX: v }, b.commit)} />
+          <Slider label="Marge verticale" value={bg.paddingY} min={0} max={Math.max(30, b.layer.fontSize * 0.6)} unit="px" onPreview={(v) => set({ paddingY: v }, b.preview)} onCommit={(v) => set({ paddingY: v }, b.commit)} />
+          <Slider label="Arrondi" value={bg.radius} min={0} max={Math.max(30, b.layer.fontSize * 0.6)} unit="px" onPreview={(v) => set({ radius: v }, b.preview)} onCommit={(v) => set({ radius: v }, b.commit)} />
+        </>
+      )}
+    </>
+  );
+}
+
+export function SpacingPanel({ b }: { b: Bind<TextLayer> }) {
+  return (
+    <>
+      <Slider label="Espacement des lettres" value={b.layer.letterSpacing} min={-0.1} max={0.5} step={0.005}
+        format={(v) => `${Math.round(v * 1000) / 1000} em`} onPreview={(v) => b.preview({ letterSpacing: v })} onCommit={(v) => b.commit({ letterSpacing: v })} />
+      <Slider label="Interligne" value={b.layer.lineHeight} min={0.7} max={2} step={0.01}
+        onPreview={(v) => b.preview({ lineHeight: v })} onCommit={(v) => b.commit({ lineHeight: v })} />
+      <Seg label="Position verticale" value={b.layer.verticalAlign} onChange={(v) => b.commit({ verticalAlign: v })}
+        options={[{ value: 'top', label: 'Haut' }, { value: 'middle', label: 'Milieu' }, { value: 'bottom', label: 'Bas' }]} />
+    </>
+  );
+}
+
+// ------------------------------------------------------------------ shape / image
+
+export function ShapeKindPanel({ b }: { b: Bind<ShapeLayer> }) {
+  return (
+    <Seg value={b.layer.shape} onChange={(v) => b.commit({ shape: v })}
+      options={[{ value: 'rect', label: '▭' }, { value: 'ellipse', label: '◯' }, { value: 'triangle', label: '△' }, { value: 'star', label: '☆' }, { value: 'line', label: '—' }]} />
+  );
+}
+
+export function StrokePanel({ b, swatches }: { b: Bind<ShapeLayer | ImageLayer>; swatches: string[] }) {
+  const s = b.layer.stroke ?? { color: '#ffffff', width: 8 };
+  const set = (p: Partial<typeof s>, fn: (x: Partial<ShapeLayer>) => void) => fn({ stroke: { ...s, ...p } });
+  return (
+    <>
+      <Switch label="Contour" on={!!b.layer.stroke} onChange={(on) => b.commit({ stroke: on ? s : null })} />
+      {b.layer.stroke && (
+        <>
+          <ColorField value={s.color} swatches={swatches} onPreview={(c) => set({ color: c }, b.preview)} onCommit={(c) => set({ color: c }, b.commit)} />
+          <Slider label="Épaisseur" value={s.width} min={0} max={60} unit="px" onPreview={(v) => set({ width: v }, b.preview)} onCommit={(v) => set({ width: v }, b.commit)} />
+        </>
+      )}
+    </>
+  );
+}
+
+export function RadiusPanel({ b }: { b: Bind<ShapeLayer | ImageLayer> }) {
+  return (
+    <Slider label="Arrondi des coins" value={b.layer.radius} min={0} max={Math.round(Math.min(b.layer.width, b.layer.height) / 2)} unit="px"
+      onPreview={(v) => b.preview({ radius: v })} onCommit={(v) => b.commit({ radius: v })} />
+  );
+}
+
+export function AdjustPanel({ b }: { b: Bind<ImageLayer> }) {
+  const f = b.layer.filters;
+  const set = (p: Partial<typeof f>, fn: (x: Partial<ImageLayer>) => void) => fn({ filters: { ...f, ...p } });
+  const pct = (v: number) => `${Math.round(v * 100)} %`;
+  return (
+    <>
+      <Slider label="Luminosité" value={f.brightness} min={0} max={2} step={0.01} format={pct} onPreview={(v) => set({ brightness: v }, b.preview)} onCommit={(v) => set({ brightness: v }, b.commit)} />
+      <Slider label="Contraste" value={f.contrast} min={0} max={2} step={0.01} format={pct} onPreview={(v) => set({ contrast: v }, b.preview)} onCommit={(v) => set({ contrast: v }, b.commit)} />
+      <Slider label="Saturation" value={f.saturation} min={0} max={2} step={0.01} format={pct} onPreview={(v) => set({ saturation: v }, b.preview)} onCommit={(v) => set({ saturation: v }, b.commit)} />
+      <Slider label="Flou" value={f.blur} min={0} max={40} unit="px" onPreview={(v) => set({ blur: v }, b.preview)} onCommit={(v) => set({ blur: v }, b.commit)} />
+      <Seg label="Cadrage" value={b.layer.fit} onChange={(v) => b.commit({ fit: v })}
+        options={[{ value: 'cover', label: 'Remplir' }, { value: 'contain', label: 'Entière' }, { value: 'fill', label: 'Étirer' }]} />
+    </>
+  );
+}
+
+// ------------------------------------------------------------------ layer / document
+
+export function LayerPanel({ layer, onOps, onUpdate, onPreview }: {
+  layer: Layer; onOps: (ops: Operation[]) => void; onUpdate: (p: Partial<Layer>) => void; onPreview: (p: Partial<Layer>) => void;
+}) {
+  const BLEND_LABELS: Record<string, string> = { normal: 'Normal', multiply: 'Produit', screen: 'Superposition claire (écran)', overlay: 'Incrustation', 'soft-light': 'Lumière douce', 'hard-light': 'Lumière crue', darken: 'Assombrir', lighten: 'Éclaircir', difference: 'Différence' };
+  return (
+    <>
+      <Slider label="Opacité" value={layer.opacity} min={0} max={1} step={0.01} format={(v) => `${Math.round(v * 100)} %`}
+        onPreview={(v) => onPreview({ opacity: v })} onCommit={(v) => onUpdate({ opacity: v })} />
+      <div className="field">
+        <label htmlFor="blend">Mode de fusion</label>
+        <select id="blend" value={layer.blendMode} onChange={(e) => onUpdate({ blendMode: e.target.value as Layer['blendMode'] })}>
+          {BLEND_MODES.map((m) => <option key={m} value={m}>{BLEND_LABELS[m] ?? m}</option>)}
+        </select>
+      </div>
+      <Slider label="Rotation" value={layer.rotation} min={-180} max={180} unit="°"
+        onPreview={(v) => onPreview({ rotation: v })} onCommit={(v) => onUpdate({ rotation: v })} />
+      <div className="field">
+        <div className="field-label"><span>Ordre</span></div>
+        <div className="row">
+          <button className="btn" onClick={() => onOps([{ op: 'move', id: layer.id, to: 'front' }])}>Premier plan</button>
+          <button className="btn icon" aria-label="Avancer" onClick={() => onOps([{ op: 'move', id: layer.id, to: 'forward' }])}>{Icons.up}</button>
+          <button className="btn icon" aria-label="Reculer" onClick={() => onOps([{ op: 'move', id: layer.id, to: 'backward' }])}>{Icons.down}</button>
+          <button className="btn" onClick={() => onOps([{ op: 'move', id: layer.id, to: 'back' }])}>Arrière-plan</button>
+        </div>
+      </div>
+      <div className="field">
+        <div className="field-label"><span>Centrer dans la zone sûre</span></div>
+        <div className="row">
+          <button className="btn" onClick={() => onOps([{ op: 'align', ids: [layer.id], to: 'safe_area', horizontal: 'center' }])}>Horizontalement</button>
+          <button className="btn" onClick={() => onOps([{ op: 'align', ids: [layer.id], to: 'safe_area', vertical: 'middle' }])}>Verticalement</button>
+        </div>
+      </div>
+      <div className="row" style={{ marginTop: 16 }}>
+        <button className="btn" onClick={() => onOps([{ op: 'duplicate', id: layer.id, dx: 24, dy: 24 }])}>{Icons.copy}Dupliquer</button>
+        <button className="btn" onClick={() => onUpdate({ locked: !layer.locked })}>{layer.locked ? Icons.unlock : Icons.lock}{layer.locked ? 'Déverrouiller' : 'Verrouiller'}</button>
+        <button className="btn danger" onClick={() => onOps([{ op: 'remove', id: layer.id }])}>{Icons.trash}Supprimer</button>
+      </div>
+    </>
+  );
+}
+
+export function BackgroundPanel({ doc, swatches, onCommit, onPreview, onUpload }: {
+  doc: Document; swatches: string[]; onCommit: (bg: Background) => void; onPreview: (bg: Background) => void; onUpload: () => void;
+}) {
+  const bg = doc.canvas.background;
+  return (
+    <>
+      <Seg value={bg.type === 'image' ? 'image' : 'paint'} onChange={(v) => (v === 'image' ? onUpload() : onCommit({ type: 'solid', color: '#ffffff' }))}
+        options={[{ value: 'paint', label: 'Couleur / dégradé' }, { value: 'image', label: 'Photo' }]} />
+      {bg.type === 'image' ? (
+        <>
+          <Slider label="Assombrir" value={bg.dim} min={0} max={0.9} step={0.01} format={(v) => `${Math.round(v * 100)} %`}
+            onPreview={(v) => onPreview({ ...bg, dim: v })} onCommit={(v) => onCommit({ ...bg, dim: v })} />
+          <button className="btn" onClick={onUpload}>{Icons.image}Changer la photo</button>
+        </>
+      ) : (
+        <PaintEditor paint={bg} swatches={swatches} onPreview={(p) => p && onPreview(p)} onCommit={(p) => p && onCommit(p)} />
+      )}
+    </>
+  );
+}
+
+const timeAgo = (iso: string) => {
+  const s = Math.round((Date.now() - Date.parse(iso)) / 1000);
+  if (s < 60) return 'à l’instant';
+  if (s < 3600) return `il y a ${Math.round(s / 60)} min`;
+  return new Date(iso).toLocaleTimeString('fr-FR', { hour: '2-digit', minute: '2-digit' });
+};
+
+export function LayersPanel({ doc, selectedId, onSelect, onUpdate, onOps, projectId }: {
+  doc: Document; selectedId: string | null; onSelect: (id: string) => void;
+  onUpdate: (id: string, p: Partial<Layer>) => void; onOps: (ops: Operation[]) => void; projectId: string;
+}) {
+  const [log, setLog] = useState<Commit[]>([]);
+  useEffect(() => { api.log(projectId).then(setLog).catch(() => undefined); }, [projectId, doc.version]);
+  const name = (l: Layer) => l.name ?? (l.type === 'text' ? l.text.replace(/\s+/g, ' ').slice(0, 40) || 'Texte vide' : l.type === 'image' ? 'Image' : `Forme (${l.shape})`);
+  return (
+    <>
+      {[...doc.layers].reverse().map((l, i) => (
+        <div key={l.id} className={`layer-row ${l.id === selectedId ? 'on' : ''} ${l.visible ? '' : 'hidden'}`}>
+          <button className="lname" onClick={() => onSelect(l.id)}>
+            <span className="ltype"><LayerIcon type={l.type} /></span><span>{name(l)}</span>
+          </button>
+          <button className="btn ghost icon" aria-label="Monter" disabled={i === 0} onClick={() => onOps([{ op: 'move', id: l.id, to: 'forward' }])}>{Icons.up}</button>
+          <button className="btn ghost icon" aria-label={l.visible ? 'Masquer' : 'Afficher'} onClick={() => onUpdate(l.id, { visible: !l.visible })}>{l.visible ? Icons.eye : Icons.eyeOff}</button>
+          <button className="btn ghost icon" aria-label={l.locked ? 'Déverrouiller' : 'Verrouiller'} onClick={() => onUpdate(l.id, { locked: !l.locked })}>{l.locked ? Icons.lock : Icons.unlock}</button>
+        </div>
+      ))}
+      {!doc.layers.length && <p style={{ color: 'var(--text-3)' }}>Aucun calque pour l’instant.</p>}
+      <h4 style={{ margin: '24px 0 4px', fontSize: 13, color: 'var(--text-2)' }}>Activité</h4>
+      {log.slice(0, 30).map((c) => (
+        <div key={`${c.version}-${c.at}`} className="log-item">
+          <span className={`who ${c.origin}`}>{c.origin === 'agent' ? 'IA' : 'Toi'}</span>
+          <span>{c.summary.join(' · ')}</span>
+          <time>{timeAgo(c.at)}</time>
+        </div>
+      ))}
+    </>
+  );
+}
+
+export function ExportPanel({ doc, meta, onSelect }: { doc: Document; meta: Meta; onSelect: (id: string) => void }) {
+  const [format, setFormat] = useState<'png' | 'jpeg' | 'webp'>('png');
+  const [scale, setScale] = useState(1);
+  const [issues, setIssues] = useState<Issue[] | null>(null);
+  const [busy, setBusy] = useState(false);
+  useEffect(() => {
+    const t = window.setTimeout(() => api.issues(doc.id).then(setIssues).catch(() => setIssues(null)), 400);
+    return () => window.clearTimeout(t);
+  }, [doc.id, doc.version]);
+
+  async function download() {
+    setBusy(true);
+    try {
+      const c = document.createElement('canvas');
+      c.width = Math.round(doc.canvas.width * scale);
+      c.height = Math.round(doc.canvas.height * scale);
+      renderDocument(c.getContext('2d')!, doc, browserEnv, { scale });
+      const blob = await new Promise<Blob | null>((r) => c.toBlob(r, `image/${format}`, 0.92));
+      if (!blob) return;
+      const a = document.createElement('a');
+      a.href = URL.createObjectURL(blob);
+      a.download = `${doc.name.replace(/[^\w\- ]+/g, '').trim() || 'design'}.${format === 'jpeg' ? 'jpg' : format}`;
+      a.click();
+      setTimeout(() => URL.revokeObjectURL(a.href), 5000);
+    } finally { setBusy(false); }
+  }
+
+  const errors = issues?.filter((i) => i.severity === 'error').length ?? 0;
+  return (
+    <>
+      <Seg label="Format" value={format} onChange={setFormat}
+        options={[{ value: 'png', label: 'PNG' }, { value: 'jpeg', label: 'JPG' }, { value: 'webp', label: 'WebP' }]} />
+      <Seg label={`Taille — ${Math.round(doc.canvas.width * scale)}×${Math.round(doc.canvas.height * scale)} px`} value={scale} onChange={setScale}
+        options={[{ value: 0.5, label: '0,5×' }, { value: 1, label: '1×' }, { value: 2, label: '2×' }]} />
+      <button className="btn primary" style={{ width: '100%', marginTop: 8 }} disabled={busy} onClick={download}>
+        {Icons.export}{busy ? 'Préparation…' : 'Télécharger'}
+      </button>
+
+      <h4 style={{ margin: '24px 0 4px', fontSize: 13, color: 'var(--text-2)' }}>
+        Vérification {issues && (errors ? `— ${errors} problème${errors > 1 ? 's' : ''} à corriger` : '— tout est bon')}
+      </h4>
+      {issues?.map((i, n) => (
+        <div key={n} className="issue">
+          <span className={`sev ${i.severity}`} aria-label={i.severity} />
+          <span>{i.message} {i.layerId && <button onClick={() => onSelect(i.layerId!)}>voir</button>}</span>
+        </div>
+      ))}
+
+      <h4 style={{ margin: '24px 0 4px', fontSize: 13, color: 'var(--text-2)' }}>Connecter une IA</h4>
+      <p style={{ fontSize: 13, color: 'var(--text-2)', margin: 0 }}>
+        Ajoute ce serveur MCP dans Claude, ChatGPT ou Cursor, puis demande-lui de modifier « {doc.name} » (projet <code>{doc.id}</code>) :
+      </p>
+      <p><code style={{ wordBreak: 'break-all' }}>{meta.mcpUrl}</code></p>
+    </>
+  );
+}

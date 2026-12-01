@@ -1,0 +1,148 @@
+import { test, before, after } from 'node:test';
+import assert from 'node:assert/strict';
+import { mkdtemp, rm } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import type { AddressInfo } from 'node:net';
+import type { Server } from 'node:http';
+
+process.env.STUDIO_DATA = await mkdtemp(join(tmpdir(), 'calque-test-'));
+const { Store } = await import('./store');
+const { createApp } = await import('./app');
+const { Client } = await import('@modelcontextprotocol/sdk/client/index.js');
+const { StreamableHTTPClientTransport } = await import('@modelcontextprotocol/sdk/client/streamableHttp.js');
+
+let server: Server;
+let base = '';
+const store = new Store();
+
+before(async () => {
+  await store.load();
+  server = createApp({ store, publicUrl: 'http://test', token: 'secret' });
+  await new Promise<void>((r) => server.listen(0, '127.0.0.1', r));
+  base = `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
+});
+
+after(async () => {
+  server.closeAllConnections();
+  server.close();
+  await store.flush();
+  await rm(process.env.STUDIO_DATA!, { recursive: true, force: true });
+});
+
+async function client() {
+  const c = new Client({ name: 'test', version: '1' });
+  await c.connect(new StreamableHTTPClientTransport(new URL(`${base}/mcp`), {
+    requestInit: { headers: { authorization: 'Bearer secret' } },
+  }));
+  return c;
+}
+
+const text = (r: unknown) => ((r as { content: unknown }).content as { type: string; text?: string }[]).find((c) => c.type === 'text')!.text!;
+
+test('rejects requests without the token', async () => {
+  const r = await fetch(`${base}/api/projects`);
+  assert.equal(r.status, 401);
+});
+
+test('agent creates, lints, fixes and exports a thumbnail', async () => {
+  const c = await client();
+  const tools = (await c.listTools()).tools.map((t) => t.name);
+  for (const n of ['create_project', 'batch_mutate_layers', 'render_preview', 'measure_text', 'export_design']) {
+    assert.ok(tools.includes(n), n);
+  }
+
+  const created = JSON.parse(text(await c.callTool({ name: 'create_project', arguments: { format: 'youtube_thumbnail', name: 'Test' } })));
+  const id = created.projectId;
+  assert.match(created.editorUrl, /#\/p\/p_/);
+
+  // Deliberately bad draft: dark text on dark background, sitting on the duration badge.
+  const bad = JSON.parse(text(await c.callTool({
+    name: 'batch_mutate_layers',
+    arguments: {
+      project_id: id,
+      operations: [
+        { op: 'set_canvas', background: { type: 'solid', color: '#101010' } },
+        { op: 'add', layer: { type: 'text', id: 'title', text: 'NE FAIS PAS ÇA', x: 1000, y: 640, width: 260, height: 70, fontSize: 60, fill: { type: 'solid', color: '#202020' } } },
+      ],
+    },
+  })));
+  const codes = bad.issues.map((i: { code: string }) => i.code);
+  assert.ok(codes.includes('low_contrast'), codes.join());
+  assert.ok(codes.includes('unsafe_zone'), codes.join());
+
+  const fixed = JSON.parse(text(await c.callTool({
+    name: 'batch_mutate_layers',
+    arguments: {
+      project_id: id,
+      base_version: bad.version,
+      operations: [
+        { op: 'update', id: 'title', props: { x: 80, y: 80, width: 700, height: 300, fontSize: 140 } },
+        { op: 'apply_text_style', id: 'title', style: 'youtube_yellow' },
+      ],
+    },
+  })));
+  assert.equal(fixed.errors, 0, JSON.stringify(fixed.issues));
+
+  const preview = await c.callTool({ name: 'render_preview', arguments: { project_id: id, size: 512, guides: true } });
+  const img = (preview.content as { type: string; mimeType?: string; data?: string }[]).find((x) => x.type === 'image');
+  assert.equal(img?.mimeType, 'image/png');
+  assert.ok(Buffer.from(img!.data!, 'base64').length > 1000);
+
+  const stale = await c.callTool({ name: 'batch_mutate_layers', arguments: { project_id: id, base_version: 0, operations: [{ op: 'remove', id: 'title' }] } });
+  assert.equal(stale.isError, true);
+  assert.match(text(stale), /Version conflict/);
+
+  const exp = JSON.parse(text(await c.callTool({ name: 'export_design', arguments: { project_id: id, format: 'jpeg' } })));
+  assert.equal(exp.width, 1280);
+  await c.close();
+});
+
+test('editor REST: ops, undo shared with the agent, live events', async () => {
+  const h = { authorization: 'Bearer secret', 'content-type': 'application/json' };
+  const doc = await (await fetch(`${base}/api/projects`, { method: 'POST', headers: h, body: JSON.stringify({ preset: 'instagram_post' }) })).json();
+
+  const events: { commit: { origin: string } | null }[] = [];
+  const ctrl = new AbortController();
+  const es = await fetch(`${base}/api/projects/${doc.id}/events?token=secret`, { signal: ctrl.signal });
+  const reader = es.body!.getReader();
+  const pump = (async () => {
+    let buf = '';
+    try {
+      for (;;) {
+        const { value, done } = await reader.read();
+        if (done) break;
+        buf += new TextDecoder().decode(value);
+        for (const chunk of buf.split('\n\n').slice(0, -1)) if (chunk.startsWith('data: ')) events.push(JSON.parse(chunk.slice(6)));
+        buf = buf.split('\n\n').pop()!;
+      }
+    } catch { /* aborted */ }
+  })();
+
+  const r = await fetch(`${base}/api/projects/${doc.id}/ops`, {
+    method: 'POST', headers: h,
+    body: JSON.stringify({ ops: [{ op: 'add', layer: { type: 'shape', id: 's', x: 0, y: 0, width: 10, height: 10 } }] }),
+  });
+  assert.equal(r.status, 200);
+  const bad = await fetch(`${base}/api/projects/${doc.id}/ops`, {
+    method: 'POST', headers: h, body: JSON.stringify({ ops: [{ op: 'remove', id: 'nope' }] }),
+  });
+  assert.equal(bad.status, 422);
+
+  const c = await client();
+  await c.callTool({ name: 'undo', arguments: { project_id: doc.id } });
+  await c.close();
+  const state = await (await fetch(`${base}/api/projects/${doc.id}`, { headers: h })).json();
+  assert.equal(state.doc.layers.length, 0);
+  assert.equal(state.canRedo, true);
+
+  await new Promise((res) => setTimeout(res, 100));
+  ctrl.abort();
+  await pump;
+  assert.deepEqual(events.map((e) => e.commit?.origin ?? null), [null, 'user', 'agent']);
+});
+
+test('static files cannot escape their folder', async () => {
+  const r = await fetch(`${base}/fonts/..%2F..%2Fpackage.json`);
+  assert.notEqual(r.status, 200);
+});

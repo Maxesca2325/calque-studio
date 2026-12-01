@@ -1,0 +1,154 @@
+import { z } from 'zod';
+
+export const SCHEMA_VERSION = 1;
+
+const hex = /^#([0-9a-f]{3}|[0-9a-f]{6}|[0-9a-f]{8})$/i;
+const rgba = /^rgba?\(\s*\d{1,3}\s*,\s*\d{1,3}\s*,\s*\d{1,3}\s*(,\s*(0|1|0?\.\d+)\s*)?\)$/i;
+export const Color = z
+  .string()
+  .refine((s) => hex.test(s) || rgba.test(s) || s === 'transparent', {
+    message: 'Color must be #rgb, #rrggbb, #rrggbbaa, rgb(), rgba() or "transparent"',
+  });
+
+const Stop = z.object({ offset: z.number().min(0).max(1), color: Color });
+
+export const Paint = z.discriminatedUnion('type', [
+  z.object({ type: z.literal('solid'), color: Color }),
+  z.object({
+    type: z.literal('linear'),
+    angle: z.number().describe('Degrees. 0 = left→right, 90 = top→bottom'),
+    stops: z.array(Stop).min(2),
+  }),
+  z.object({ type: z.literal('radial'), stops: z.array(Stop).min(2) }),
+]);
+export type Paint = z.infer<typeof Paint>;
+
+export const Shadow = z.object({
+  color: Color,
+  blur: z.number().min(0).max(200),
+  x: z.number().min(-200).max(200),
+  y: z.number().min(-200).max(200),
+});
+export type Shadow = z.infer<typeof Shadow>;
+
+export const BLEND_MODES = [
+  'normal', 'multiply', 'screen', 'overlay', 'darken', 'lighten', 'color-dodge',
+  'color-burn', 'hard-light', 'soft-light', 'difference', 'exclusion', 'hue',
+  'saturation', 'color', 'luminosity',
+] as const;
+
+const base = {
+  id: z.string().min(1).max(64).regex(/^[\w-]+$/, 'id: letters, digits, _ and - only'),
+  name: z.string().max(80).optional(),
+  x: z.number(),
+  y: z.number(),
+  width: z.number().min(1).max(20000),
+  height: z.number().min(1).max(20000),
+  rotation: z.number().min(-360).max(360).default(0),
+  opacity: z.number().min(0).max(1).default(1),
+  visible: z.boolean().default(true),
+  locked: z.boolean().default(false),
+  blendMode: z.enum(BLEND_MODES).default('normal'),
+};
+
+export const TextStroke = z.object({
+  color: Color,
+  width: z.number().min(0).max(80).describe('Visible outline thickness in px'),
+});
+
+export const TextLayer = z.object({
+  ...base,
+  type: z.literal('text'),
+  text: z.string().max(2000),
+  fontFamily: z.string(),
+  fontWeight: z.number().int().min(100).max(900).default(400),
+  fontSize: z.number().min(4).max(2000),
+  lineHeight: z.number().min(0.6).max(3).default(1.1),
+  letterSpacing: z.number().min(-0.2).max(1).default(0).describe('In em'),
+  align: z.enum(['left', 'center', 'right']).default('center'),
+  verticalAlign: z.enum(['top', 'middle', 'bottom']).default('middle'),
+  textTransform: z.enum(['none', 'uppercase', 'lowercase']).default('none'),
+  fit: z
+    .enum(['none', 'shrink'])
+    .default('shrink')
+    .describe('shrink: font size is reduced until the text fits its box'),
+  minFontSize: z.number().min(4).default(12),
+  fill: Paint.default({ type: 'solid', color: '#ffffff' }),
+  strokes: z.array(TextStroke).max(4).default([]).describe('Inner → outer outlines'),
+  shadow: Shadow.nullable().default(null),
+  glow: z.object({ color: Color, blur: z.number().min(1).max(200), strength: z.number().int().min(1).max(5) })
+    .nullable().default(null),
+  extrude: z.object({
+    depth: z.number().min(1).max(80),
+    angle: z.number().describe('Degrees, direction the 3D depth goes. 45 = down-right'),
+    color: Color,
+  }).nullable().default(null),
+  curve: z.number().min(-100).max(100).default(0).describe('Arc bend. >0 arches up, <0 down'),
+  background: z.object({
+    color: Color,
+    paddingX: z.number().min(0).max(400),
+    paddingY: z.number().min(0).max(400),
+    radius: z.number().min(0).max(400),
+  }).nullable().default(null).describe('Box/pill drawn behind the text lines'),
+});
+export type TextLayer = z.infer<typeof TextLayer>;
+
+export const ShapeLayer = z.object({
+  ...base,
+  type: z.literal('shape'),
+  shape: z.enum(['rect', 'ellipse', 'triangle', 'star', 'line']).default('rect'),
+  fill: Paint.nullable().default({ type: 'solid', color: '#ffffff' }),
+  stroke: z.object({ color: Color, width: z.number().min(0).max(200) }).nullable().default(null),
+  radius: z.number().min(0).max(5000).default(0).describe('Corner radius for rect'),
+  shadow: Shadow.nullable().default(null),
+});
+export type ShapeLayer = z.infer<typeof ShapeLayer>;
+
+export const ImageLayer = z.object({
+  ...base,
+  type: z.literal('image'),
+  src: z.string().min(1).describe('Asset path returned by import_image (/assets/...)'),
+  fit: z.enum(['cover', 'contain', 'fill']).default('cover'),
+  radius: z.number().min(0).max(5000).default(0),
+  flipX: z.boolean().default(false),
+  stroke: z.object({ color: Color, width: z.number().min(0).max(200) }).nullable().default(null),
+  shadow: Shadow.nullable().default(null),
+  filters: z.object({
+    brightness: z.number().min(0).max(3).default(1),
+    contrast: z.number().min(0).max(3).default(1),
+    saturation: z.number().min(0).max(3).default(1),
+    blur: z.number().min(0).max(100).default(0),
+  }).default({}),
+});
+export type ImageLayer = z.infer<typeof ImageLayer>;
+
+export const Layer = z.discriminatedUnion('type', [TextLayer, ShapeLayer, ImageLayer]);
+export type Layer = z.infer<typeof Layer>;
+export type LayerType = Layer['type'];
+
+export const Background = z.union([
+  Paint,
+  z.object({ type: z.literal('image'), src: z.string().min(1), dim: z.number().min(0).max(1).default(0) }),
+]);
+export type Background = z.infer<typeof Background>;
+
+export const Canvas = z.object({
+  width: z.number().int().min(16).max(8000),
+  height: z.number().int().min(16).max(8000),
+  background: Background,
+});
+
+export const Document = z.object({
+  schemaVersion: z.literal(SCHEMA_VERSION),
+  id: z.string(),
+  name: z.string().max(120),
+  preset: z.string().nullable(),
+  canvas: Canvas,
+  layers: z.array(Layer).max(200),
+  version: z.number().int().min(0),
+  createdAt: z.string(),
+  updatedAt: z.string(),
+});
+export type Document = z.infer<typeof Document>;
+
+export const MAX_LAYERS = 200;

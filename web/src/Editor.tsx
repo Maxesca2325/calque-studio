@@ -1,0 +1,327 @@
+import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react';
+import type { Background, ImageLayer, Layer, ShapeLayer, TextLayer } from '../../core/schema';
+import type { Operation } from '../../core/ops';
+import { api, type Commit, type Meta } from './api';
+import { useProject } from './useProject';
+import { Stage } from './Stage';
+import { Sheet } from './controls';
+import { Icons } from './icons';
+import {
+  AdjustPanel, BackgroundPanel, BandPanel, ExportPanel, ExtrudePanel, FontPanel, GlowPanel, LayerPanel, LayersPanel,
+  OutlinePanel, PaintEditor, RadiusPanel, ShadowEditor, ShapeKindPanel, SpacingPanel, StrokePanel, StylesPanel,
+  TextPanel, swatchesFrom, type Bind,
+} from './panels';
+
+interface Toast { id: number; kind: 'agent' | 'error' | 'info'; text: ReactNode; action?: { label: string; run: () => void } }
+
+type Tool = { id: string; label: string; icon: ReactNode; action?: () => void; danger?: boolean };
+
+const TITLES: Record<string, string> = {
+  styles: 'Styles', text: 'Modifier le texte', font: 'Police', color: 'Couleur', outline: 'Contour', shadow: 'Ombre',
+  glow: 'Lueur', extrude: '3D', curve: 'Courbe', band: 'Bandeau', spacing: 'Espacement', layer: 'Calque',
+  kind: 'Forme', stroke: 'Contour', radius: 'Coins', adjust: 'Ajuster', background: 'Arrière-plan',
+  layers: 'Calques et activité', export: 'Exporter', 'add-shape': 'Ajouter une forme',
+};
+
+const newId = (p: string) => `${p}-${Date.now().toString(36).slice(-5)}${Math.random().toString(36).slice(2, 4)}`;
+
+function useIsDesktop() {
+  const q = '(min-width: 900px)';
+  const [m, setM] = useState(() => window.matchMedia(q).matches);
+  useEffect(() => {
+    const mq = window.matchMedia(q);
+    const fn = () => setM(mq.matches);
+    mq.addEventListener('change', fn);
+    return () => mq.removeEventListener('change', fn);
+  }, []);
+  return m;
+}
+
+export function Editor({ id, meta, onBack }: { id: string; meta: Meta; onBack: () => void }) {
+  const [selectedId, setSelectedId] = useState<string | null>(null);
+  const [panel, setPanel] = useState<string | null>(null);
+  const [toasts, setToasts] = useState<Toast[]>([]);
+  const [aiFlash, setAiFlash] = useState<{ ids: string[]; key: number }>({ ids: [], key: 0 });
+  const fileInput = useRef<HTMLInputElement>(null);
+  const uploadMode = useRef<'add' | 'background' | 'replace'>('add');
+  const desktop = useIsDesktop();
+  const swatches = swatchesFrom(meta);
+
+  const toast = useCallback((t: Omit<Toast, 'id'>, ms = 5000) => {
+    const id = Date.now() + Math.random();
+    setToasts((x) => [...x.slice(-2), { ...t, id }]);
+    window.setTimeout(() => setToasts((x) => x.filter((y) => y.id !== id)), ms);
+  }, []);
+
+  const undoRef = useRef<() => void>(() => undefined);
+  const onAgent = useCallback((c: Commit) => {
+    setAiFlash((f) => ({ ids: c.changed, key: f.key + 1 }));
+    if (c.summary[0]?.startsWith('annulé') || c.summary[0]?.startsWith('rétabli')) return;
+    toast({
+      kind: 'agent',
+      text: <><b>L’IA a modifié</b> {c.summary.slice(0, 3).join(' · ')}{c.summary.length > 3 ? ` (+${c.summary.length - 3})` : ''}</>,
+      action: { label: 'Annuler', run: () => undoRef.current() },
+    }, 7000);
+  }, [toast]);
+  const onError = useCallback((m: string) => toast({ kind: 'error', text: m }), [toast]);
+
+  const p = useProject(id, onAgent, onError);
+  undoRef.current = p.undo;
+  const doc = p.doc;
+  const selected = doc?.layers.find((l) => l.id === selectedId) ?? null;
+
+  useEffect(() => {
+    if (doc && selectedId && !selected) { setSelectedId(null); setPanel((x) => (x === 'layers' || x === 'export' || x === 'background' ? x : null)); }
+  }, [doc, selectedId, selected]);
+
+  // Keep the open tool when switching between layers of the same type (PixelLab behaviour).
+  const select = (sid: string | null) => {
+    if (sid === selectedId) return;
+    const before = doc?.layers.find((l) => l.id === selectedId)?.type;
+    const after = doc?.layers.find((l) => l.id === sid)?.type;
+    setSelectedId(sid);
+    setPanel((x) => (x === 'layers' || x === 'export' || (sid && before === after) ? x : null));
+  };
+
+  const commit = p.commit;
+  const bind = <T extends Layer>(l: T): Bind<T> => ({
+    layer: l,
+    preview: (props) => p.setTransient({ id: l.id, props: props as Record<string, unknown> }),
+    commit: (props) => p.update(l.id, props),
+  });
+
+  // ------------------------------------------------ actions
+  function addText() {
+    if (!doc) return;
+    const { width: W, height: H } = doc.canvas;
+    const lid = newId('texte');
+    const fontSize = Math.round(Math.min(W, H) * 0.14);
+    commit([{ op: 'add', style: 'youtube_impact', layer: {
+      type: 'text', id: lid, text: 'Ton texte', x: Math.round(W * 0.1), y: Math.round(H / 2 - fontSize * 0.8),
+      width: Math.round(W * 0.8), height: Math.round(fontSize * 1.6), fontSize,
+    } }]);
+    setSelectedId(lid);
+    setPanel('text');
+  }
+
+  function addShape(shape: ShapeLayer['shape']) {
+    if (!doc) return;
+    const { width: W, height: H } = doc.canvas;
+    const s = Math.round(Math.min(W, H) * 0.3);
+    const lid = newId('forme');
+    commit([{ op: 'add', layer: {
+      type: 'shape', id: lid, shape, x: Math.round(W / 2 - s / 2), y: Math.round(H / 2 - (shape === 'line' ? 6 : s / 2)),
+      width: shape === 'line' ? s * 2 : s, height: shape === 'line' ? 12 : s, fill: { type: 'solid', color: '#ffd400' },
+    } }]);
+    setSelectedId(lid);
+    setPanel('color');
+  }
+
+  async function onFile(file: File | undefined) {
+    if (!file || !doc) return;
+    try {
+      const a = await api.upload(file);
+      const { width: W, height: H } = doc.canvas;
+      if (uploadMode.current === 'background') {
+        commit([{ op: 'set_canvas', background: { type: 'image', src: a.src, dim: 0 } }]);
+      } else if (uploadMode.current === 'replace' && selected?.type === 'image') {
+        p.update(selected.id, { src: a.src, height: Math.round(selected.width * (a.height / a.width)) });
+      } else {
+        const k = Math.min((W * 0.7) / a.width, (H * 0.7) / a.height, 1);
+        const lid = newId('image');
+        commit([{ op: 'add', layer: {
+          type: 'image', id: lid, src: a.src, width: Math.round(a.width * k), height: Math.round(a.height * k),
+          x: Math.round((W - a.width * k) / 2), y: Math.round((H - a.height * k) / 2),
+        } }]);
+        setSelectedId(lid);
+      }
+    } catch (e) { onError((e as Error).message); }
+  }
+
+  const pickFile = (mode: typeof uploadMode.current) => { uploadMode.current = mode; fileInput.current?.click(); };
+
+  // ------------------------------------------------ keyboard + paste (desktop)
+  useEffect(() => {
+    const typing = (t: EventTarget | null) => t instanceof HTMLElement && (t.isContentEditable || ['INPUT', 'TEXTAREA', 'SELECT'].includes(t.tagName));
+    const onKey = (e: KeyboardEvent) => {
+      if (typing(e.target)) return;
+      const mod = e.metaKey || e.ctrlKey;
+      if (mod && e.key.toLowerCase() === 'z') { e.preventDefault(); void (e.shiftKey ? p.redo() : p.undo()); return; }
+      if (mod && e.key.toLowerCase() === 'y') { e.preventDefault(); void p.redo(); return; }
+      if (e.key === 'Escape') { select(null); setPanel(null); return; }
+      if (!selected) return;
+      if (e.key === 'Delete' || e.key === 'Backspace') { e.preventDefault(); commit([{ op: 'remove', id: selected.id }]); }
+      else if (mod && e.key.toLowerCase() === 'd') { e.preventDefault(); commit([{ op: 'duplicate', id: selected.id, dx: 24, dy: 24 }]); }
+      else if (e.key.startsWith('Arrow') && !selected.locked) {
+        e.preventDefault();
+        const step = e.shiftKey ? 10 : 1;
+        const dx = e.key === 'ArrowLeft' ? -step : e.key === 'ArrowRight' ? step : 0;
+        const dy = e.key === 'ArrowUp' ? -step : e.key === 'ArrowDown' ? step : 0;
+        p.update(selected.id, { x: selected.x + dx, y: selected.y + dy });
+      }
+    };
+    const onPaste = (e: ClipboardEvent) => {
+      if (typing(e.target)) return;
+      const f = [...(e.clipboardData?.files ?? [])].find((x) => x.type.startsWith('image/'));
+      if (f) { e.preventDefault(); uploadMode.current = 'add'; void onFile(f); }
+    };
+    window.addEventListener('keydown', onKey);
+    window.addEventListener('paste', onPaste);
+    return () => { window.removeEventListener('keydown', onKey); window.removeEventListener('paste', onPaste); };
+  });
+
+  if (!doc) return <div className="loading">Chargement du projet…</div>;
+
+  // ------------------------------------------------ toolbar
+  const open = (pid: string) => () => setPanel((x) => (x === pid ? null : pid));
+  const t = (id: string, label: string, icon: ReactNode, action?: () => void, danger?: boolean): Tool => ({ id, label, icon, action, danger });
+  let tools: Tool[];
+  if (!selected) {
+    tools = [
+      t('add-text', 'Texte', Icons.text, addText), t('add-image', 'Image', Icons.image, () => pickFile('add')),
+      t('add-shape', 'Forme', Icons.shape), t('background', 'Fond', Icons.background),
+      t('layers', 'Calques', Icons.layers), t('export', 'Exporter', Icons.export),
+    ];
+  } else if (selected.type === 'text') {
+    tools = [
+      t('styles', 'Styles', Icons.style), t('text', 'Modifier', Icons.edit), t('font', 'Police', Icons.font),
+      t('color', 'Couleur', Icons.color), t('outline', 'Contour', Icons.outline), t('shadow', 'Ombre', Icons.shadow),
+      t('glow', 'Lueur', Icons.glow), t('extrude', '3D', Icons.cube), t('curve', 'Courbe', Icons.curve),
+      t('band', 'Bandeau', Icons.band), t('spacing', 'Espacement', Icons.spacing), t('layer', 'Calque', Icons.layer),
+    ];
+  } else if (selected.type === 'shape') {
+    tools = [
+      t('kind', 'Forme', Icons.shape), t('color', 'Couleur', Icons.color), t('stroke', 'Contour', Icons.outline),
+      t('radius', 'Coins', Icons.corner), t('shadow', 'Ombre', Icons.shadow), t('layer', 'Calque', Icons.layer),
+    ];
+  } else {
+    tools = [
+      t('adjust', 'Ajuster', Icons.sliders), t('radius', 'Coins', Icons.corner), t('stroke', 'Contour', Icons.outline),
+      t('shadow', 'Ombre', Icons.shadow), t('flip', 'Retourner', Icons.flip, () => p.update(selected.id, { flipX: !(selected as ImageLayer).flipX })),
+      t('replace', 'Remplacer', Icons.image, () => pickFile('replace')), t('layer', 'Calque', Icons.layer),
+    ];
+  }
+  if (selected) tools.push(t('delete', 'Supprimer', Icons.trash, () => commit([{ op: 'remove', id: selected.id }]), true));
+
+  // ------------------------------------------------ sheet content
+  function panelBody(): ReactNode {
+    if (!doc) return null;
+    if (panel === 'layers') return <LayersPanel doc={doc} projectId={id} selectedId={selectedId} onSelect={(x) => { setSelectedId(x); setPanel('layer'); }} onUpdate={(lid, pr) => p.update(lid, pr)} onOps={commit} />;
+    if (panel === 'export') return <ExportPanel doc={doc} meta={meta} onSelect={(x) => { setSelectedId(x); setPanel(null); }} />;
+    if (panel === 'background') return (
+      <BackgroundPanel doc={doc} swatches={swatches} onUpload={() => pickFile('background')}
+        onCommit={(bg: Background) => commit([{ op: 'set_canvas', background: bg }])}
+        onPreview={() => undefined} />
+    );
+    if (panel === 'add-shape') return (
+      <div className="row">
+        {(['rect', 'ellipse', 'triangle', 'star', 'line'] as const).map((s) => (
+          <button key={s} className="btn" style={{ fontSize: 22, width: 64, height: 64 }} onClick={() => addShape(s)} aria-label={s}>
+            {{ rect: '▭', ellipse: '◯', triangle: '△', star: '☆', line: '—' }[s]}
+          </button>
+        ))}
+      </div>
+    );
+    if (!selected) return null;
+    if (panel === 'layer') return <LayerPanel layer={selected} onOps={commit} onUpdate={(pr) => p.update(selected.id, pr)} onPreview={(pr) => p.setTransient({ id: selected.id, props: pr as Record<string, unknown> })} />;
+    if (selected.type === 'text') {
+      const b = bind(selected as TextLayer);
+      const u = Math.max(20, Math.round(selected.fontSize * 0.3));
+      switch (panel) {
+        case 'styles': return <StylesPanel b={b} meta={meta} onOps={commit} />;
+        case 'text': return <TextPanel b={b} />;
+        case 'font': return <FontPanel b={b} meta={meta} />;
+        case 'color': return <PaintEditor paint={b.layer.fill} swatches={swatches} onPreview={(f) => f && b.preview({ fill: f })} onCommit={(f) => f && b.commit({ fill: f })} />;
+        case 'outline': return <OutlinePanel b={b} swatches={swatches} />;
+        case 'shadow': return <ShadowEditor value={b.layer.shadow} unit={u} swatches={swatches}
+          defaults={{ color: 'rgba(0,0,0,0.55)', blur: Math.round(selected.fontSize * 0.08), x: 0, y: Math.round(selected.fontSize * 0.05) }}
+          onPreview={(s) => b.preview({ shadow: s })} onCommit={(s) => b.commit({ shadow: s })} />;
+        case 'glow': return <GlowPanel b={b} swatches={swatches} />;
+        case 'extrude': return <ExtrudePanel b={b} swatches={swatches} />;
+        case 'curve': return (
+          <>
+            <input type="range" min={-100} max={100} value={b.layer.curve} aria-label="Courbure"
+              onChange={(e) => b.preview({ curve: Number(e.target.value) })}
+              onPointerUp={(e) => b.commit({ curve: Number((e.target as HTMLInputElement).value) })}
+              onKeyUp={(e) => b.commit({ curve: Number((e.target as HTMLInputElement).value) })} />
+            <div className="row" style={{ justifyContent: 'space-between', color: 'var(--text-3)', fontSize: 12 }}>
+              <span>Vers le bas</span><button className="btn ghost" onClick={() => b.commit({ curve: 0 })}>Droit</button><span>En arche</span>
+            </div>
+          </>
+        );
+        case 'band': return <BandPanel b={b} swatches={swatches} />;
+        case 'spacing': return <SpacingPanel b={b} />;
+      }
+    }
+    if (selected.type === 'shape') {
+      const b = bind(selected as ShapeLayer);
+      switch (panel) {
+        case 'kind': return <ShapeKindPanel b={b} />;
+        case 'color': return <PaintEditor paint={b.layer.fill} allowNone swatches={swatches} onPreview={(f) => b.preview({ fill: f })} onCommit={(f) => b.commit({ fill: f })} />;
+        case 'stroke': return <StrokePanel b={b} swatches={swatches} />;
+        case 'radius': return <RadiusPanel b={b} />;
+        case 'shadow': return <ShadowEditor value={b.layer.shadow} unit={60} swatches={swatches} defaults={{ color: 'rgba(0,0,0,0.45)', blur: 24, x: 0, y: 10 }}
+          onPreview={(s) => b.preview({ shadow: s })} onCommit={(s) => b.commit({ shadow: s })} />;
+      }
+    }
+    if (selected.type === 'image') {
+      const b = bind(selected as ImageLayer);
+      switch (panel) {
+        case 'adjust': return <AdjustPanel b={b} />;
+        case 'radius': return <RadiusPanel b={b} />;
+        case 'stroke': return <StrokePanel b={b} swatches={swatches} />;
+        case 'shadow': return <ShadowEditor value={b.layer.shadow} unit={60} swatches={swatches} defaults={{ color: 'rgba(0,0,0,0.5)', blur: 30, x: 0, y: 12 }}
+          onPreview={(s) => b.preview({ shadow: s })} onCommit={(s) => b.commit({ shadow: s })} />;
+      }
+    }
+    return null;
+  }
+
+  const body = panel ? panelBody() : null;
+  const sheet = body ? <Sheet key={panel} title={TITLES[panel!] ?? ''} onClose={() => setPanel(null)}>{body}</Sheet> : null;
+  const issuesHint = desktop && !sheet ? <p className="side-empty">Sélectionne un élément pour voir ses réglages.<br /><br />Double-clic sur un texte pour le modifier. Glisse une image depuis ton ordinateur ou colle-la (Ctrl+V).</p> : null;
+
+  return (
+    <div className="editor">
+      <header className="topbar">
+        <button className="btn ghost icon" onClick={onBack} aria-label="Retour aux projets">{Icons.back}</button>
+        <div className="title">
+          <b>{doc.name}</b>
+          <span><i className={`status-dot ${p.online ? '' : 'off'}`} />{p.online ? `${doc.canvas.width}×${doc.canvas.height}` : 'Hors ligne — reconnexion…'}</span>
+        </div>
+        <button className="btn ghost icon" onClick={() => void p.undo()} disabled={!p.canUndo} aria-label="Annuler">{Icons.undo}</button>
+        <button className="btn ghost icon" onClick={() => void p.redo()} disabled={!p.canRedo} aria-label="Rétablir">{Icons.redo}</button>
+        <button className="btn primary" onClick={() => { select(null); setPanel('export'); }}>{Icons.export}<span>Exporter</span></button>
+      </header>
+
+      <Stage doc={doc} selectedId={selectedId} onSelect={select} onTransient={p.setTransient} onCommit={commit}
+        onEditText={(lid) => { setSelectedId(lid); setPanel('text'); }} aiFlash={aiFlash} />
+
+      {desktop && <aside className="side">{sheet ?? issuesHint}</aside>}
+
+      <div className="dock">
+        {!desktop && sheet}
+        <nav className="toolbar" aria-label="Outils">
+          {tools.map((tool) => (
+            <button key={tool.id} className={`tool ${panel === tool.id ? 'on' : ''} ${tool.danger ? 'danger' : ''}`}
+              onClick={tool.action ?? open(tool.id)}>
+              {tool.icon}<span>{tool.label}</span>
+            </button>
+          ))}
+        </nav>
+      </div>
+
+      <input ref={fileInput} type="file" accept="image/png,image/jpeg,image/webp,image/gif" hidden
+        onChange={(e) => { void onFile(e.target.files?.[0]); e.target.value = ''; }} />
+
+      <div className="toasts" aria-live="polite">
+        {toasts.map((x) => (
+          <div key={x.id} className={`toast ${x.kind}`}>
+            <span className="msg">{x.text}</span>
+            {x.action && <button className="btn" onClick={() => { x.action!.run(); setToasts((all) => all.filter((y) => y.id !== x.id)); }}>{x.action.label}</button>}
+          </div>
+        ))}
+      </div>
+    </div>
+  );
+}

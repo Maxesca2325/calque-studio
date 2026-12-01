@@ -1,0 +1,306 @@
+[
+  {
+    "family": "Anton",
+    "category": "display",
+    "weights": [
+      {
+        "weight": 400,
+        "file": "anton-400.ttf"
+      }
+    ]
+  },
+  {
+    "family": "Bebas Neue",
+    "category": "display",
+    "weights": [
+      {
+        "weight": 400,
+        "file": "bebas-neue-400.ttf"
+      }
+    ]
+  },
+  {
+    "family": "Montserrat",
+    "category": "sans",
+    "weights": [
+      {
+        "weight": 400,
+        "file": "montserrat-400.ttf"
+      },
+      {
+        "weight": 700,
+        "file": "montserrat-700.ttf"
+      },
+      {
+        "weight": 800,
+        "file": "montserrat-800.ttf"
+      },
+      {
+        "weight": 900,
+        "file": "montserrat-900.ttf"
+      }
+    ]
+  },
+  {
+    "family": "Poppins",
+    "category": "sans",
+    "weights": [
+      {
+        "weight": 400,
+        "file": "poppins-400.ttf"
+      },
+      {
+        "weight": 600,
+        "file": "poppins-600.ttf"
+      },
+      {
+        "weight": 800,
+        "file": "poppins-800.ttf"
+      }
+    ]
+  },
+  {
+    "family": "Inter",
+    "category": "sans",
+    "weights": [
+      {
+        "weight": 400,
+        "file": "inter-400.ttf"
+      },
+      {
+        "weight": 600,
+        "file": "inter-600.ttf"
+      },
+      {
+        "weight": 800,
+        "file": "inter-800.ttf"
+      }
+    ]
+  },
+  {
+    "family": "Oswald",
+    "category": "condensed",
+    "weights": [
+      {
+        "weight": 500,
+        "file": "oswald-500.ttf"
+      },
+      {
+        "weight": 700,
+        "file": "oswald-700.ttf"
+      }
+    ]
+  },
+  {
+    "family": "Archivo Black",
+    "category": "display",
+    "weights": [
+      {
+        "weight": 400,
+        "file": "archivo-black-400.ttf"
+      }
+    ]
+  },
+  {
+    "family": "Rubik",
+    "category": "sans",
+    "weights": [
+      {
+        "weight": 500,
+        "file": "rubik-500.ttf"
+      },
+      {
+        "weight": 800,
+        "file": "rubik-800.ttf"
+      }
+    ]
+  },
+  {
+    "family": "Bangers",
+    "category": "comic",
+    "weights": [
+      {
+        "weight": 400,
+        "file": "bangers-400.ttf"
+      }
+    ]
+  },
+  {
+    "family": "Luckiest Guy",
+    "category": "comic",
+    "weights": [
+      {
+        "weight": 400,
+        "file": "luckiest-guy-400.ttf"
+      }
+    ]
+  },
+  {
+    "family": "Lilita One",
+    "category": "display",
+    "weights": [
+      {
+        "weight": 400,
+        "file": "lilita-one-400.ttf"
+      }
+    ]
+  },
+  {
+    "family": "Bungee",
+    "category": "display",
+    "weights": [
+      {
+        "weight": 400,
+        "file": "bungee-400.ttf"
+      }
+    ]
+  },
+  {
+    "family": "Russo One",
+    "category": "display",
+    "weights": [
+      {
+        "weight": 400,
+        "file": "russo-one-400.ttf"
+      }
+    ]
+  },
+  {
+    "family": "Righteous",
+    "category": "display",
+    "weights": [
+      {
+        "weight": 400,
+        "file": "righteous-400.ttf"
+      }
+    ]
+  },
+  {
+    "family": "Black Ops One",
+    "category": "display",
+    "weights": [
+      {
+        "weight": 400,
+        "file": "black-ops-one-400.ttf"
+      }
+    ]
+  },
+  {
+    "family": "Playfair Display",
+    "category": "serif",
+    "weights": [
+      {
+        "weight": 700,
+        "file": "playfair-display-700.ttf"
+      },
+      {
+        "weight": 900,
+        "file": "playfair-display-900.ttf"
+      }
+    ]
+  },
+  {
+    "family": "DM Serif Display",
+    "category": "serif",
+    "weights": [
+      {
+        "weight": 400,
+        "file": "dm-serif-display-400.ttf"
+      }
+    ]
+  },
+  {
+    "family": "Cinzel",
+    "category": "serif",
+    "weights": [
+      {
+        "weight": 700,
+        "file": "cinzel-700.ttf"
+      }
+    ]
+  },
+  {
+    "family": "Lobster",
+    "category": "script",
+    "weights": [
+      {
+        "weight": 400,
+        "file": "lobster-400.ttf"
+      }
+    ]
+  },
+  {
+    "family": "Pacifico",
+    "category": "script",
+    "weights": [
+      {
+        "weight": 400,
+        "file": "pacifico-400.ttf"
+      }
+    ]
+  },
+  {
+    "family": "Caveat",
+    "category": "handwriting",
+    "weights": [
+      {
+        "weight": 700,
+        "file": "caveat-700.ttf"
+      }
+    ]
+  },
+  {
+    "family": "Permanent Marker",
+    "category": "handwriting",
+    "weights": [
+      {
+        "weight": 400,
+        "file": "permanent-marker-400.ttf"
+      }
+    ]
+  },
+  {
+    "family": "Special Elite",
+    "category": "typewriter",
+    "weights": [
+      {
+        "weight": 400,
+        "file": "special-elite-400.ttf"
+      }
+    ]
+  },
+  {
+    "family": "Creepster",
+    "category": "horror",
+    "weights": [
+      {
+        "weight": 400,
+        "file": "creepster-400.ttf"
+      }
+    ]
+  },
+  {
+    "family": "Nosifer",
+    "category": "horror",
+    "weights": [
+      {
+        "weight": 400,
+        "file": "nosifer-400.ttf"
+      }
+    ]
+  },
+  {
+    "family": "Cairo",
+    "category": "arabic",
+    "weights": [
+      {
+        "weight": 400,
+        "file": "cairo-400.ttf"
+      },
+      {
+        "weight": 800,
+        "file": "cairo-800.ttf"
+      }
+    ]
+  }
+]

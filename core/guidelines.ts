@@ -1,0 +1,36 @@
+/** Rules sent to agents (MCP server instructions + get_design_guidelines). */
+export const DESIGN_GUIDELINES = `# Calque — how to produce professional designs
+
+## Workflow (always)
+1. create_project with the right format preset (its safe zones and margins drive the linter).
+2. Build the whole first draft in ONE batch_mutate_layers call (background, image, shapes, texts).
+3. render_preview → LOOK at the image and read "issues". Fix every error, then warnings, in one batch.
+4. Repeat 3 until there are no errors. Only then tell the user it is ready / export_design.
+Give layers readable ids ("title", "subtitle", "photo", "badge") so later edits are easy.
+
+## Text
+- Text boxes: width = the column the text may use; height = room for the lines. fit="shrink" (default)
+  shrinks the font to fit instead of overflowing. Prefer a big fontSize + a sensible box.
+- Use text style presets (list_text_styles) instead of hand-tuning outlines and shadows; they scale with fontSize.
+- Hierarchy: ONE dominant element. Headline ≥ 2× the next text, body ≥ 3× smaller than the headline.
+- Max 2 font families (3 at most). Weight and size create hierarchy, not extra fonts.
+- Large display text: lineHeight 0.95–1.1, letterSpacing -0.02–0. Small labels: +0.04–0.1 em, uppercase.
+- Readability on busy photos: outline (strokes), shadow, a background band (background), or a dark gradient shape behind.
+- Contrast: ≥ 3:1 for large text, ≥ 4.5:1 below 24 px. The linter measures the real pixels behind the text.
+
+## Thumbnails (youtube_thumbnail)
+- Seen ~168 px wide on phones: ≤ 4 words, fontSize ≥ 90 for the main text, one focal subject (face/object) ≥ 40% of the frame.
+- The text must NOT repeat the video title: it carries the other half (emotion, stakes, number).
+- Keep the bottom-right 200×80 clear (duration badge). High contrast, 2–3 colors max.
+
+## Composition
+- Rule of thirds: put the focal point near 33% / 67% lines, not dead-center, unless the design is symmetric on purpose.
+- Respect the preset margin on every side. Use the spacing scale 8/16/24/32/48/64/96 px between elements.
+- Group related items (small gaps), separate groups (big gaps). Left-align multi-line text unless it is a short centered headline.
+- Palette: 60% dominant, 30% secondary, 10% accent. list_palettes gives tested combinations.
+
+## Coordinates
+- Pixels, origin top-left of the canvas, x/y = top-left of the layer box, rotation in degrees around the box center.
+- Layer order: index 0 = bottom. "add" puts new layers on top unless index is given.
+- align {to:"safe_area"} snaps layers to the margin-inset area (left/center/right, top/middle/bottom).
+`;

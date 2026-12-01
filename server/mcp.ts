@@ -1,0 +1,256 @@
+import { z } from 'zod';
+import { mkdir, writeFile } from 'node:fs/promises';
+import { join } from 'node:path';
+import { createCanvas } from '@napi-rs/canvas';
+import { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
+import { Operation, OpError } from '../core/ops';
+import { Background } from '../core/schema';
+import { CANVAS_PRESETS, TEXT_STYLE_PRESETS, PALETTES } from '../core/presets';
+import { DESIGN_GUIDELINES } from '../core/guidelines';
+import { layoutText, type Ctx } from '../core/text';
+import { TextLayer } from '../core/schema';
+import { Store, ConflictError, NotFoundError } from './store';
+import { renderToBuffer, lint, layerMetrics, analyze, drawGuides } from './renderer';
+import { FONT_CATALOGUE } from './fonts';
+import { importFromUrl, saveAsset } from './assets';
+import { EXPORTS_DIR } from './paths';
+
+export interface McpContext { store: Store; publicUrl: string }
+
+const json = (data: unknown) => ({ content: [{ type: 'text' as const, text: JSON.stringify(data, null, 1) }] });
+const fail = (message: string) => ({ isError: true, content: [{ type: 'text' as const, text: message }] });
+
+async function guard<T>(fn: () => Promise<T>) {
+  try {
+    return await fn();
+  } catch (e) {
+    if (e instanceof OpError || e instanceof ConflictError || e instanceof NotFoundError) return fail(e.message);
+    if (e instanceof z.ZodError) return fail(e.issues.map((i) => `${i.path.join('.')}: ${i.message}`).join('; '));
+    return fail(`Error: ${(e as Error).message}`);
+  }
+}
+
+const summarizeIssues = (issues: { severity: string }[]) => ({
+  errors: issues.filter((i) => i.severity === 'error').length,
+  warnings: issues.filter((i) => i.severity === 'warning').length,
+});
+
+const LAYER_REFERENCE = `Layer fields (pixels, origin top-left):
+common: id, name, x, y, width, height, rotation(deg), opacity(0-1), visible, locked, blendMode(normal|multiply|screen|overlay|soft-light|…)
+text: text ("\\n" = new line), fontFamily (list_fonts), fontWeight, fontSize, lineHeight(1.1), letterSpacing(em), align(left|center|right), verticalAlign(top|middle|bottom), textTransform(none|uppercase|lowercase), fit(shrink|none), minFontSize, fill(Paint), strokes([{color,width}] inner→outer), shadow({color,blur,x,y}|null), glow({color,blur,strength 1-5}|null), extrude({depth,angle,color}|null), curve(-100..100), background({color,paddingX,paddingY,radius}|null)
+shape: shape(rect|ellipse|triangle|star|line), fill(Paint|null), stroke({color,width}|null), radius, shadow
+image: src (from import_image), fit(cover|contain|fill), radius, flipX, stroke, shadow, filters({brightness,contrast,saturation,blur})
+Paint: {type:"solid",color} | {type:"linear",angle,stops:[{offset,color}]} | {type:"radial",stops}
+Colors: "#rrggbb", "#rrggbbaa", "rgba(r,g,b,a)".`;
+
+export function buildMcpServer({ store, publicUrl }: McpContext) {
+  const server = new McpServer(
+    { name: 'calque-studio', version: '0.1.0' },
+    { instructions: DESIGN_GUIDELINES },
+  );
+  const editorUrl = (id: string) => `${publicUrl}/#/p/${id}`;
+
+  server.registerTool('get_design_guidelines', {
+    title: 'Design guidelines',
+    description: 'Rules for producing professional designs with this tool (workflow, typography, thumbnails, composition). Read once per session.',
+    annotations: { readOnlyHint: true },
+  }, async () => ({ content: [{ type: 'text', text: DESIGN_GUIDELINES }] }));
+
+  server.registerTool('list_formats', {
+    title: 'List formats',
+    description: 'Canvas format presets with size, margin, platform UI zones that hide content (unsafe), and minimum readable font size.',
+    annotations: { readOnlyHint: true },
+  }, async () => json(CANVAS_PRESETS));
+
+  server.registerTool('list_fonts', {
+    title: 'List fonts',
+    description: 'Fonts available in the editor and renderer, with categories and available weights. Only these render correctly.',
+    inputSchema: { category: z.string().optional().describe('display, sans, serif, condensed, comic, script, handwriting, typewriter, horror, arabic') },
+    annotations: { readOnlyHint: true },
+  }, async ({ category }) => json(FONT_CATALOGUE
+    .filter((f) => !category || f.category === category)
+    .map((f) => ({ family: f.family, category: f.category, weights: f.weights.map((w) => w.weight) }))));
+
+  server.registerTool('list_text_styles', {
+    title: 'List text styles',
+    description: 'Tested text style presets (font + fill + outlines + shadow/glow/3D). Apply with batch op {op:"apply_text_style"} or add {style}. Effect sizes scale with the layer fontSize.',
+    annotations: { readOnlyHint: true },
+  }, async () => json(TEXT_STYLE_PRESETS.map((p) => ({ id: p.id, label: p.label, use: p.use, font: p.style.fontFamily }))));
+
+  server.registerTool('list_palettes', {
+    title: 'List palettes',
+    description: 'Tested color palettes (dominant → accent) with their mood.',
+    annotations: { readOnlyHint: true },
+  }, async () => json(PALETTES));
+
+  server.registerTool('list_projects', {
+    title: 'List projects',
+    description: 'Projects in the editor, most recently edited first.',
+    annotations: { readOnlyHint: true },
+  }, async () => json(store.list().map((p) => ({ ...p, editorUrl: editorUrl(p.id) }))));
+
+  server.registerTool('create_project', {
+    title: 'Create project',
+    description: 'Creates an empty design. Use a format preset (list_formats) so margins and platform safe zones are checked. Returns the project id and the live editor URL to give to the user.',
+    inputSchema: {
+      name: z.string().max(120).optional(),
+      format: z.string().optional().describe('Preset id, e.g. youtube_thumbnail, instagram_post, story, flyer_a5'),
+      width: z.number().int().min(16).max(8000).optional().describe('Custom size (ignored if format given unless both set)'),
+      height: z.number().int().min(16).max(8000).optional(),
+      background: Background.optional().describe('Default solid white'),
+    },
+  }, async ({ name, format, width, height, background }) => guard(async () => {
+    const doc = store.create({ name, preset: format, width, height, background }, 'agent');
+    const preset = CANVAS_PRESETS.find((p) => p.id === doc.preset);
+    return json({
+      projectId: doc.id, editorUrl: editorUrl(doc.id), version: doc.version, canvas: doc.canvas,
+      margin: preset?.margin, unsafeZones: preset?.unsafe ?? [], tips: preset?.tips ?? [],
+      next: 'Build the first draft in one batch_mutate_layers call, then render_preview.',
+    });
+  }));
+
+  server.registerTool('get_project', {
+    title: 'Get project',
+    description: 'Full scene graph (canvas + ordered layers, index 0 = bottom) and current version. The user may have edited it by hand: re-read before editing after a pause.',
+    inputSchema: { project_id: z.string() },
+    annotations: { readOnlyHint: true },
+  }, async ({ project_id }) => guard(async () => json(store.doc(project_id))));
+
+  server.registerTool('batch_mutate_layers', {
+    title: 'Edit layers (batch)',
+    description: `Applies operations atomically: all succeed or nothing changes. Changes appear live in the user's editor.
+Ops: add {layer, index?, style?} · update {id, props} · remove {id} · move {id, to: front|back|forward|backward|index} · duplicate {id, newId?, dx, dy} · apply_text_style {id, style} · align {ids, to: safe_area|canvas, horizontal?, vertical?} · set_canvas {width?, height?, background?, name?}.
+Returns created ids and the design issues found (overflow, contrast, safe zones…). Fix errors, then render_preview to check visually.
+${LAYER_REFERENCE}`,
+    inputSchema: {
+      project_id: z.string(),
+      operations: z.array(Operation).min(1).max(100),
+      base_version: z.number().int().optional().describe('If set, fails when the project changed since (user edits)'),
+    },
+  }, async ({ project_id, operations, base_version }) => guard(async () => {
+    const res = store.mutate(project_id, operations, 'agent', base_version);
+    const { issues } = await analyze(res.doc);
+    return json({
+      version: res.doc.version, created: res.created, changed: res.changed, removed: res.removed,
+      ...summarizeIssues(issues), issues,
+    });
+  }));
+
+  server.registerTool('render_preview', {
+    title: 'Render preview',
+    description: 'Renders the design exactly as the editor and export do, and returns the image plus measured issues (overflow, WCAG contrast measured on real pixels, platform UI zones, margins, readability) and each layer\'s real box (text: font size actually used after shrink, wrapped lines, ink box). Look at the image before declaring a design finished. guides=true overlays margins (cyan), hidden UI zones (red) and layer ids (pink).',
+    inputSchema: {
+      project_id: z.string(),
+      size: z.number().int().min(128).max(2048).default(1024).describe('Longest side in px'),
+      guides: z.boolean().default(false),
+    },
+    annotations: { readOnlyHint: true },
+  }, async ({ project_id, size, guides }) => guard(async () => {
+    const doc = store.doc(project_id);
+    const scale = size / Math.max(doc.canvas.width, doc.canvas.height);
+    const { buffer, result, canvas } = await renderToBuffer(doc, scale, 'png');
+    let png = buffer;
+    if (guides) {
+      const c = createCanvas(canvas.width, canvas.height);
+      const ctx = c.getContext('2d');
+      ctx.drawImage(canvas, 0, 0);
+      drawGuides(ctx, doc, scale);
+      png = await c.encode('png');
+    }
+    const issues = lint(doc, result);
+    return {
+      content: [
+        { type: 'image' as const, data: png.toString('base64'), mimeType: 'image/png' },
+        { type: 'text' as const, text: JSON.stringify({
+          version: doc.version, canvas: { width: doc.canvas.width, height: doc.canvas.height, preset: doc.preset },
+          ...summarizeIssues(issues), issues, layers: layerMetrics(doc, result),
+        }, null, 1) },
+      ],
+    };
+  }));
+
+  server.registerTool('measure_text', {
+    title: 'Measure text',
+    description: 'Measures how a text wraps in a box with a given font, before placing it. Returns lines, size used (after shrink) and whether it fits.',
+    inputSchema: {
+      text: z.string(),
+      font_family: z.string(),
+      font_weight: z.number().int().default(400),
+      font_size: z.number().min(4).max(2000),
+      width: z.number().min(1),
+      height: z.number().min(1).default(100000),
+      line_height: z.number().default(1.1),
+      letter_spacing: z.number().default(0),
+      text_transform: z.enum(['none', 'uppercase', 'lowercase']).default('none'),
+      fit: z.enum(['shrink', 'none']).default('none'),
+    },
+    annotations: { readOnlyHint: true },
+  }, async (a) => guard(async () => {
+    const layer = TextLayer.parse({
+      id: 'm', type: 'text', x: 0, y: 0, width: a.width, height: a.height, text: a.text, fontFamily: a.font_family,
+      fontWeight: a.font_weight, fontSize: a.font_size, lineHeight: a.line_height, letterSpacing: a.letter_spacing,
+      textTransform: a.text_transform, fit: a.fit,
+    });
+    const ctx = createCanvas(1, 1).getContext('2d') as unknown as Ctx;
+    const lay = layoutText(ctx, layer);
+    return json({
+      fontSizeUsed: lay.fontSize, lines: lay.lines.map((l) => ({ text: l.text, width: Math.round(l.width) })),
+      contentWidth: Math.round(lay.contentWidth), contentHeight: Math.round(lay.contentHeight),
+      fits: !lay.overflows, shrunk: lay.shrunk,
+    });
+  }));
+
+  server.registerTool('import_image', {
+    title: 'Import image',
+    description: 'Stores an image (public http(s) URL or base64) so layers can use it. Returns src to put in an image layer (or a background {type:"image",src}) and its intrinsic size to keep the aspect ratio.',
+    inputSchema: {
+      url: z.string().url().optional(),
+      data_base64: z.string().optional().describe('PNG/JPEG/WebP bytes, base64'),
+    },
+  }, async ({ url, data_base64 }) => guard(async () => {
+    if (!url && !data_base64) return fail('Give url or data_base64');
+    const asset = url ? await importFromUrl(url) : await saveAsset(Buffer.from(data_base64!, 'base64'));
+    return json(asset);
+  }));
+
+  server.registerTool('export_design', {
+    title: 'Export design',
+    description: 'Renders the final file and returns its download URL. Run render_preview and fix errors first.',
+    inputSchema: {
+      project_id: z.string(),
+      format: z.enum(['png', 'jpeg', 'webp']).default('png'),
+      scale: z.number().min(0.25).max(4).default(1),
+    },
+  }, async ({ project_id, format, scale }) => guard(async () => {
+    const doc = store.doc(project_id);
+    const { buffer, result } = await renderToBuffer(doc, scale, format);
+    await mkdir(EXPORTS_DIR, { recursive: true });
+    const file = `${doc.id}-v${doc.version}-${scale}x.${format === 'jpeg' ? 'jpg' : format}`;
+    await writeFile(join(EXPORTS_DIR, file), buffer);
+    const issues = lint(doc, result);
+    return json({
+      url: `${publicUrl}/exports/${file}`, width: Math.round(doc.canvas.width * scale), height: Math.round(doc.canvas.height * scale),
+      bytes: buffer.length, ...summarizeIssues(issues),
+    });
+  }));
+
+  server.registerTool('undo', {
+    title: 'Undo',
+    description: 'Undoes the last change on the project (whoever made it).',
+    inputSchema: { project_id: z.string() },
+  }, async ({ project_id }) => guard(async () => {
+    const r = store.undo(project_id, 'agent');
+    return r ? json({ version: r.doc.version, undone: r.undone.summary }) : fail('Nothing to undo');
+  }));
+
+  server.registerTool('redo', {
+    title: 'Redo',
+    description: 'Redoes the last undone change.',
+    inputSchema: { project_id: z.string() },
+  }, async ({ project_id }) => guard(async () => {
+    const r = store.redo(project_id, 'agent');
+    return r ? json({ version: r.doc.version, redone: r.undone.summary }) : fail('Nothing to redo');
+  }));
+
+  return server;
+}

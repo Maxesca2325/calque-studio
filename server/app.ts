@@ -1,0 +1,182 @@
+import { createServer, type IncomingMessage, type ServerResponse } from 'node:http';
+import { createReadStream } from 'node:fs';
+import { stat } from 'node:fs/promises';
+import { extname } from 'node:path';
+import { timingSafeEqual } from 'node:crypto';
+import { z } from 'zod';
+import { StreamableHTTPServerTransport } from '@modelcontextprotocol/sdk/server/streamableHttp.js';
+import { Operation, OpError } from '../core/ops';
+import { Background } from '../core/schema';
+import { CANVAS_PRESETS, TEXT_STYLE_PRESETS, PALETTES } from '../core/presets';
+import { Store, ConflictError, NotFoundError } from './store';
+import { buildMcpServer } from './mcp';
+import { FONT_CATALOGUE } from './fonts';
+import { saveAsset, MAX_ASSET_BYTES } from './assets';
+import { analyze } from './renderer';
+import { ASSETS_DIR, EXPORTS_DIR, FONTS_DIR, WEB_DIST, safeJoin } from './paths';
+
+export interface AppOptions { store: Store; publicUrl: string; token?: string }
+
+const MIME: Record<string, string> = {
+  '.html': 'text/html; charset=utf-8', '.js': 'text/javascript', '.css': 'text/css', '.json': 'application/json',
+  '.ttf': 'font/ttf', '.png': 'image/png', '.jpg': 'image/jpeg', '.webp': 'image/webp', '.gif': 'image/gif',
+  '.svg': 'image/svg+xml', '.ico': 'image/x-icon', '.webmanifest': 'application/manifest+json',
+};
+
+class HttpError extends Error { constructor(public status: number, message: string) { super(message); } }
+
+async function readBody(req: IncomingMessage, limit: number): Promise<Buffer> {
+  const chunks: Buffer[] = [];
+  let size = 0;
+  for await (const c of req) {
+    size += (c as Buffer).length;
+    if (size > limit) throw new HttpError(413, 'Body too large');
+    chunks.push(c as Buffer);
+  }
+  return Buffer.concat(chunks);
+}
+
+async function readJson(req: IncomingMessage) {
+  const buf = await readBody(req, 4 * 1024 * 1024);
+  if (!buf.length) return {};
+  try { return JSON.parse(buf.toString('utf8')); } catch { throw new HttpError(400, 'Invalid JSON'); }
+}
+
+function send(res: ServerResponse, status: number, data: unknown) {
+  res.writeHead(status, { 'content-type': 'application/json', 'cache-control': 'no-store' });
+  res.end(JSON.stringify(data));
+}
+
+async function serveFile(res: ServerResponse, root: string, rel: string, cache: string) {
+  const file = safeJoin(root, rel);
+  if (!file) return false;
+  try {
+    const s = await stat(file);
+    if (!s.isFile()) return false;
+    res.writeHead(200, {
+      'content-type': MIME[extname(file).toLowerCase()] ?? 'application/octet-stream',
+      'content-length': s.size, 'cache-control': cache, 'x-content-type-options': 'nosniff',
+    });
+    createReadStream(file).pipe(res);
+    return true;
+  } catch { return false; }
+}
+
+const CreateBody = z.object({
+  name: z.string().max(120).optional(),
+  preset: z.string().optional(),
+  width: z.number().int().min(16).max(8000).optional(),
+  height: z.number().int().min(16).max(8000).optional(),
+  background: Background.optional(),
+});
+const OpsBody = z.object({ ops: z.array(Operation).min(1).max(200), baseVersion: z.number().int().optional() });
+
+export function createApp({ store, publicUrl, token }: AppOptions) {
+  const authorized = (req: IncomingMessage, url: URL) => {
+    if (!token) return true;
+    const given = (req.headers.authorization?.replace(/^Bearer\s+/i, '') ?? url.searchParams.get('token') ?? '');
+    const a = Buffer.from(given);
+    const b = Buffer.from(token);
+    return a.length === b.length && timingSafeEqual(a, b);
+  };
+
+  async function handleMcp(req: IncomingMessage, res: ServerResponse) {
+    if (req.method !== 'POST') {
+      res.writeHead(405, { allow: 'POST' }).end();
+      return;
+    }
+    const body = await readJson(req);
+    const server = buildMcpServer({ store, publicUrl });
+    const transport = new StreamableHTTPServerTransport({ sessionIdGenerator: undefined, enableJsonResponse: true });
+    res.on('close', () => { void transport.close(); void server.close(); });
+    await server.connect(transport);
+    await transport.handleRequest(req, res, body);
+  }
+
+  async function handleApi(req: IncomingMessage, res: ServerResponse, url: URL) {
+    const parts = url.pathname.split('/').filter(Boolean).slice(1); // after "api"
+    const m = req.method;
+
+    if (parts[0] === 'meta' && m === 'GET') {
+      return send(res, 200, {
+        fonts: FONT_CATALOGUE, formats: CANVAS_PRESETS, textStyles: TEXT_STYLE_PRESETS, palettes: PALETTES,
+        mcpUrl: `${publicUrl}/mcp`,
+      });
+    }
+    if (parts[0] === 'assets' && m === 'POST') {
+      return send(res, 201, await saveAsset(await readBody(req, MAX_ASSET_BYTES)));
+    }
+    if (parts[0] !== 'projects') throw new HttpError(404, 'Not found');
+
+    const id = parts[1];
+    const action = parts[2];
+    if (!id) {
+      if (m === 'GET') return send(res, 200, store.list());
+      if (m === 'POST') return send(res, 201, store.create(CreateBody.parse(await readJson(req)), 'user'));
+    } else if (!action) {
+      if (m === 'GET') return send(res, 200, store.state(id));
+      if (m === 'DELETE') { await store.remove(id); return send(res, 200, { ok: true }); }
+    } else if (action === 'ops' && m === 'POST') {
+      const body = OpsBody.parse(await readJson(req));
+      const r = store.mutate(id, body.ops, 'user', body.baseVersion);
+      return send(res, 200, { version: r.doc.version, created: r.created });
+    } else if ((action === 'undo' || action === 'redo') && m === 'POST') {
+      const r = action === 'undo' ? store.undo(id, 'user') : store.redo(id, 'user');
+      return send(res, 200, { ok: !!r });
+    } else if (action === 'issues' && m === 'GET') {
+      return send(res, 200, (await analyze(store.doc(id))).issues);
+    } else if (action === 'log' && m === 'GET') {
+      return send(res, 200, store.log(id).slice(-50).reverse());
+    } else if (action === 'events' && m === 'GET') {
+      const first = store.state(id);
+      res.writeHead(200, {
+        'content-type': 'text/event-stream', 'cache-control': 'no-store', connection: 'keep-alive',
+        'x-accel-buffering': 'no',
+      });
+      const push = (ev: unknown) => res.write(`data: ${JSON.stringify(ev)}\n\n`);
+      push(first);
+      const off = store.subscribe(id, push);
+      const beat = setInterval(() => res.write(': ping\n\n'), 25000);
+      req.on('close', () => { off(); clearInterval(beat); });
+      return;
+    }
+    throw new HttpError(404, 'Not found');
+  }
+
+  return createServer(async (req, res) => {
+    const url = new URL(req.url ?? '/', 'http://local');
+    try {
+      const p = url.pathname;
+      if (p === '/mcp' || p.startsWith('/api/')) {
+        if (!authorized(req, url)) return send(res, 401, { error: { code: 'UNAUTHORIZED', message: 'Missing or wrong token' } });
+        if (p === '/mcp') return await handleMcp(req, res);
+        return await handleApi(req, res, url);
+      }
+      if (req.method !== 'GET' && req.method !== 'HEAD') throw new HttpError(405, 'Method not allowed');
+      const files: [string, string, string][] = [
+        ['/fonts/', FONTS_DIR, 'public, max-age=31536000, immutable'],
+        ['/assets/', ASSETS_DIR, 'public, max-age=31536000, immutable'],
+        ['/exports/', EXPORTS_DIR, 'no-store'],
+      ];
+      const dir = files.find(([prefix]) => p.startsWith(prefix));
+      if (dir) {
+        if (await serveFile(res, dir[1], p.slice(dir[0].length), dir[2])) return;
+        throw new HttpError(404, 'Not found');
+      }
+      if (p !== '/' && await serveFile(res, WEB_DIST, p.slice(1), 'public, max-age=3600')) return;
+      if (await serveFile(res, WEB_DIST, 'index.html', 'no-store')) return;
+      throw new HttpError(404, p === '/' ? 'Editor not built: run "npm run build" (or use "npm run dev")' : 'Not found');
+    } catch (e) {
+      if (res.headersSent) { res.end(); return; }
+      const status = e instanceof HttpError ? e.status
+        : e instanceof NotFoundError ? 404
+        : e instanceof ConflictError ? 409
+        : e instanceof OpError || e instanceof z.ZodError ? 422
+        : 500;
+      const message = e instanceof z.ZodError ? e.issues.map((i) => `${i.path.join('.')}: ${i.message}`).join('; ') : (e as Error).message;
+      if (status === 500) console.error(e);
+      send(res, status, { error: { code: status === 422 ? 'VALIDATION_ERROR' : status === 409 ? 'CONFLICT' : 'ERROR', message: status === 500 ? 'Server error' : message } });
+    }
+  });
+}
+

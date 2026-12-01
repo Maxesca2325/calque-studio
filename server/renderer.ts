@@ -1,0 +1,130 @@
+import { createCanvas, type SKRSContext2D } from '@napi-rs/canvas';
+import type { Document } from '../core/schema';
+import { renderDocument, imageSources, type RenderEnv, type RenderResult } from '../core/render';
+import { lintDocument, type Issue } from '../core/lint';
+import { getCanvasPreset, genericPreset, type Rect } from '../core/presets';
+import { textContentRect } from '../core/render';
+import { layerBounds } from '../core/geometry';
+import { registerFonts, KNOWN_FONTS } from './fonts';
+import { preloadImages, getLoadedImage } from './assets';
+import type { Ctx } from '../core/text';
+import type { RGBA } from '../core/color';
+
+registerFonts();
+
+const env: RenderEnv = {
+  createCanvas: (w, h) => createCanvas(w, h) as never,
+  getImage: (src) => getLoadedImage(src) as unknown as CanvasImageSource | undefined,
+};
+
+export type ImageFormat = 'png' | 'jpeg' | 'webp';
+
+export async function renderToBuffer(doc: Document, scale: number, format: ImageFormat = 'png', quality = 92) {
+  await preloadImages(imageSources(doc));
+  const canvas = createCanvas(Math.max(1, Math.round(doc.canvas.width * scale)), Math.max(1, Math.round(doc.canvas.height * scale)));
+  const ctx = canvas.getContext('2d') as unknown as Ctx;
+  const result = renderDocument(ctx, doc, env, { scale });
+  const buffer = format === 'png' ? await canvas.encode('png') : await canvas.encode(format, quality);
+  return { buffer, result, canvas };
+}
+
+/** Pixels of the design behind a layer: everything stacked below it, at low resolution. */
+function makeSampler(doc: Document) {
+  const k = Math.min(1, 360 / Math.max(doc.canvas.width, doc.canvas.height));
+  return (id: string, rect: Rect): RGBA[] => {
+    const idx = doc.layers.findIndex((l) => l.id === id);
+    const below: Document = { ...doc, layers: doc.layers.slice(0, Math.max(0, idx)) };
+    const c = createCanvas(Math.ceil(doc.canvas.width * k), Math.ceil(doc.canvas.height * k));
+    const ctx = c.getContext('2d') as unknown as Ctx;
+    renderDocument(ctx, below, env, { scale: k });
+    const x0 = Math.max(0, Math.floor(rect.x * k));
+    const y0 = Math.max(0, Math.floor(rect.y * k));
+    const x1 = Math.min(c.width, Math.ceil((rect.x + rect.width) * k));
+    const y1 = Math.min(c.height, Math.ceil((rect.y + rect.height) * k));
+    if (x1 <= x0 || y1 <= y0) return [];
+    const data = (ctx as unknown as SKRSContext2D).getImageData(x0, y0, x1 - x0, y1 - y0).data;
+    const out: RGBA[] = [];
+    const w = x1 - x0;
+    const h = y1 - y0;
+    const step = Math.max(1, Math.floor(Math.sqrt((w * h) / 160)));
+    for (let y = 0; y < h; y += step) {
+      for (let x = 0; x < w; x += step) {
+        const i = (y * w + x) * 4;
+        const a = data[i + 3] / 255;
+        // Transparent export areas are judged against white.
+        out.push({ r: data[i] * a + 255 * (1 - a), g: data[i + 1] * a + 255 * (1 - a), b: data[i + 2] * a + 255 * (1 - a), a: 1 });
+      }
+    }
+    return out;
+  };
+}
+
+export function lint(doc: Document, result: RenderResult): Issue[] {
+  const issues = lintDocument(doc, { layouts: result.text, sampleBehind: makeSampler(doc), knownFonts: KNOWN_FONTS });
+  for (const src of new Set(result.missingImages)) {
+    issues.push({ severity: 'error', code: 'missing_image', message: `Image introuvable : ${src}. Utilise import_image.` });
+  }
+  return issues;
+}
+
+export function layerMetrics(doc: Document, result: RenderResult) {
+  return doc.layers.map((l) => {
+    const lay = l.type === 'text' ? result.text.get(l.id) : undefined;
+    const box = layerBounds(l);
+    return {
+      id: l.id,
+      type: l.type,
+      visible: l.visible,
+      box: { x: Math.round(box.x), y: Math.round(box.y), width: Math.round(box.width), height: Math.round(box.height) },
+      ...(lay && l.type === 'text' ? {
+        text: l.text,
+        fontSizeUsed: lay.fontSize,
+        lines: lay.lines.map((x) => x.text),
+        inkBox: (() => {
+          const r = textContentRect(l, lay);
+          return { x: Math.round(r.x), y: Math.round(r.y), width: Math.round(r.width), height: Math.round(r.height) };
+        })(),
+      } : {}),
+    };
+  });
+}
+
+/** Analysis-only render at small size: layouts for lint without encoding an image. */
+export async function analyze(doc: Document) {
+  await preloadImages(imageSources(doc));
+  const k = Math.min(1, 480 / Math.max(doc.canvas.width, doc.canvas.height));
+  const c = createCanvas(Math.ceil(doc.canvas.width * k), Math.ceil(doc.canvas.height * k));
+  const result = renderDocument(c.getContext('2d') as unknown as Ctx, doc, env, { scale: k });
+  return { issues: lint(doc, result), metrics: layerMetrics(doc, result) };
+}
+
+/** Draws margins, platform UI zones and layer ids on top of a preview. */
+export function drawGuides(ctx: SKRSContext2D, doc: Document, scale: number) {
+  const p = getCanvasPreset(doc.preset) ?? genericPreset(doc.canvas.width, doc.canvas.height);
+  ctx.save();
+  ctx.scale(scale, scale);
+  ctx.lineWidth = 2 / scale;
+  ctx.setLineDash([10 / scale, 8 / scale]);
+  ctx.strokeStyle = 'rgba(0,220,255,0.9)';
+  ctx.strokeRect(p.margin, p.margin, doc.canvas.width - 2 * p.margin, doc.canvas.height - 2 * p.margin);
+  ctx.setLineDash([]);
+  for (const z of p.unsafe) {
+    ctx.fillStyle = 'rgba(255,0,60,0.28)';
+    ctx.fillRect(z.x, z.y, z.width, z.height);
+  }
+  ctx.font = `600 ${Math.max(12, 14 / scale)}px "Inter"`;
+  ctx.textBaseline = 'top';
+  for (const l of doc.layers) {
+    if (!l.visible) continue;
+    const b = layerBounds(l);
+    ctx.strokeStyle = 'rgba(255,0,200,0.9)';
+    ctx.strokeRect(b.x, b.y, b.width, b.height);
+    const label = l.id;
+    const w = ctx.measureText(label).width + 8 / scale;
+    ctx.fillStyle = 'rgba(255,0,200,0.9)';
+    ctx.fillRect(b.x, b.y, w, 20 / scale);
+    ctx.fillStyle = '#fff';
+    ctx.fillText(label, b.x + 4 / scale, b.y + 3 / scale);
+  }
+  ctx.restore();
+}

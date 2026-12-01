@@ -1,0 +1,277 @@
+import type { TextLayer, Paint } from './schema';
+
+export interface Rect { x: number; y: number; width: number; height: number }
+export interface UnsafeZone extends Rect { label: string }
+
+export interface CanvasPreset {
+  id: string;
+  label: string;
+  width: number;
+  height: number;
+  /** Minimum distance between important content and the canvas edge. */
+  margin: number;
+  /** Areas covered by platform UI: text there gets hidden. */
+  unsafe: UnsafeZone[];
+  /** Smallest font size (px, at canvas scale) that stays readable where the design is seen. */
+  minReadableFont: number;
+  /** Advice on text quantity, used by the linter. */
+  maxWordsPerText?: number;
+  tips: string[];
+}
+
+export const CANVAS_PRESETS: CanvasPreset[] = [
+  {
+    id: 'youtube_thumbnail', label: 'Miniature YouTube', width: 1280, height: 720, margin: 48,
+    unsafe: [{ x: 1280 - 200, y: 720 - 80, width: 200, height: 80, label: 'Badge durée de la vidéo' }],
+    minReadableFont: 56, maxWordsPerText: 5,
+    tips: [
+      'Seen at ~168 px wide on mobile: one focal point, ≤ 4 words of text, huge type.',
+      'Thumbnail text must not repeat the title: it carries the other half of the story.',
+      'Keep the bottom-right corner clear (duration badge).',
+    ],
+  },
+  {
+    id: 'instagram_post', label: 'Post Instagram carré', width: 1080, height: 1080, margin: 64,
+    unsafe: [], minReadableFont: 36,
+    tips: ['Profile grids center-crop to 1:1: keep key content central.'],
+  },
+  {
+    id: 'instagram_portrait', label: 'Post Instagram portrait', width: 1080, height: 1350, margin: 64,
+    unsafe: [], minReadableFont: 36,
+    tips: ['Grid shows a 3:4 crop: keep text away from top and bottom 90 px.'],
+  },
+  {
+    id: 'story', label: 'Story / Reels / Shorts', width: 1080, height: 1920, margin: 64,
+    unsafe: [
+      { x: 0, y: 0, width: 1080, height: 250, label: 'Profil et barre de progression' },
+      { x: 0, y: 1920 - 250, width: 1080, height: 250, label: 'Légende et bouton répondre' },
+    ],
+    minReadableFont: 44,
+    tips: ['The middle ~1420 px is reliably visible.'],
+  },
+  {
+    id: 'tiktok_cover', label: 'Couverture TikTok', width: 1080, height: 1920, margin: 64,
+    unsafe: [
+      { x: 0, y: 0, width: 1080, height: 150, label: 'Onglets TikTok' },
+      { x: 0, y: 1920 - 300, width: 1080, height: 300, label: 'Légende' },
+      { x: 1080 - 140, y: 150, width: 140, height: 1920 - 450, label: 'Boutons j\'aime / commentaires' },
+    ],
+    minReadableFont: 44,
+    tips: ['Right-side icon rail covers ~140 px.'],
+  },
+  {
+    id: 'facebook_cover', label: 'Couverture Facebook', width: 820, height: 312, margin: 24,
+    unsafe: [
+      { x: 0, y: 0, width: 90, height: 312, label: 'Rogné sur mobile' },
+      { x: 820 - 90, y: 0, width: 90, height: 312, label: 'Rogné sur mobile' },
+    ],
+    minReadableFont: 22, tips: ['Mobile crops both sides: keep content in the center ~640 px.'],
+  },
+  {
+    id: 'linkedin_post', label: 'Post LinkedIn', width: 1200, height: 627, margin: 40,
+    unsafe: [], minReadableFont: 32, tips: [],
+  },
+  {
+    id: 'x_post', label: 'Image X / Twitter', width: 1200, height: 675, margin: 40,
+    unsafe: [], minReadableFont: 32, tips: ['Timeline previews center-crop.'],
+  },
+  {
+    id: 'pinterest_pin', label: 'Épingle Pinterest', width: 1000, height: 1500, margin: 60,
+    unsafe: [], minReadableFont: 36, tips: ['Put the value proposition in the top third.'],
+  },
+  {
+    id: 'flyer_a5', label: 'Flyer A5 (impression)', width: 1748, height: 2480, margin: 118,
+    unsafe: [], minReadableFont: 34, tips: ['Print: keep 5 mm (≈ 59 px) bleed-safe on top of the margin.'],
+  },
+  {
+    id: 'poster', label: 'Affiche', width: 1080, height: 1528, margin: 72,
+    unsafe: [], minReadableFont: 32, tips: [],
+  },
+  {
+    id: 'logo', label: 'Logo carré', width: 1000, height: 1000, margin: 100,
+    unsafe: [], minReadableFont: 40, tips: ['Must stay legible at 64 px: few words, simple shapes.'],
+  },
+];
+
+export const getCanvasPreset = (id: string | null | undefined) =>
+  CANVAS_PRESETS.find((p) => p.id === id);
+
+/** Fallback rules for custom sizes. */
+export function genericPreset(width: number, height: number): CanvasPreset {
+  const m = Math.round(Math.min(width, height) * 0.05);
+  return {
+    id: 'custom', label: 'Personnalisé', width, height, margin: m, unsafe: [],
+    minReadableFont: Math.round(Math.min(width, height) * 0.03), tips: [],
+  };
+}
+
+export type TextStyle = Partial<Pick<TextLayer,
+  'fontFamily' | 'fontWeight' | 'fill' | 'strokes' | 'shadow' | 'glow' | 'extrude' |
+  'background' | 'letterSpacing' | 'lineHeight' | 'textTransform'>>;
+
+export interface TextStylePreset {
+  id: string;
+  label: string;
+  use: string;
+  style: TextStyle;
+}
+
+const solid = (color: string): Paint => ({ type: 'solid', color });
+const linear = (angle: number, ...colors: string[]): Paint => ({
+  type: 'linear', angle,
+  stops: colors.map((color, i) => ({ offset: i / (colors.length - 1), color })),
+});
+
+/**
+ * Effect sizes are relative to a 100 px font and scaled to the layer's
+ * font size when applied (see scaleStyle), so a preset looks the same at any size.
+ */
+export const TEXT_STYLE_PRESETS: TextStylePreset[] = [
+  {
+    id: 'youtube_impact', label: 'YouTube Impact', use: 'Miniatures, titres courts très lisibles',
+    style: {
+      fontFamily: 'Anton', fontWeight: 400, textTransform: 'uppercase', letterSpacing: 0, lineHeight: 1.0,
+      fill: solid('#ffffff'), strokes: [{ color: '#000000', width: 6 }],
+      shadow: { color: 'rgba(0,0,0,0.55)', blur: 0, x: 5, y: 6 }, glow: null, extrude: null, background: null,
+    },
+  },
+  {
+    id: 'youtube_yellow', label: 'Jaune contour noir', use: 'Miniatures, mot-choc',
+    style: {
+      fontFamily: 'Luckiest Guy', fontWeight: 400, textTransform: 'uppercase', letterSpacing: 0.01, lineHeight: 1.0,
+      fill: solid('#ffd400'), strokes: [{ color: '#000000', width: 7 }],
+      shadow: null, glow: null, extrude: { depth: 7, angle: 60, color: '#000000' }, background: null,
+    },
+  },
+  {
+    id: 'sticker', label: 'Sticker découpé', use: 'Texte sur photo chargée',
+    style: {
+      fontFamily: 'Lilita One', fontWeight: 400, textTransform: 'none', letterSpacing: 0, lineHeight: 1.05,
+      fill: solid('#1a1a2e'), strokes: [{ color: '#ffffff', width: 9 }],
+      shadow: { color: 'rgba(0,0,0,0.35)', blur: 10, x: 0, y: 5 }, glow: null, extrude: null, background: null,
+    },
+  },
+  {
+    id: 'comic_pop', label: 'BD / Comic', use: 'Ton fun, gaming',
+    style: {
+      fontFamily: 'Bangers', fontWeight: 400, textTransform: 'uppercase', letterSpacing: 0.03, lineHeight: 1.0,
+      fill: linear(90, '#fff36b', '#ffb800'), strokes: [{ color: '#111111', width: 5 }],
+      shadow: null, glow: null, extrude: { depth: 9, angle: 50, color: '#d7261e' }, background: null,
+    },
+  },
+  {
+    id: 'retro_3d', label: 'Rétro 3D', use: 'Années 80, gaming, événements',
+    style: {
+      fontFamily: 'Bungee', fontWeight: 400, textTransform: 'uppercase', letterSpacing: 0.02, lineHeight: 1.05,
+      fill: linear(90, '#fff7d6', '#ffc15e'), strokes: [{ color: '#2b1b3d', width: 3 }],
+      shadow: null, glow: null, extrude: { depth: 14, angle: 45, color: '#ff4f81' }, background: null,
+    },
+  },
+  {
+    id: 'neon', label: 'Néon', use: 'Fonds sombres, nuit, musique',
+    style: {
+      fontFamily: 'Righteous', fontWeight: 400, textTransform: 'none', letterSpacing: 0.02, lineHeight: 1.1,
+      fill: solid('#fff0fb'), strokes: [{ color: '#ff3fd2', width: 2 }],
+      shadow: null, glow: { color: '#ff3fd2', blur: 22, strength: 3 }, extrude: null, background: null,
+    },
+  },
+  {
+    id: 'horror_blood', label: 'Horreur sang', use: 'Horreur, Halloween, creepypasta',
+    style: {
+      fontFamily: 'Creepster', fontWeight: 400, textTransform: 'uppercase', letterSpacing: 0.04, lineHeight: 1.0,
+      fill: linear(90, '#ff4a3d', '#c40000'), strokes: [{ color: '#0a0000', width: 4 }],
+      shadow: null, glow: { color: 'rgba(255,0,0,0.6)', blur: 24, strength: 2 }, extrude: null, background: null,
+    },
+  },
+  {
+    id: 'horror_protocol', label: 'Protocole (machine à écrire)', use: 'Horreur analogique, dossiers, rapports',
+    style: {
+      fontFamily: 'Special Elite', fontWeight: 400, textTransform: 'uppercase', letterSpacing: 0.08, lineHeight: 1.2,
+      fill: solid('#e8e2d0'), strokes: [],
+      shadow: { color: 'rgba(0,0,0,0.8)', blur: 6, x: 0, y: 3 }, glow: null, extrude: null, background: null,
+    },
+  },
+  {
+    id: 'luxury_gold', label: 'Luxe doré', use: 'Événements, mariage, premium',
+    style: {
+      fontFamily: 'Cinzel', fontWeight: 700, textTransform: 'uppercase', letterSpacing: 0.12, lineHeight: 1.15,
+      fill: linear(90, '#fff3c4', '#d4a73a', '#8a6414'), strokes: [],
+      shadow: { color: 'rgba(0,0,0,0.5)', blur: 8, x: 0, y: 4 }, glow: null, extrude: null, background: null,
+    },
+  },
+  {
+    id: 'elegant_serif', label: 'Élégant serif', use: 'Citations, éditorial, affiches',
+    style: {
+      fontFamily: 'Playfair Display', fontWeight: 900, textTransform: 'none', letterSpacing: -0.02, lineHeight: 1.05,
+      fill: solid('#ffffff'), strokes: [],
+      shadow: { color: 'rgba(0,0,0,0.45)', blur: 14, x: 0, y: 4 }, glow: null, extrude: null, background: null,
+    },
+  },
+  {
+    id: 'clean_bold', label: 'Moderne net', use: 'Business, tuto, LinkedIn',
+    style: {
+      fontFamily: 'Montserrat', fontWeight: 900, textTransform: 'none', letterSpacing: -0.03, lineHeight: 1.05,
+      fill: solid('#111827'), strokes: [], shadow: null, glow: null, extrude: null, background: null,
+    },
+  },
+  {
+    id: 'gradient_pop', label: 'Dégradé pop', use: 'Réseaux sociaux, promo',
+    style: {
+      fontFamily: 'Poppins', fontWeight: 800, textTransform: 'none', letterSpacing: -0.02, lineHeight: 1.05,
+      fill: linear(0, '#ff3d77', '#ff9a3d'), strokes: [{ color: '#ffffff', width: 4 }],
+      shadow: { color: 'rgba(0,0,0,0.3)', blur: 12, x: 0, y: 6 }, glow: null, extrude: null, background: null,
+    },
+  },
+  {
+    id: 'news_banner', label: 'Bandeau info', use: 'Annonce, breaking news, sous-titre',
+    style: {
+      fontFamily: 'Oswald', fontWeight: 700, textTransform: 'uppercase', letterSpacing: 0.02, lineHeight: 1.1,
+      fill: solid('#ffffff'), strokes: [], shadow: null, glow: null, extrude: null,
+      background: { color: '#e11d2e', paddingX: 22, paddingY: 10, radius: 6 },
+    },
+  },
+  {
+    id: 'marker', label: 'Marqueur', use: 'Annotations, ton perso',
+    style: {
+      fontFamily: 'Permanent Marker', fontWeight: 400, textTransform: 'none', letterSpacing: 0, lineHeight: 1.1,
+      fill: solid('#ffffff'), strokes: [{ color: '#000000', width: 4 }],
+      shadow: null, glow: null, extrude: null, background: null,
+    },
+  },
+];
+
+export const getTextStylePreset = (id: string) => TEXT_STYLE_PRESETS.find((p) => p.id === id);
+
+/** Scales size-dependent effect values from the 100 px reference to `fontSize`. */
+export function scaleStyle(style: TextStyle, fontSize: number): TextStyle {
+  const k = fontSize / 100;
+  const r = (n: number) => Math.round(n * k * 10) / 10;
+  return {
+    ...style,
+    strokes: style.strokes?.map((s) => ({ ...s, width: r(s.width) })),
+    shadow: style.shadow && { ...style.shadow, blur: r(style.shadow.blur), x: r(style.shadow.x), y: r(style.shadow.y) },
+    glow: style.glow && { ...style.glow, blur: Math.max(1, r(style.glow.blur)) },
+    extrude: style.extrude && { ...style.extrude, depth: Math.max(1, r(style.extrude.depth)) },
+    background: style.background && {
+      ...style.background,
+      paddingX: r(style.background.paddingX),
+      paddingY: r(style.background.paddingY),
+      radius: r(style.background.radius),
+    },
+  };
+}
+
+export interface Palette { id: string; label: string; colors: string[]; mood: string }
+
+export const PALETTES: Palette[] = [
+  { id: 'yt_punch', label: 'YouTube punch', colors: ['#ffd400', '#000000', '#ffffff', '#e11d2e'], mood: 'Énergique, clic' },
+  { id: 'night_neon', label: 'Néon nuit', colors: ['#0b0420', '#ff3fd2', '#3ff3ff', '#fff0fb'], mood: 'Nuit, musique, gaming' },
+  { id: 'horror', label: 'Horreur', colors: ['#050505', '#7a0000', '#ff2a2a', '#e8e2d0'], mood: 'Peur, tension' },
+  { id: 'analog_horror', label: 'Horreur analogique', colors: ['#0d0f0c', '#2e3a2c', '#c9c2a8', '#9dff6a'], mood: 'VHS, protocole, archives' },
+  { id: 'clean_blue', label: 'Bleu pro', colors: ['#0f172a', '#2563eb', '#e0e7ff', '#ffffff'], mood: 'Business, confiance' },
+  { id: 'sunset', label: 'Coucher de soleil', colors: ['#2b1b3d', '#ff4f81', '#ff9a3d', '#fff7d6'], mood: 'Chaleureux, rétro' },
+  { id: 'gold_black', label: 'Noir et or', colors: ['#0a0a0a', '#d4a73a', '#f5f0e8', '#8a6414'], mood: 'Luxe, premium' },
+  { id: 'fresh', label: 'Frais', colors: ['#06373a', '#16c79a', '#f8f5e4', '#ff6b4a'], mood: 'Santé, nature, food' },
+];
+
+export const SPACING_SCALE = [4, 8, 16, 24, 32, 48, 64, 96, 128];
