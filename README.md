@@ -20,6 +20,13 @@ Version « prod » (un seul port) : `npm run build && npm start` → http://loca
 
 ## Mettre en ligne (Vercel + Supabase, gratuit, sans carte)
 
+**En ligne : https://calque-studio-psi.vercel.app** (projet Vercel `calque-studio`, équipe « Maxime's projects »).
+
+Le projet n'est pas relié à GitHub (la liaison GitHub du compte Vercel est à refaire). Pour publier une nouvelle version :
+`node scripts/vercel-build.mjs && npx vercel deploy --prebuilt --prod` (avec un token Vercel).
+Pour un déploiement automatique à chaque push, reconnecte GitHub dans Vercel puis relie le dépôt au projet.
+
+
 En ligne, l'éditeur et le serveur MCP tournent sur **Vercel** ; les projets, images et exports sont dans **Supabase**
 (projet `calque-studio`, tables `projects` et `files`). Les lignes ne sont lisibles qu'avec le mot de passe du studio
 (politique RLS sur l'en-tête `x-studio-key`), donc la clé publique Supabase intégrée au code n'ouvre rien seule.
