@@ -1,4 +1,4 @@
-import type { Background, Document, ImageLayer, Layer, Paint, ShapeLayer, TextLayer } from './schema';
+import type { Background, Document, GroupLayer, ImageLayer, Layer, Paint, ShapeLayer, TextLayer } from './schema';
 import { layoutText, fontString, transformText, type Ctx, type TextLayout } from './text';
 import { parseColor, mix } from './color';
 
@@ -128,18 +128,48 @@ function drawShape(ctx: Ctx, l: ShapeLayer, scale: number) {
 
 function drawImageFit(
   ctx: Ctx, img: CanvasImageSource, fit: 'cover' | 'contain' | 'fill', w: number, h: number,
+  crop: ImageLayer['crop'] = null,
 ) {
-  const iw = (img as { width: number }).width;
-  const ih = (img as { height: number }).height;
-  if (!iw || !ih || fit === 'fill') { ctx.drawImage(img, 0, 0, w, h); return; }
+  const fw = (img as { width: number }).width;
+  const fh = (img as { height: number }).height;
+  if (!fw || !fh) { ctx.drawImage(img, 0, 0, w, h); return; }
+  const cx = crop ? Math.min(crop.x, 0.99) * fw : 0;
+  const cy = crop ? Math.min(crop.y, 0.99) * fh : 0;
+  const iw = crop ? Math.max(1, Math.min(crop.width * fw, fw - cx)) : fw;
+  const ih = crop ? Math.max(1, Math.min(crop.height * fh, fh - cy)) : fh;
+  if (fit === 'fill') { ctx.drawImage(img, cx, cy, iw, ih, 0, 0, w, h); return; }
   if (fit === 'cover') {
     const k = Math.max(w / iw, h / ih);
     const sw = w / k;
     const sh = h / k;
-    ctx.drawImage(img, (iw - sw) / 2, (ih - sh) / 2, sw, sh, 0, 0, w, h);
+    ctx.drawImage(img, cx + (iw - sw) / 2, cy + (ih - sh) / 2, sw, sh, 0, 0, w, h);
   } else {
     const k = Math.min(w / iw, h / ih);
-    ctx.drawImage(img, (w - iw * k) / 2, (h - ih * k) / 2, iw * k, ih * k);
+    ctx.drawImage(img, cx, cy, iw, ih, (w - iw * k) / 2, (h - ih * k) / 2, iw * k, ih * k);
+  }
+}
+
+function polygonPath(ctx: Ctx, pts: [number, number][]) {
+  ctx.beginPath();
+  pts.forEach(([x, y], i) => (i ? ctx.lineTo(x, y) : ctx.moveTo(x, y)));
+  ctx.closePath();
+}
+
+function maskPath(ctx: Ctx, mask: ImageLayer['mask'], w: number, h: number) {
+  switch (mask) {
+    case 'circle': ctx.beginPath(); ctx.ellipse(w / 2, h / 2, w / 2, h / 2, 0, 0, Math.PI * 2); break;
+    case 'rounded': roundRectPath(ctx, 0, 0, w, h, Math.min(w, h) * 0.18); break;
+    case 'diamond': polygonPath(ctx, [[w / 2, 0], [w, h / 2], [w / 2, h], [0, h / 2]]); break;
+    case 'hexagon': polygonPath(ctx, Array.from({ length: 6 }, (_, i) => {
+      const a = -Math.PI / 2 + (i * Math.PI) / 3;
+      return [w / 2 + Math.cos(a) * w / 2, h / 2 + Math.sin(a) * h / 2] as [number, number];
+    })); break;
+    case 'star': polygonPath(ctx, Array.from({ length: 10 }, (_, i) => {
+      const r = i % 2 ? 0.45 : 1;
+      const a = -Math.PI / 2 + (i * Math.PI) / 5;
+      return [w / 2 + Math.cos(a) * (w / 2) * r, h / 2 + Math.sin(a) * (h / 2) * r] as [number, number];
+    })); break;
+    default: ctx.beginPath(); ctx.rect(0, 0, w, h);
   }
 }
 
@@ -161,23 +191,28 @@ function drawImageLayer(ctx: Ctx, l: ImageLayer, env: RenderEnv, scale: number, 
     f.contrast !== 1 && `contrast(${f.contrast})`,
     f.saturation !== 1 && `saturate(${f.saturation})`,
     f.blur > 0 && `blur(${f.blur * scale}px)`,
+    f.grayscale > 0 && `grayscale(${f.grayscale})`,
+    f.sepia > 0 && `sepia(${f.sepia})`,
+    f.hueRotate > 0 && `hue-rotate(${f.hueRotate}deg)`,
   ].filter(Boolean).join(' ');
-  const clipped = l.radius > 0;
+  const masked = l.mask !== 'none';
+  const clipped = masked || l.radius > 0;
+  const outline = () => (masked ? maskPath(ctx, l.mask, w, h) : roundRectPath(ctx, 0, 0, w, h, l.radius));
   if (l.shadow) {
     ctx.save();
     applyShadow(ctx, l.shadow, scale);
-    if (clipped) { roundRectPath(ctx, 0, 0, w, h, l.radius); ctx.fillStyle = '#000'; ctx.fill(); }
-    else drawImageFit(ctx, img, l.fit, w, h);
+    if (clipped) { outline(); ctx.fillStyle = '#000'; ctx.fill(); }
+    else drawImageFit(ctx, img, l.fit, w, h, l.crop);
     ctx.restore();
   }
   ctx.save();
-  if (clipped) { roundRectPath(ctx, 0, 0, w, h, l.radius); ctx.clip(); }
+  if (clipped) { outline(); ctx.clip(); }
   if (l.flipX) { ctx.translate(w, 0); ctx.scale(-1, 1); }
   if (filter) ctx.filter = filter;
-  drawImageFit(ctx, img, l.fit, w, h);
+  drawImageFit(ctx, img, l.fit, w, h, l.crop);
   ctx.restore();
   if (l.stroke && l.stroke.width > 0) {
-    roundRectPath(ctx, 0, 0, w, h, l.radius);
+    outline();
     ctx.lineWidth = l.stroke.width;
     ctx.strokeStyle = l.stroke.color;
     ctx.stroke();
@@ -280,7 +315,7 @@ function renderTextComposite(l: TextLayer, lay: TextLayout, env: RenderEnv, scal
   const pad = textPad(l, lay.fontSize);
   const key = JSON.stringify([l.text, l.fontFamily, l.fontWeight, lay.fontSize, l.lineHeight, l.letterSpacing,
     l.align, l.verticalAlign, l.textTransform, l.fill, l.strokes, l.shadow, l.glow, l.extrude, l.curve,
-    l.background, l.width, l.height, scale]);
+    l.background, l.gradientFill, l.width, l.height, scale]);
   const hit = cache.get(key);
   if (hit) return { canvas: hit, pad };
 
@@ -341,8 +376,30 @@ function renderTextComposite(l: TextLayer, lay: TextLayout, env: RenderEnv, scal
 
   const minX = Math.min(...lines.map((ln) => (l.curve ? (l.width - ln.width) / 2 : ln.x)));
   const top = lines.length ? lines[0].y - size / 2 : 0;
-  g.fillStyle = makePaint(g, l.fill, { x: minX, y: top, w: lay.contentWidth || l.width, h: lay.contentHeight || l.height });
-  for (const ln of lines) drawGlyphs(g, l, size, ln, 'fill');
+  const inkBox = { x: minX, y: top, w: lay.contentWidth || l.width, h: lay.contentHeight || l.height };
+  if (l.gradientFill) {
+    // Glyphs alone on a scratch canvas, gradient kept only where they are, then composited over the outlines.
+    const ink = env.createCanvas(W, H);
+    const k = ctxOf(ink);
+    k.scale(scale, scale);
+    k.translate(pad, pad);
+    k.font = g.font;
+    k.textBaseline = 'middle';
+    k.textAlign = 'left';
+    k.fillStyle = '#000';
+    for (const ln of lines) drawGlyphs(k, l, size, ln, 'fill');
+    k.globalCompositeOperation = 'source-in';
+    const gf = l.gradientFill;
+    k.fillStyle = makePaint(k, gf.type === 'linear' ? { type: 'linear', angle: gf.angle, stops: gf.stops } : { type: 'radial', stops: gf.stops }, inkBox);
+    k.fillRect(-pad, -pad, l.width + pad * 2, l.height + pad * 2);
+    g.save();
+    g.setTransform(1, 0, 0, 1, 0, 0);
+    g.drawImage(ink as unknown as CanvasImageSource, 0, 0);
+    g.restore();
+  } else {
+    g.fillStyle = makePaint(g, l.fill, inkBox);
+    for (const ln of lines) drawGlyphs(g, l, size, ln, 'fill');
+  }
 
   let out = glyphs;
   if (l.glow || l.shadow) {
@@ -399,8 +456,26 @@ export function renderLayer(ctx: Ctx, layer: Layer, env: RenderEnv, scale: numbe
   ctx.translate(-layer.width / 2, -layer.height / 2);
   if (layer.type === 'shape') drawShape(ctx, layer, scale);
   else if (layer.type === 'image') drawImageLayer(ctx, layer, env, scale, results.missingImages);
+  else if (layer.type === 'group') drawGroup(ctx, layer, env, scale, results);
   else drawText(ctx, layer, env, scale, results);
   ctx.restore();
+}
+
+function drawGroup(ctx: Ctx, g: GroupLayer, env: RenderEnv, scale: number, results: RenderResult) {
+  for (const child of g.children) {
+    if (child.visible) renderLayer(ctx, child, env, scale, results);
+  }
+}
+
+/** Top-level layers plus group children moved to canvas coordinates (unrotated groups only keep exact positions). */
+export function flattenLayers(layers: Layer[]): Exclude<Layer, GroupLayer>[] {
+  const out: Exclude<Layer, GroupLayer>[] = [];
+  for (const l of layers) {
+    if (l.type !== 'group') { out.push(l); continue; }
+    if (!l.visible) continue;
+    for (const c of l.children) out.push({ ...c, x: c.x + l.x, y: c.y + l.y, visible: c.visible, rotation: c.rotation + l.rotation });
+  }
+  return out;
 }
 
 export function renderDocument(ctx: Ctx, doc: Document, env: RenderEnv, opts: RenderOptions = {}): RenderResult {
@@ -422,14 +497,14 @@ export function renderDocument(ctx: Ctx, doc: Document, env: RenderEnv, opts: Re
 export function imageSources(doc: Document): string[] {
   const out = new Set<string>();
   if (doc.canvas.background.type === 'image') out.add(doc.canvas.background.src);
-  for (const l of doc.layers) if (l.type === 'image') out.add(l.src);
+  for (const l of flattenLayers(doc.layers)) if (l.type === 'image') out.add(l.src);
   return [...out];
 }
 
 /** Every font face (family + weight) the document needs. */
 export function fontFaces(doc: Document): { family: string; weight: number }[] {
   const seen = new Map<string, { family: string; weight: number }>();
-  for (const l of doc.layers) {
+  for (const l of flattenLayers(doc.layers)) {
     if (l.type === 'text') seen.set(`${l.fontFamily}|${l.fontWeight}`, { family: l.fontFamily, weight: l.fontWeight });
   }
   return [...seen.values()];

@@ -3,7 +3,7 @@ import type { TextLayout } from './text';
 import { getCanvasPreset, genericPreset, type Rect } from './presets';
 import { contrastRatio, paintColors, parseColor, type RGBA } from './color';
 import { intersection, layerBounds } from './geometry';
-import { textContentRect } from './render';
+import { textContentRect, flattenLayers } from './render';
 
 export type Severity = 'error' | 'warning' | 'hint';
 
@@ -51,7 +51,8 @@ export function lintDocument(doc: Document, deps: LintDeps): Issue[] {
   const preset = getCanvasPreset(doc.preset) ?? genericPreset(doc.canvas.width, doc.canvas.height);
   const W = doc.canvas.width;
   const H = doc.canvas.height;
-  const texts = doc.layers.filter((l): l is TextLayer => l.type === 'text' && l.visible && l.text.trim() !== '');
+  const flat = flattenLayers(doc.layers);
+  const texts = flat.filter((l): l is TextLayer => l.type === 'text' && l.visible && l.text.trim() !== '');
   const rects = new Map<string, Rect>();
 
   for (const l of texts) {

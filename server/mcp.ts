@@ -33,9 +33,10 @@ const summarizeIssues = (issues: { severity: string }[]) => ({
 
 const LAYER_REFERENCE = `Layer fields (pixels, origin top-left):
 common: id, name, x, y, width, height, rotation(deg), opacity(0-1), visible, locked, blendMode(normal|multiply|screen|overlay|soft-light|…)
-text: text ("\\n" = new line), fontFamily (list_fonts), fontWeight, fontSize, lineHeight(1.1), letterSpacing(em), align(left|center|right), verticalAlign(top|middle|bottom), textTransform(none|uppercase|lowercase), fit(shrink|none), minFontSize, fill(Paint), strokes([{color,width}] inner→outer), shadow({color,blur,x,y}|null), glow({color,blur,strength 1-5}|null), extrude({depth,angle,color}|null), curve(-100..100), background({color,paddingX,paddingY,radius}|null)
+text: text ("\\n" = new line), fontFamily (list_fonts), fontWeight, fontSize, lineHeight(1.1), letterSpacing(em), align(left|center|right), verticalAlign(top|middle|bottom), textTransform(none|uppercase|lowercase), fit(shrink|none), minFontSize, fill(Paint), gradientFill({type:linear|radial,angle,stops}|null — gradient inside the letters, overrides fill, keeps outlines/shadow/3D), strokes([{color,width}] inner→outer), shadow({color,blur,x,y}|null), glow({color,blur,strength 1-5}|null), extrude({depth,angle,color}|null), curve(-100..100), background({color,paddingX,paddingY,radius}|null)
 shape: shape(rect|ellipse|triangle|star|line), fill(Paint|null), stroke({color,width}|null), radius, shadow
-image: src (from import_image), fit(cover|contain|fill), radius, flipX, stroke, shadow, filters({brightness,contrast,saturation,blur})
+image: src (from import_image), fit(cover|contain|fill), radius, flipX, stroke, shadow, filters({brightness,contrast,saturation 0-3, blur px, grayscale 0-1, sepia 0-1, hueRotate 0-360}), mask(none|circle|rounded|diamond|hexagon|star — follows the layer box, use a square box for a perfect circle), crop({x,y,width,height} fractions 0-1 of the source image|null)
+group: created by op "group" (not "add"); children = text/shape/image layers with x/y relative to the group's top-left. Moving, rotating, hiding, locking or resizing the group applies to all children (resize scales them). Edit a child by ungrouping, or by updating the group's "children" array.
 Paint: {type:"solid",color} | {type:"linear",angle,stops:[{offset,color}]} | {type:"radial",stops}
 Colors: "#rrggbb", "#rrggbbaa", "rgba(r,g,b,a)".`;
 
@@ -115,7 +116,7 @@ export function buildMcpServer({ store, publicUrl, assets, files }: Runtime) {
   server.registerTool('batch_mutate_layers', {
     title: 'Edit layers (batch)',
     description: `Applies operations atomically: all succeed or nothing changes. Changes appear live in the user's editor.
-Ops: add {layer, index?, style?} · update {id, props} · remove {id} · move {id, to: front|back|forward|backward|index} · duplicate {id, newId?, dx, dy} · apply_text_style {id, style} · align {ids, to: safe_area|canvas, horizontal?, vertical?} · set_canvas {width?, height?, background?, name?}.
+Ops: add {layer, index?, style?} · update {id, props} · remove {id} · move {id, to: front|back|forward|backward|index} · duplicate {id, newId?, dx, dy} · apply_text_style {id, style} · align {ids, to: safe_area|canvas, horizontal?, vertical?} · set_canvas {width?, height?, background?, name?} · group {ids (≥2 top-level layers), groupId?} · ungroup {id}.
 Returns created ids and the design issues found (overflow, contrast, safe zones…). Fix errors, then render_preview to check visually.
 ${LAYER_REFERENCE}`,
     inputSchema: {

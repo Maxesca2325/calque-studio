@@ -7,10 +7,15 @@ import { Stage } from './Stage';
 import { Sheet } from './controls';
 import { Icons } from './icons';
 import {
-  AdjustPanel, BackgroundPanel, BandPanel, ExportPanel, ExtrudePanel, FontPanel, GlowPanel, LayerPanel, LayersPanel,
-  OutlinePanel, PaintEditor, RadiusPanel, ShadowEditor, ShapeKindPanel, SpacingPanel, StrokePanel, StylesPanel,
-  TextPanel, swatchesFrom, type Bind,
+  AdjustPanel, BackgroundPanel, BandPanel, CropPanel, DEFAULT_GRID, ExportPanel, ExtrudePanel, FontPanel, GlowPanel,
+  GradientTextPanel, GridPanel, GroupPanel, LayerPanel, LayersPanel, MaskPanel, OutlinePanel, PaintEditor, RadiusPanel,
+  ShadowEditor, ShapeKindPanel, SpacingPanel, StrokePanel, StylesPanel, TextPanel, swatchesFrom, type Bind, type GridSettings,
 } from './panels';
+
+const GRID_KEY = 'calque.grid';
+function loadGrid(): GridSettings {
+  try { return { ...DEFAULT_GRID, ...JSON.parse(localStorage.getItem(GRID_KEY) ?? '{}') }; } catch { return DEFAULT_GRID; }
+}
 
 interface Toast { id: number; kind: 'agent' | 'error' | 'info'; text: ReactNode; action?: { label: string; run: () => void } }
 
@@ -21,6 +26,7 @@ const TITLES: Record<string, string> = {
   glow: 'Lueur', extrude: '3D', curve: 'Courbe', band: 'Bandeau', spacing: 'Espacement', layer: 'Calque',
   kind: 'Forme', stroke: 'Contour', radius: 'Coins', adjust: 'Ajuster', background: 'Arrière-plan',
   layers: 'Calques et activité', export: 'Exporter', 'add-shape': 'Ajouter une forme',
+  mask: 'Masque', crop: 'Recadrer', gradient: 'Dégradé du texte', group: 'Groupe', grid: 'Grille et guides',
 };
 
 const newId = (p: string) => `${p}-${Date.now().toString(36).slice(-5)}${Math.random().toString(36).slice(2, 4)}`;
@@ -46,6 +52,11 @@ export function Editor({ id, meta, onBack }: { id: string; meta: Meta; onBack: (
   const uploadMode = useRef<'add' | 'background' | 'replace'>('add');
   const desktop = useIsDesktop();
   const swatches = swatchesFrom(meta);
+  const [grid, setGridState] = useState<GridSettings>(loadGrid);
+  const setGrid = (g: GridSettings) => {
+    setGridState(g);
+    try { localStorage.setItem(GRID_KEY, JSON.stringify(g)); } catch { /* private mode */ }
+  };
 
   const toast = useCallback((t: Omit<Toast, 'id'>, ms = 5000) => {
     const id = Date.now() + Math.random();
@@ -149,7 +160,9 @@ export function Editor({ id, meta, onBack }: { id: string; meta: Meta; onBack: (
       if (mod && e.key.toLowerCase() === 'z') { e.preventDefault(); void (e.shiftKey ? p.redo() : p.undo()); return; }
       if (mod && e.key.toLowerCase() === 'y') { e.preventDefault(); void p.redo(); return; }
       if (e.key === 'Escape') { select(null); setPanel(null); return; }
+      if (mod && e.key === "'") { e.preventDefault(); setGrid({ ...grid, show: !grid.show }); return; }
       if (!selected) return;
+      if (mod && e.shiftKey && e.key.toLowerCase() === 'g' && selected.type === 'group') { e.preventDefault(); commit([{ op: 'ungroup', id: selected.id }]); return; }
       if (e.key === 'Delete' || e.key === 'Backspace') { e.preventDefault(); commit([{ op: 'remove', id: selected.id }]); }
       else if (mod && e.key.toLowerCase() === 'd') { e.preventDefault(); commit([{ op: 'duplicate', id: selected.id, dx: 24, dy: 24 }]); }
       else if (e.key.startsWith('Arrow') && !selected.locked) {
@@ -180,12 +193,17 @@ export function Editor({ id, meta, onBack }: { id: string; meta: Meta; onBack: (
     tools = [
       t('add-text', 'Texte', Icons.text, addText), t('add-image', 'Image', Icons.image, () => pickFile('add')),
       t('add-shape', 'Forme', Icons.shape), t('background', 'Fond', Icons.background),
-      t('layers', 'Calques', Icons.layers), t('export', 'Exporter', Icons.export),
+      t('layers', 'Calques', Icons.layers), t('grid', 'Grille', Icons.grid), t('export', 'Exporter', Icons.export),
+    ];
+  } else if (selected.type === 'group') {
+    tools = [
+      t('group', 'Groupe', Icons.group), t('ungroup', 'Dégrouper', Icons.ungroup, () => commit([{ op: 'ungroup', id: selected.id }])),
+      t('layer', 'Calque', Icons.layer), t('grid', 'Grille', Icons.grid),
     ];
   } else if (selected.type === 'text') {
     tools = [
       t('styles', 'Styles', Icons.style), t('text', 'Modifier', Icons.edit), t('font', 'Police', Icons.font),
-      t('color', 'Couleur', Icons.color), t('outline', 'Contour', Icons.outline), t('shadow', 'Ombre', Icons.shadow),
+      t('color', 'Couleur', Icons.color), t('gradient', 'Dégradé', Icons.gradient), t('outline', 'Contour', Icons.outline), t('shadow', 'Ombre', Icons.shadow),
       t('glow', 'Lueur', Icons.glow), t('extrude', '3D', Icons.cube), t('curve', 'Courbe', Icons.curve),
       t('band', 'Bandeau', Icons.band), t('spacing', 'Espacement', Icons.spacing), t('layer', 'Calque', Icons.layer),
     ];
@@ -196,7 +214,8 @@ export function Editor({ id, meta, onBack }: { id: string; meta: Meta; onBack: (
     ];
   } else {
     tools = [
-      t('adjust', 'Ajuster', Icons.sliders), t('radius', 'Coins', Icons.corner), t('stroke', 'Contour', Icons.outline),
+      t('adjust', 'Ajuster', Icons.sliders), t('crop', 'Recadrer', Icons.crop), t('mask', 'Masque', Icons.mask),
+      t('radius', 'Coins', Icons.corner), t('stroke', 'Contour', Icons.outline),
       t('shadow', 'Ombre', Icons.shadow), t('flip', 'Retourner', Icons.flip, () => p.update(selected.id, { flipX: !(selected as ImageLayer).flipX })),
       t('replace', 'Remplacer', Icons.image, () => pickFile('replace')), t('layer', 'Calque', Icons.layer),
     ];
@@ -222,7 +241,9 @@ export function Editor({ id, meta, onBack }: { id: string; meta: Meta; onBack: (
         ))}
       </div>
     );
+    if (panel === 'grid') return <GridPanel grid={grid} onChange={setGrid} />;
     if (!selected) return null;
+    if (selected.type === 'group' && panel === 'group') return <GroupPanel group={selected} onOps={commit} />;
     if (panel === 'layer') return <LayerPanel layer={selected} onOps={commit} onUpdate={(pr) => p.update(selected.id, pr)} onPreview={(pr) => p.setTransient({ id: selected.id, props: pr as Record<string, unknown> })} />;
     if (selected.type === 'text') {
       const b = bind(selected as TextLayer);
@@ -231,7 +252,8 @@ export function Editor({ id, meta, onBack }: { id: string; meta: Meta; onBack: (
         case 'styles': return <StylesPanel b={b} meta={meta} onOps={commit} />;
         case 'text': return <TextPanel b={b} />;
         case 'font': return <FontPanel b={b} meta={meta} />;
-        case 'color': return <PaintEditor paint={b.layer.fill} swatches={swatches} onPreview={(f) => f && b.preview({ fill: f })} onCommit={(f) => f && b.commit({ fill: f })} />;
+        case 'color': return <PaintEditor paint={b.layer.fill} swatches={swatches} onPreview={(f) => f && b.preview({ fill: f })} onCommit={(f) => f && b.commit({ fill: f, gradientFill: null })} />;
+        case 'gradient': return <GradientTextPanel b={b} swatches={swatches} />;
         case 'outline': return <OutlinePanel b={b} swatches={swatches} />;
         case 'shadow': return <ShadowEditor value={b.layer.shadow} unit={u} swatches={swatches}
           defaults={{ color: 'rgba(0,0,0,0.55)', blur: Math.round(selected.fontSize * 0.08), x: 0, y: Math.round(selected.fontSize * 0.05) }}
@@ -268,6 +290,8 @@ export function Editor({ id, meta, onBack }: { id: string; meta: Meta; onBack: (
       const b = bind(selected as ImageLayer);
       switch (panel) {
         case 'adjust': return <AdjustPanel b={b} />;
+        case 'crop': return <CropPanel b={b} />;
+        case 'mask': return <MaskPanel b={b} />;
         case 'radius': return <RadiusPanel b={b} />;
         case 'stroke': return <StrokePanel b={b} swatches={swatches} />;
         case 'shadow': return <ShadowEditor value={b.layer.shadow} unit={60} swatches={swatches} defaults={{ color: 'rgba(0,0,0,0.5)', blur: 30, x: 0, y: 12 }}
@@ -295,7 +319,7 @@ export function Editor({ id, meta, onBack }: { id: string; meta: Meta; onBack: (
       </header>
 
       <Stage doc={doc} selectedId={selectedId} onSelect={select} onTransient={p.setTransient} onCommit={commit}
-        onEditText={(lid) => { setSelectedId(lid); setPanel('text'); }} aiFlash={aiFlash} />
+        onEditText={(lid) => { setSelectedId(lid); setPanel('text'); }} aiFlash={aiFlash} grid={grid} />
 
       {desktop && <aside className="side">{sheet ?? issuesHint}</aside>}
 

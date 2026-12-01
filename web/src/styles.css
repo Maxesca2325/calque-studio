@@ -131,6 +131,31 @@ button { cursor: pointer; }
 .guide { position: absolute; background: #ff3fd2; pointer-events: none; }
 .guide.v { width: 1px; top: 0; bottom: 0; }
 .guide.h { height: 1px; left: 0; right: 0; }
+.grid-overlay {
+  position: absolute; pointer-events: none;
+  background-image: linear-gradient(to right, rgba(0, 200, 255, 0.28) 1px, transparent 1px),
+    linear-gradient(to bottom, rgba(0, 200, 255, 0.28) 1px, transparent 1px);
+}
+.sel-box.group { outline-style: solid; outline-color: var(--sel); }
+.child-box { position: absolute; outline: 1px dashed rgba(255, 210, 63, 0.7); pointer-events: none; }
+.gap { position: absolute; pointer-events: none; border-color: #ff8a00; border-style: solid; border-width: 0; }
+.gap.h { border-top-width: 1px; }
+.gap.v { border-left-width: 1px; }
+.gap.edge { border-style: dashed; opacity: 0.75; }
+.gap.v span { transform: translate(6px, -50%); }
+.gap span {
+  position: absolute; left: 50%; top: 50%; transform: translate(-50%, -50%); background: #ff8a00; color: #1c1e22;
+  font-size: 11px; font-weight: 700; padding: 1px 5px; border-radius: 5px; white-space: nowrap; font-variant-numeric: tabular-nums;
+}
+.hint { font-size: 13px; color: var(--text-2); margin: 8px 0; }
+.layer-row .pick { width: 22px; height: 22px; accent-color: var(--sel); flex: none; }
+.layer-row.child { min-height: 36px; padding-left: 40px; gap: 10px; font-size: 13px; color: var(--text-2); }
+.layer-row.child .ltype { width: 24px; height: 24px; }
+.layer-row.child .cname { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.group-list { margin: 8px 0 12px; display: flex; flex-direction: column; gap: 4px; }
+.group-item { display: flex; align-items: center; gap: 10px; font-size: 14px; }
+.group-item .ltype { width: 28px; height: 28px; border-radius: 7px; background: var(--raised-2); display: grid; place-items: center; flex: none; }
+.group-item .ltype svg { width: 16px; height: 16px; }
 .safe-zone { position: absolute; pointer-events: none; background: repeating-linear-gradient(45deg, rgba(255, 70, 90, 0.18) 0 6px, transparent 6px 12px); border: 1px dashed rgba(255, 90, 110, 0.7); }
 .margin-box { position: absolute; pointer-events: none; border: 1px dashed rgba(0, 220, 255, 0.55); }
 .badge-size {

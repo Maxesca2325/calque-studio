@@ -5,6 +5,7 @@ import { renderDocument } from '../../core/render';
 import { hitTest, layerBounds } from '../../core/geometry';
 import { getCanvasPreset, genericPreset } from '../../core/presets';
 import { browserEnv, onAssetsReady, prepare } from './browserEnv';
+import type { GridSettings } from './panels';
 
 const rad = (d: number) => (d * Math.PI) / 180;
 const r1 = (n: number) => Math.round(n * 10) / 10;
@@ -24,6 +25,31 @@ export function scaleText(l: TextLayer, k: number): Partial<TextLayer> {
   };
 }
 
+type Box = { x: number; y: number; width: number; height: number };
+export interface Gap { x1: number; y1: number; x2: number; y2: number; value: number; edge: boolean }
+
+/** Distance from a box to the nearest layer (or canvas edge) on each of its four sides. */
+export function measureGaps(b: Box, others: Box[], W: number, H: number): Gap[] {
+  const out: Gap[] = [];
+  const cy = b.y + b.height / 2;
+  const cx = b.x + b.width / 2;
+  const overlapY = (o: Box) => o.y < b.y + b.height && o.y + o.height > b.y;
+  const overlapX = (o: Box) => o.x < b.x + b.width && o.x + o.width > b.x;
+  const near = (cands: number[], fallback: number) => {
+    const v = cands.filter((c) => c >= 0);
+    return v.length ? { gap: Math.min(...v), edge: false } : { gap: fallback, edge: true };
+  };
+  const left = near(others.filter(overlapY).map((o) => b.x - (o.x + o.width)), b.x);
+  const right = near(others.filter(overlapY).map((o) => o.x - (b.x + b.width)), W - b.x - b.width);
+  const top = near(others.filter(overlapX).map((o) => b.y - (o.y + o.height)), b.y);
+  const bottom = near(others.filter(overlapX).map((o) => o.y - (b.y + b.height)), H - b.y - b.height);
+  if (left.gap > 0) out.push({ x1: b.x - left.gap, y1: cy, x2: b.x, y2: cy, value: left.gap, edge: left.edge });
+  if (right.gap > 0) out.push({ x1: b.x + b.width, y1: cy, x2: b.x + b.width + right.gap, y2: cy, value: right.gap, edge: right.edge });
+  if (top.gap > 0) out.push({ x1: cx, y1: b.y - top.gap, x2: cx, y2: b.y, value: top.gap, edge: top.edge });
+  if (bottom.gap > 0) out.push({ x1: cx, y1: b.y + b.height, x2: cx, y2: b.y + b.height + bottom.gap, value: bottom.gap, edge: bottom.edge });
+  return out;
+}
+
 type Gesture =
   | { kind: 'move'; id: string; start: Layer; px: number; py: number; moved: boolean }
   | { kind: 'resize'; id: string; start: Layer; sx: number; sy: number; ax: number; ay: number; keep: boolean }
@@ -39,14 +65,16 @@ interface Props {
   onCommit: (ops: Operation[]) => void;
   onEditText: (id: string) => void;
   aiFlash: { ids: string[]; key: number };
+  grid: GridSettings;
 }
 
-export function Stage({ doc, selectedId, onSelect, onTransient, onCommit, onEditText, aiFlash }: Props) {
+export function Stage({ doc, selectedId, onSelect, onTransient, onCommit, onEditText, aiFlash, grid }: Props) {
   const stageRef = useRef<HTMLDivElement>(null);
   const canvasRef = useRef<HTMLCanvasElement>(null);
   const [size, setSize] = useState({ w: 0, h: 0 });
   const [tick, setTick] = useState(0);
   const [guides, setGuides] = useState<{ v: number[]; h: number[] }>({ v: [], h: [] });
+  const [dists, setDists] = useState<Gap[]>([]);
   const [active, setActive] = useState(false);
   const gesture = useRef<Gesture | null>(null);
   const pointers = useRef(new Map<number, { x: number; y: number }>());
@@ -102,24 +130,34 @@ export function Stage({ doc, selectedId, onSelect, onTransient, onCommit, onEdit
     const b = layerBounds({ ...start, x: start.x + dx, y: start.y + dy });
     const th = 8 / (view.current?.ds ?? ds);
     const m = preset.margin;
+    const others = grid.smart || grid.distances
+      ? doc.layers.filter((l) => l.id !== start.id && l.visible).map((l) => layerBounds(l)) : [];
     const xs = [0, m, W / 2, W - m, W];
     const ys = [0, m, H / 2, H - m, H];
-    const gv: number[] = [];
-    const gh: number[] = [];
-    let best = th;
-    let sdx = 0;
-    for (const t of xs) for (const edge of [b.x, b.x + b.width / 2, b.x + b.width]) {
-      const d = t - edge;
-      if (Math.abs(d) < best) { best = Math.abs(d); sdx = d; gv.length = 0; gv.push(t); }
-    }
-    best = th;
-    let sdy = 0;
-    for (const t of ys) for (const edge of [b.y, b.y + b.height / 2, b.y + b.height]) {
-      const d = t - edge;
-      if (Math.abs(d) < best) { best = Math.abs(d); sdy = d; gh.length = 0; gh.push(t); }
-    }
-    setGuides({ v: gv, h: gh });
-    return { x: Math.round(start.x + dx + sdx), y: Math.round(start.y + dy + sdy) };
+    if (grid.smart) for (const o of others) { xs.push(o.x, o.x + o.width / 2, o.x + o.width); ys.push(o.y, o.y + o.height / 2, o.y + o.height); }
+
+    const snapAxis = (targets: number[], pos: number, size: number) => {
+      let best = th;
+      let d = 0;
+      let line: number | null = null;
+      for (const t of targets) for (const edge of [pos, pos + size / 2, pos + size]) {
+        if (Math.abs(t - edge) < best) { best = Math.abs(t - edge); d = t - edge; line = t; }
+      }
+      if (line === null && grid.snapGrid) {
+        const g = grid.size;
+        const cands = [Math.round(pos / g) * g - pos, Math.round((pos + size) / g) * g - (pos + size)];
+        const c = cands.reduce((a, v) => (Math.abs(v) < Math.abs(a) ? v : a));
+        if (Math.abs(c) < th * 1.5) d = c;
+      }
+      return { d, line };
+    };
+    const sx = snapAxis(xs, b.x, b.width);
+    const sy = snapAxis(ys, b.y, b.height);
+    setGuides({ v: sx.line === null ? [] : [sx.line], h: sy.line === null ? [] : [sy.line] });
+
+    const nb = { x: b.x + sx.d, y: b.y + sy.d, width: b.width, height: b.height };
+    setDists(grid.distances ? measureGaps(nb, others, W, H) : []);
+    return { x: Math.round(start.x + dx + sx.d), y: Math.round(start.y + dy + sy.d) };
   }
 
   function onDown(e: RPointerEvent) {
@@ -245,6 +283,7 @@ export function Stage({ doc, selectedId, onSelect, onTransient, onCommit, onEdit
     gesture.current = null;
     view.current = null;
     setGuides({ v: [], h: [] });
+    setDists([]);
     setActive(false);
     if (!g) return;
     if (g.kind === 'tap-empty') { onSelect(null); return; }
@@ -267,6 +306,9 @@ export function Stage({ doc, selectedId, onSelect, onTransient, onCommit, onEdit
     <div className="stage" ref={stageRef} onPointerDown={onDown} onPointerMove={onMove} onPointerUp={onUp} onPointerCancel={onUp}>
       <canvas ref={canvasRef} className="doc" style={{ left: ox, top: oy, width: W * ds, height: H * ds }}
         role="img" aria-label={`Design ${doc.name}`} />
+      {grid.show && grid.size * ds >= 3 && (
+        <div className="grid-overlay" style={{ left: ox, top: oy, width: W * ds, height: H * ds, backgroundSize: `${grid.size * ds}px ${grid.size * ds}px` }} />
+      )}
 
       {active && (
         <>
@@ -278,6 +320,17 @@ export function Stage({ doc, selectedId, onSelect, onTransient, onCommit, onEdit
       )}
       {guides.v.map((x) => <div key={`v${x}`} className="guide v" style={{ left: ox + x * ds, top: oy, bottom: 'auto', height: H * ds }} />)}
       {guides.h.map((y) => <div key={`h${y}`} className="guide h" style={{ top: oy + y * ds, left: ox, right: 'auto', width: W * ds }} />)}
+      {dists.map((d, i) => {
+        const horiz = d.y1 === d.y2;
+        return (
+          <div key={i} className={`gap ${horiz ? 'h' : 'v'} ${d.edge ? 'edge' : ''}`} style={{
+            left: ox + Math.min(d.x1, d.x2) * ds, top: oy + Math.min(d.y1, d.y2) * ds,
+            width: horiz ? Math.abs(d.x2 - d.x1) * ds : 0, height: horiz ? 0 : Math.abs(d.y2 - d.y1) * ds,
+          }}>
+            <span>{Math.round(d.value)}</span>
+          </div>
+        );
+      })}
 
       {aiFlash.ids.map((id) => {
         const l = doc.layers.find((x) => x.id === id);
@@ -287,7 +340,13 @@ export function Stage({ doc, selectedId, onSelect, onTransient, onCommit, onEdit
       })}
 
       {selected && selected.visible && (
-        <div className={`sel-box ${selected.locked ? 'locked' : ''}`} style={box(selected)}>
+        <div className={`sel-box ${selected.locked ? 'locked' : ''} ${selected.type === 'group' ? 'group' : ''}`} style={box(selected)}>
+          {selected.type === 'group' && selected.children.map((c) => (
+            <div key={c.id} className="child-box" style={{
+              left: c.x * ds, top: c.y * ds, width: c.width * ds, height: c.height * ds,
+              transform: c.rotation ? `rotate(${c.rotation}deg)` : undefined,
+            }} />
+          ))}
           {!selected.locked && (
             <>
               <div className="rot-stem" />

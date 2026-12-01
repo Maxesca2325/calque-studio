@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
-import type { Background, Document, ImageLayer, Layer, Paint, Shadow, ShapeLayer, TextLayer } from '../../core/schema';
+import type { Background, ChildLayer, Document, GroupLayer, ImageLayer, Layer, Paint, Shadow, ShapeLayer, TextLayer } from '../../core/schema';
 import { BLEND_MODES } from '../../core/schema';
 import type { Operation } from '../../core/ops';
 import { renderDocument } from '../../core/render';
@@ -331,8 +331,117 @@ export function AdjustPanel({ b }: { b: Bind<ImageLayer> }) {
       <Slider label="Contraste" value={f.contrast} min={0} max={2} step={0.01} format={pct} onPreview={(v) => set({ contrast: v }, b.preview)} onCommit={(v) => set({ contrast: v }, b.commit)} />
       <Slider label="Saturation" value={f.saturation} min={0} max={2} step={0.01} format={pct} onPreview={(v) => set({ saturation: v }, b.preview)} onCommit={(v) => set({ saturation: v }, b.commit)} />
       <Slider label="Flou" value={f.blur} min={0} max={40} unit="px" onPreview={(v) => set({ blur: v }, b.preview)} onCommit={(v) => set({ blur: v }, b.commit)} />
+      <Slider label="Noir et blanc" value={f.grayscale} min={0} max={1} step={0.01} format={pct} onPreview={(v) => set({ grayscale: v }, b.preview)} onCommit={(v) => set({ grayscale: v }, b.commit)} />
+      <Slider label="Sépia" value={f.sepia} min={0} max={1} step={0.01} format={pct} onPreview={(v) => set({ sepia: v }, b.preview)} onCommit={(v) => set({ sepia: v }, b.commit)} />
+      <Slider label="Teinte" value={f.hueRotate} min={0} max={360} unit="°" onPreview={(v) => set({ hueRotate: v }, b.preview)} onCommit={(v) => set({ hueRotate: v }, b.commit)} />
+      <div className="row">
+        <button className="btn" onClick={() => b.commit({ filters: { brightness: 1, contrast: 1, saturation: 1, blur: 0, grayscale: 0, sepia: 0, hueRotate: 0 } })}>Réinitialiser</button>
+      </div>
       <Seg label="Cadrage" value={b.layer.fit} onChange={(v) => b.commit({ fit: v })}
         options={[{ value: 'cover', label: 'Remplir' }, { value: 'contain', label: 'Entière' }, { value: 'fill', label: 'Étirer' }]} />
+    </>
+  );
+}
+
+const MASKS: { value: ImageLayer['mask']; label: string; title: string }[] = [
+  { value: 'none', label: '▭', title: 'Aucun' }, { value: 'circle', label: '◯', title: 'Cercle' },
+  { value: 'rounded', label: '▢', title: 'Arrondi' }, { value: 'diamond', label: '◇', title: 'Losange' },
+  { value: 'hexagon', label: '⬡', title: 'Hexagone' }, { value: 'star', label: '☆', title: 'Étoile' },
+];
+
+export function MaskPanel({ b }: { b: Bind<ImageLayer> }) {
+  const square = () => {
+    const s = Math.min(b.layer.width, b.layer.height);
+    b.commit({ x: Math.round(b.layer.x + (b.layer.width - s) / 2), y: Math.round(b.layer.y + (b.layer.height - s) / 2), width: s, height: s });
+  };
+  return (
+    <>
+      <Seg value={b.layer.mask} onChange={(v) => b.commit({ mask: v })} options={MASKS} />
+      <p className="hint">{MASKS.find((m) => m.value === b.layer.mask)?.title}. Le masque suit la boîte de l’image : rends-la carrée pour un cercle parfait.</p>
+      {b.layer.width !== b.layer.height && <button className="btn" onClick={square}>Rendre carré</button>}
+    </>
+  );
+}
+
+export function CropPanel({ b }: { b: Bind<ImageLayer> }) {
+  const c = b.layer.crop ?? { x: 0, y: 0, width: 1, height: 1 };
+  const edges = { left: c.x, top: c.y, right: 1 - c.x - c.width, bottom: 1 - c.y - c.height };
+  const make = (e: typeof edges): ImageLayer['crop'] => {
+    const left = Math.min(e.left, 0.95 - e.right);
+    const top = Math.min(e.top, 0.95 - e.bottom);
+    const crop = { x: left, y: top, width: Math.max(0.05, 1 - left - e.right), height: Math.max(0.05, 1 - top - e.bottom) };
+    return crop.x === 0 && crop.y === 0 && crop.width === 1 && crop.height === 1 ? null : crop;
+  };
+  const slider = (key: keyof typeof edges, label: string) => (
+    <Slider label={label} value={edges[key]} min={0} max={0.9} step={0.005} format={(v) => `${Math.round(v * 100)} %`}
+      onPreview={(v) => b.preview({ crop: make({ ...edges, [key]: v }) })} onCommit={(v) => b.commit({ crop: make({ ...edges, [key]: v }) })} />
+  );
+  return (
+    <>
+      {slider('left', 'Gauche')}{slider('right', 'Droite')}{slider('top', 'Haut')}{slider('bottom', 'Bas')}
+      <div className="row">
+        <button className="btn" disabled={!b.layer.crop} onClick={() => b.commit({ crop: null })}>Annuler le recadrage</button>
+      </div>
+    </>
+  );
+}
+
+export function GradientTextPanel({ b, swatches }: { b: Bind<TextLayer>; swatches: string[] }) {
+  const g = b.layer.gradientFill;
+  const first = g?.stops[0].color ?? '#ffd400';
+  const last = g?.stops[g.stops.length - 1].color ?? '#ff3d77';
+  const make = (p: { type?: 'linear' | 'radial'; angle?: number; a?: string; z?: string }): TextLayer['gradientFill'] => ({
+    type: p.type ?? g?.type ?? 'linear', angle: p.angle ?? g?.angle ?? 90,
+    stops: [{ offset: 0, color: p.a ?? first }, { offset: 1, color: p.z ?? last }],
+  });
+  return (
+    <>
+      <Switch label="Dégradé sur les lettres" on={!!g} onChange={(on) => b.commit({ gradientFill: on ? make({}) : null })} />
+      {g && (
+        <>
+          <Seg value={g.type} onChange={(v) => b.commit({ gradientFill: make({ type: v }) })}
+            options={[{ value: 'linear', label: 'Linéaire' }, { value: 'radial', label: 'Radial' }]} />
+          <ColorField label="Début" value={first} swatches={swatches} onPreview={(c) => b.preview({ gradientFill: make({ a: c }) })} onCommit={(c) => b.commit({ gradientFill: make({ a: c }) })} />
+          <ColorField label="Fin" value={last} swatches={swatches} onPreview={(c) => b.preview({ gradientFill: make({ z: c }) })} onCommit={(c) => b.commit({ gradientFill: make({ z: c }) })} />
+          {g.type === 'linear' && (
+            <Slider label="Angle" value={g.angle} min={0} max={360} unit="°"
+              onPreview={(v) => b.preview({ gradientFill: make({ angle: v }) })} onCommit={(v) => b.commit({ gradientFill: make({ angle: v }) })} />
+          )}
+          <p className="hint">Le dégradé remplace la couleur des lettres ; contours, ombre, lueur et 3D restent actifs.</p>
+        </>
+      )}
+    </>
+  );
+}
+
+export function GroupPanel({ group, onOps }: { group: GroupLayer; onOps: (ops: Operation[]) => void }) {
+  return (
+    <>
+      <p className="hint">{group.children.length} calques groupés : ils se déplacent, se redimensionnent, tournent et se verrouillent ensemble.</p>
+      <div className="group-list">
+        {[...group.children].reverse().map((c) => (
+          <div key={c.id} className="group-item"><span className="ltype"><LayerIcon type={c.type} /></span><span>{layerName(c)}</span></div>
+        ))}
+      </div>
+      <button className="btn" onClick={() => onOps([{ op: 'ungroup', id: group.id }])}>{Icons.ungroup}Dégrouper</button>
+    </>
+  );
+}
+
+export interface GridSettings { show: boolean; size: number; snapGrid: boolean; smart: boolean; distances: boolean }
+export const DEFAULT_GRID: GridSettings = { show: false, size: 40, snapGrid: false, smart: true, distances: true };
+
+export function GridPanel({ grid, onChange }: { grid: GridSettings; onChange: (g: GridSettings) => void }) {
+  const set = (p: Partial<GridSettings>) => onChange({ ...grid, ...p });
+  return (
+    <>
+      <Switch label="Afficher la grille" on={grid.show} onChange={(v) => set({ show: v })} />
+      <Slider label="Taille des cases" value={grid.size} min={8} max={200} step={1} unit="px" onPreview={(v) => set({ size: v })} onCommit={(v) => set({ size: v })} />
+      <Seg value={grid.size} onChange={(v) => set({ size: v })}
+        options={[16, 24, 32, 48, 64, 96].map((n) => ({ value: n, label: String(n) }))} />
+      <Switch label="Aimanter à la grille" on={grid.snapGrid} onChange={(v) => set({ snapGrid: v })} />
+      <Switch label="Guides intelligents (bords et centres des autres calques)" on={grid.smart} onChange={(v) => set({ smart: v })} />
+      <Switch label="Afficher les distances" on={grid.distances} onChange={(v) => set({ distances: v })} />
     </>
   );
 }
@@ -408,23 +517,58 @@ const timeAgo = (iso: string) => {
   return new Date(iso).toLocaleTimeString('fr-FR', { hour: '2-digit', minute: '2-digit' });
 };
 
+export const layerName = (l: Layer | ChildLayer): string => l.name ?? (
+  l.type === 'text' ? l.text.replace(/\s+/g, ' ').slice(0, 40) || 'Texte vide'
+    : l.type === 'image' ? 'Image'
+    : l.type === 'group' ? `Groupe (${l.children.length})`
+    : `Forme (${l.shape})`);
+
 export function LayersPanel({ doc, selectedId, onSelect, onUpdate, onOps, projectId }: {
   doc: Document; selectedId: string | null; onSelect: (id: string) => void;
   onUpdate: (id: string, p: Partial<Layer>) => void; onOps: (ops: Operation[]) => void; projectId: string;
 }) {
   const [log, setLog] = useState<Commit[]>([]);
+  const [picking, setPicking] = useState(false);
+  const [picked, setPicked] = useState<string[]>([]);
   useEffect(() => { api.log(projectId).then(setLog).catch(() => undefined); }, [projectId, doc.version]);
-  const name = (l: Layer) => l.name ?? (l.type === 'text' ? l.text.replace(/\s+/g, ' ').slice(0, 40) || 'Texte vide' : l.type === 'image' ? 'Image' : `Forme (${l.shape})`);
+  const toggle = (id: string) => setPicked((p) => (p.includes(id) ? p.filter((x) => x !== id) : [...p, id]));
+  const groupable = picked.filter((id) => doc.layers.some((l) => l.id === id && l.type !== 'group'));
   return (
     <>
-      {[...doc.layers].reverse().map((l, i) => (
-        <div key={l.id} className={`layer-row ${l.id === selectedId ? 'on' : ''} ${l.visible ? '' : 'hidden'}`}>
-          <button className="lname" onClick={() => onSelect(l.id)}>
-            <span className="ltype"><LayerIcon type={l.type} /></span><span>{name(l)}</span>
+      <div className="row" style={{ marginBottom: 8 }}>
+        <button className={`btn ${picking ? 'on' : ''}`} onClick={() => { setPicking(!picking); setPicked([]); }}>{Icons.select}{picking ? 'Terminer' : 'Sélection multiple'}</button>
+        {picking && (
+          <button className="btn primary" disabled={groupable.length < 2}
+            onClick={() => { onOps([{ op: 'group', ids: groupable }]); setPicking(false); setPicked([]); }}>
+            {Icons.group}Grouper {groupable.length >= 2 ? `(${groupable.length})` : ''}
           </button>
-          <button className="btn ghost icon" aria-label="Monter" disabled={i === 0} onClick={() => onOps([{ op: 'move', id: l.id, to: 'forward' }])}>{Icons.up}</button>
-          <button className="btn ghost icon" aria-label={l.visible ? 'Masquer' : 'Afficher'} onClick={() => onUpdate(l.id, { visible: !l.visible })}>{l.visible ? Icons.eye : Icons.eyeOff}</button>
-          <button className="btn ghost icon" aria-label={l.locked ? 'Déverrouiller' : 'Verrouiller'} onClick={() => onUpdate(l.id, { locked: !l.locked })}>{l.locked ? Icons.lock : Icons.unlock}</button>
+        )}
+      </div>
+      {picking && <p className="hint">Coche au moins deux calques (pas déjà groupés), puis « Grouper ».</p>}
+      {[...doc.layers].reverse().map((l, i) => (
+        <div key={l.id}>
+          <div className={`layer-row ${l.id === selectedId ? 'on' : ''} ${l.visible ? '' : 'hidden'}`}>
+            {picking && (
+              <input type="checkbox" className="pick" aria-label={`Choisir ${layerName(l)}`} checked={picked.includes(l.id)}
+                disabled={l.type === 'group'} onChange={() => toggle(l.id)} />
+            )}
+            <button className="lname" onClick={() => (picking ? l.type !== 'group' && toggle(l.id) : onSelect(l.id))}>
+              <span className="ltype"><LayerIcon type={l.type} /></span><span>{layerName(l)}</span>
+            </button>
+            {!picking && (
+              <>
+                {l.type === 'group' && <button className="btn ghost icon" aria-label="Dégrouper" onClick={() => onOps([{ op: 'ungroup', id: l.id }])}>{Icons.ungroup}</button>}
+                <button className="btn ghost icon" aria-label="Monter" disabled={i === 0} onClick={() => onOps([{ op: 'move', id: l.id, to: 'forward' }])}>{Icons.up}</button>
+                <button className="btn ghost icon" aria-label={l.visible ? 'Masquer' : 'Afficher'} onClick={() => onUpdate(l.id, { visible: !l.visible })}>{l.visible ? Icons.eye : Icons.eyeOff}</button>
+                <button className="btn ghost icon" aria-label={l.locked ? 'Déverrouiller' : 'Verrouiller'} onClick={() => onUpdate(l.id, { locked: !l.locked })}>{l.locked ? Icons.lock : Icons.unlock}</button>
+              </>
+            )}
+          </div>
+          {l.type === 'group' && [...l.children].reverse().map((c) => (
+            <div key={c.id} className="layer-row child">
+              <span className="ltype"><LayerIcon type={c.type} /></span><span className="cname">{layerName(c)}</span>
+            </div>
+          ))}
         </div>
       ))}
       {!doc.layers.length && <p style={{ color: 'var(--text-3)' }}>Aucun calque pour l’instant.</p>}

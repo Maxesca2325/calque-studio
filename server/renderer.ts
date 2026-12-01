@@ -3,7 +3,7 @@ import type { Document } from '../core/schema';
 import { renderDocument, imageSources, type RenderEnv, type RenderResult } from '../core/render';
 import { lintDocument, type Issue } from '../core/lint';
 import { getCanvasPreset, genericPreset, type Rect } from '../core/presets';
-import { textContentRect } from '../core/render';
+import { textContentRect, flattenLayers } from '../core/render';
 import { layerBounds } from '../core/geometry';
 import { registerFonts, KNOWN_FONTS } from './fonts';
 import type { Assets } from './assets';
@@ -37,8 +37,9 @@ export async function renderToBuffer(doc: Document, scale: number, format: Image
 function makeSampler(doc: Document) {
   const k = Math.min(1, 360 / Math.max(doc.canvas.width, doc.canvas.height));
   return (id: string, rect: Rect): RGBA[] => {
-    const idx = doc.layers.findIndex((l) => l.id === id);
-    const below: Document = { ...doc, layers: doc.layers.slice(0, Math.max(0, idx)) };
+    const flat = flattenLayers(doc.layers);
+    const idx = flat.findIndex((l) => l.id === id);
+    const below: Document = { ...doc, layers: flat.slice(0, Math.max(0, idx)) };
     const c = createCanvas(Math.ceil(doc.canvas.width * k), Math.ceil(doc.canvas.height * k));
     const ctx = c.getContext('2d') as unknown as Ctx;
     renderDocument(ctx, below, env, { scale: k });
@@ -81,6 +82,7 @@ export function layerMetrics(doc: Document, result: RenderResult) {
       type: l.type,
       visible: l.visible,
       box: { x: Math.round(box.x), y: Math.round(box.y), width: Math.round(box.width), height: Math.round(box.height) },
+      ...(l.type === 'group' ? { children: l.children.map((c) => ({ id: c.id, type: c.type, x: c.x, y: c.y, width: c.width, height: c.height })) } : {}),
       ...(lay && l.type === 'text' ? {
         text: l.text,
         fontSizeUsed: lay.fontSize,

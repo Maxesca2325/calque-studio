@@ -49,6 +49,15 @@ export const Operation = z.discriminatedUnion('op', [
     background: Background.optional(),
     name: z.string().max(120).optional(),
   }),
+  z.object({
+    op: z.literal('group'),
+    ids: z.array(z.string()).min(2).max(50).describe('Layer ids to group (order preserved)'),
+    groupId: z.string().optional().describe('Id for the new group layer'),
+  }),
+  z.object({
+    op: z.literal('ungroup'),
+    id: z.string().describe('Group layer id to dissolve'),
+  }),
 ]);
 export type Operation = z.infer<typeof Operation>;
 
@@ -68,12 +77,32 @@ export interface ApplyResult {
 
 const TEXT_DEFAULTS = { fontFamily: 'Montserrat', fontWeight: 800, fontSize: 96, text: 'Texte' };
 
-function uniqueId(doc: Document, type: LayerType) {
-  const taken = new Set(doc.layers.map((l) => l.id));
+function allIds(doc: Document) {
+  const ids = new Set<string>();
+  for (const l of doc.layers) {
+    ids.add(l.id);
+    if (l.type === 'group') for (const c of l.children) ids.add(c.id);
+  }
+  return ids;
+}
+
+function uniqueId(doc: Document, type: string, taken = allIds(doc)) {
   for (let i = 1; ; i++) {
     const id = `${type}-${i}`;
     if (!taken.has(id)) return id;
   }
+}
+
+/** Scales a group's children when the group box is resized, so they keep their place inside it. */
+function scaleChildren(g: Extract<Layer, { type: 'group' }>, w: number, h: number) {
+  const kx = w / g.width;
+  const ky = h / g.height;
+  const k = Math.min(kx, ky);
+  const r = (n: number) => Math.round(n * 10) / 10;
+  return g.children.map((c) => ({
+    ...c, x: r(c.x * kx), y: r(c.y * ky), width: Math.max(1, r(c.width * kx)), height: Math.max(1, r(c.height * ky)),
+    ...(c.type === 'text' ? { fontSize: Math.max(4, r(c.fontSize * k)), minFontSize: Math.max(4, r(c.minFontSize * k)) } : {}),
+  }));
 }
 
 function formatZod(e: z.ZodError) {
@@ -113,7 +142,7 @@ export function applyOps(input: Document, ops: Operation[]): ApplyResult {
       case 'add': {
         if (doc.layers.length >= MAX_LAYERS) throw new OpError(index, `max ${MAX_LAYERS} layers`);
         const raw: Record<string, unknown> = { ...(op.layer.type === 'text' ? TEXT_DEFAULTS : {}), ...op.layer };
-        if (raw.id && doc.layers.some((l) => l.id === raw.id)) throw new OpError(index, `id "${raw.id}" already exists`);
+        if (raw.id && allIds(doc).has(raw.id as string)) throw new OpError(index, `id "${raw.id}" already exists`);
         raw.id ??= uniqueId(doc, op.layer.type);
         let layer = parseLayer(index, raw);
         if (op.style) layer = applyStyle(index, layer, op.style);
@@ -128,7 +157,13 @@ export function applyOps(input: Document, ops: Operation[]): ApplyResult {
         const { id: _id, type: _type, ...props } = op.props as Record<string, unknown>;
         if (_type !== undefined && _type !== doc.layers[i].type) throw new OpError(index, 'type cannot change; remove and add instead');
         if (_id !== undefined && _id !== op.id) throw new OpError(index, 'id cannot change');
-        doc.layers[i] = parseLayer(index, { ...doc.layers[i], ...props });
+        const prev = doc.layers[i];
+        if (prev.type === 'group' && !('children' in props)) {
+          const w = typeof props.width === 'number' ? props.width : prev.width;
+          const h = typeof props.height === 'number' ? props.height : prev.height;
+          if (w !== prev.width || h !== prev.height) props.children = scaleChildren(prev, w, h);
+        }
+        doc.layers[i] = parseLayer(index, { ...prev, ...props });
         changed.add(op.id);
         summary.push(`${label(doc.layers[i])}: ${Object.keys(props).join(', ')}`);
         break;
@@ -155,14 +190,16 @@ export function applyOps(input: Document, ops: Operation[]): ApplyResult {
       }
       case 'duplicate': {
         const i = find(doc, index, op.id);
-        if (op.newId && doc.layers.some((l) => l.id === op.newId)) throw new OpError(index, `id "${op.newId}" already exists`);
+        const taken = allIds(doc);
+        if (op.newId && taken.has(op.newId)) throw new OpError(index, `id "${op.newId}" already exists`);
         const src = doc.layers[i];
-        const copy = parseLayer(index, {
-          ...structuredClone(src),
-          id: op.newId ?? uniqueId(doc, src.type),
-          x: src.x + op.dx,
-          y: src.y + op.dy,
-        });
+        const raw = structuredClone(src) as Layer;
+        raw.id = op.newId ?? uniqueId(doc, src.type, taken);
+        taken.add(raw.id);
+        if (raw.type === 'group') {
+          for (const c of raw.children) { c.id = uniqueId(doc, c.type, taken); taken.add(c.id); }
+        }
+        const copy = parseLayer(index, { ...raw, x: src.x + op.dx, y: src.y + op.dy });
         doc.layers.splice(i + 1, 0, copy);
         created.push(copy.id);
         summary.push(`duplication ${label(src)}`);
@@ -203,6 +240,50 @@ export function applyOps(input: Document, ops: Operation[]): ApplyResult {
         if (op.background) doc.canvas.background = op.background;
         if (op.name) doc.name = op.name;
         summary.push(op.background ? 'arrière-plan' : 'canevas');
+        break;
+      }
+      case 'group': {
+        const indices = op.ids.map((id) => find(doc, index, id));
+        const minI = Math.min(...indices);
+        const childIds = [...new Set(op.ids)];
+        if (childIds.length < 2) throw new OpError(index, 'need at least 2 layers to group');
+        // Keep the stacking order of the document, not the order the ids were given in.
+        const childLayers = doc.layers.filter((l) => childIds.includes(l.id)).map((l) => structuredClone(l));
+        if (childLayers.some((l) => l.type === 'group')) throw new OpError(index, 'groups cannot be nested; ungroup first');
+        childLayers.forEach((l) => { l.locked = false; });
+        const xs = childLayers.map((l) => l.x);
+        const ys = childLayers.map((l) => l.y);
+        const rs = childLayers.map((l) => l.x + l.width);
+        const bs = childLayers.map((l) => l.y + l.height);
+        const gx = Math.min(...xs);
+        const gy = Math.min(...ys);
+        const gw = Math.max(...rs) - gx;
+        const gh = Math.max(...bs) - gy;
+        const gid = op.groupId ?? uniqueId(doc, 'group');
+        if (op.groupId && allIds(doc).has(gid)) throw new OpError(index, `id "${gid}" already exists`);
+        doc.layers = doc.layers.filter((l) => !childIds.includes(l.id));
+        for (const cl of childLayers) { cl.x -= gx; cl.y -= gy; }
+        const group = parseLayer(index, {
+          type: 'group', id: gid, x: gx, y: gy, width: gw, height: gh,
+          children: childLayers, rotation: 0, opacity: 1, visible: true, locked: false, blendMode: 'normal',
+        });
+        doc.layers.splice(Math.min(minI, doc.layers.length), 0, group);
+        created.push(gid);
+        for (const id of childIds) removed.push(id);
+        summary.push(`groupe ${gid} (${childIds.length} calques)`);
+        break;
+      }
+      case 'ungroup': {
+        const i = find(doc, index, op.id);
+        const g = doc.layers[i];
+        if (g.type !== 'group') throw new OpError(index, `"${op.id}" is not a group`);
+        const childLayers = structuredClone(g.children) as Layer[];
+        doc.layers.splice(i, 1);
+        for (const cl of childLayers) { cl.x += g.x; cl.y += g.y; }
+        doc.layers.splice(i, 0, ...childLayers);
+        removed.push(op.id);
+        for (const cl of childLayers) created.push(cl.id);
+        summary.push(`dégroupement ${op.id}`);
         break;
       }
     }

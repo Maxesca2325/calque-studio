@@ -2,6 +2,9 @@
 
 Éditeur de design en vrais calques (miniatures, posts, stories, flyers), pilotable à la main **et** par une IA via MCP.
 Phase 1 : éditeur web mobile-first + serveur MCP + moteur de rendu partagé, en ligne sur Vercel + Supabase.
+Phase 2 : masques d'image (cercle, arrondi, losange, hexagone, étoile), recadrage, filtres noir et blanc / sépia / teinte,
+dégradé dans les lettres, calques groupés (sélection multiple → Grouper), grille configurable, guides intelligents
+aimantés aux autres calques et distances affichées pendant le déplacement.
 
 ## Lancer
 

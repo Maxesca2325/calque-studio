@@ -83,3 +83,45 @@ test('rotated hit testing and bounds', () => {
   const b = layerBounds(d.layers[0]);
   assert.equal(Math.round(b.height), 200);
 });
+
+test('group and ungroup keep positions, order and unique ids', () => {
+  const r = applyOps(blank(), [
+    { op: 'add', layer: { type: 'shape', id: 'bg', x: 0, y: 0, width: 50, height: 50 } },
+    { op: 'add', layer: { type: 'shape', id: 'a', x: 100, y: 200, width: 50, height: 40 } },
+    { op: 'add', layer: { type: 'text', id: 'b', text: 'Hi', x: 180, y: 220, width: 100, height: 60 } },
+    { op: 'group', ids: ['b', 'a'], groupId: 'g' },
+  ]);
+  assert.deepEqual(r.doc.layers.map((l) => l.id), ['bg', 'g']);
+  const g = r.doc.layers[1];
+  assert.ok(g.type === 'group');
+  assert.deepEqual([g.x, g.y, g.width, g.height], [100, 200, 180, 80]);
+  assert.deepEqual(g.children.map((c) => [c.id, c.x, c.y]), [['a', 0, 0], ['b', 80, 20]]);
+
+  assert.throws(() => applyOps(r.doc, [{ op: 'add', layer: { type: 'shape', id: 'a', x: 0, y: 0, width: 5, height: 5 } }]), /already exists/);
+  const dup = applyOps(r.doc, [{ op: 'duplicate', id: 'g', dx: 10, dy: 10 }]).doc;
+  const ids = dup.layers.flatMap((l) => (l.type === 'group' ? [l.id, ...l.children.map((c) => c.id)] : [l.id]));
+  assert.equal(new Set(ids).size, ids.length);
+
+  const moved = applyOps(r.doc, [{ op: 'update', id: 'g', props: { x: 300, width: 360, height: 160 } }]).doc;
+  const mg = moved.layers[1];
+  assert.ok(mg.type === 'group');
+  const t = mg.children[1];
+  assert.ok(t.type === 'text');
+  assert.deepEqual([t.x, t.y, t.width, t.fontSize], [160, 40, 200, 192]);
+
+  const u = applyOps(r.doc, [{ op: 'ungroup', id: 'g' }]).doc;
+  assert.deepEqual(u.layers.map((l) => [l.id, l.x, l.y]), [['bg', 0, 0], ['a', 100, 200], ['b', 180, 220]]);
+  assert.throws(() => applyOps(r.doc, [{ op: 'group', ids: ['g', 'bg'] }]), /nested/);
+});
+
+test('image masks, crop, extra filters and text gradient validate', () => {
+  const r = applyOps(blank(), [
+    { op: 'add', layer: { type: 'image', id: 'p', src: '/assets/x.png', x: 0, y: 0, width: 100, height: 100,
+      mask: 'hexagon', crop: { x: 0.1, y: 0.1, width: 0.5, height: 0.5 }, filters: { grayscale: 1, sepia: 0.4, hueRotate: 90 } } },
+    { op: 'add', layer: { type: 'text', id: 't', text: 'Hi', x: 0, y: 0, width: 100, height: 50,
+      gradientFill: { type: 'linear', angle: 45, stops: [{ offset: 0, color: '#fff' }, { offset: 1, color: '#f00' }] } } },
+  ]);
+  const p = r.doc.layers[0];
+  assert.ok(p.type === 'image' && p.mask === 'hexagon' && p.filters.brightness === 1 && p.filters.grayscale === 1);
+  assert.throws(() => applyOps(blank(), [{ op: 'add', layer: { type: 'image', src: 'x', x: 0, y: 0, width: 1, height: 1, mask: 'blob' } }]), /mask/);
+});

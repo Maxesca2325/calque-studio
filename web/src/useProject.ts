@@ -38,6 +38,10 @@ export function useProject(id: string, realtime: Realtime, onAgentCommit: (c: Co
 
   const doc: Document | null = useMemo(() => {
     if (!base || !transient) return base;
+    // Groups go through the real op so their children follow a resize while dragging.
+    if (base.layers.some((l) => l.id === transient.id && l.type === 'group')) {
+      try { return applyOps(base, [{ op: 'update', id: transient.id, props: transient.props }]).doc; } catch { return base; }
+    }
     return {
       ...base,
       layers: base.layers.map((l) => (l.id === transient.id ? ({ ...l, ...transient.props } as Layer) : l)),

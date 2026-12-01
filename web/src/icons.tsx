@@ -47,7 +47,14 @@ export const Icons = {
   edit: <I><path d="M4 20h16" /><path d="M14.5 5.5l3 3L9 17H6v-3l8.5-8.5z" /></I>,
   issues: <I><path d="M12 3l9 16H3L12 3z" /><path d="M12 10v4M12 17v.5" /></I>,
   ai: <I><path d="M12 3l1.8 4.6L18.5 9l-4.7 1.6L12 15l-1.8-4.4L5.5 9l4.7-1.4L12 3z" /><path d="M18 15l.8 2 2 .8-2 .8-.8 2-.8-2-2-.8 2-.8.8-2z" /></I>,
+  group: <I><rect x="3" y="3" width="18" height="18" rx="2" strokeDasharray="3 2.5" /><rect x="7" y="7" width="6" height="6" rx="1" /><circle cx="15.5" cy="15.5" r="2.5" /></I>,
+  ungroup: <I><rect x="3" y="3" width="8" height="8" rx="1.5" /><circle cx="17" cy="17" r="4" /><path d="M14 4h6v6" strokeDasharray="2 2" /></I>,
+  mask: <I><circle cx="12" cy="12" r="8" /><path d="M12 4a8 8 0 0 1 0 16z" fill="currentColor" opacity=".35" /></I>,
+  crop: <I><path d="M6 2v14a2 2 0 0 0 2 2h14" /><path d="M2 6h14a2 2 0 0 1 2 2v14" /></I>,
+  gradient: <I><rect x="3" y="3" width="18" height="18" rx="3" /><path d="M7 17L17 7M3 13L13 3M11 21l10-10" opacity=".6" /></I>,
+  grid: <I><rect x="3" y="3" width="18" height="18" rx="2" /><path d="M9 3v18M15 3v18M3 9h18M3 15h18" /></I>,
+  select: <I><rect x="3" y="3" width="8" height="8" rx="1.5" /><rect x="13" y="13" width="8" height="8" rx="1.5" /><path d="M5 7l1.5 1.5L9 5.5M15 17l1.5 1.5 2.5-3" /></I>,
 };
 
-export const LayerIcon = ({ type }: { type: 'text' | 'shape' | 'image' }) =>
-  type === 'text' ? Icons.text : type === 'image' ? Icons.image : Icons.shape;
+export const LayerIcon = ({ type }: { type: 'text' | 'shape' | 'image' | 'group' }) =>
+  type === 'text' ? Icons.text : type === 'image' ? Icons.image : type === 'group' ? Icons.group : Icons.shape;

@@ -90,6 +90,11 @@ export const TextLayer = z.object({
     paddingY: z.number().min(0).max(400),
     radius: z.number().min(0).max(400),
   }).nullable().default(null).describe('Box/pill drawn behind the text lines'),
+  gradientFill: z.object({
+    type: z.enum(['linear', 'radial']),
+    angle: z.number().min(0).max(360).default(90),
+    stops: z.array(Stop).min(2),
+  }).nullable().default(null).describe('Gradient applied as a clip mask on the text glyphs, overrides fill visually'),
 });
 export type TextLayer = z.infer<typeof TextLayer>;
 
@@ -118,11 +123,29 @@ export const ImageLayer = z.object({
     contrast: z.number().min(0).max(3).default(1),
     saturation: z.number().min(0).max(3).default(1),
     blur: z.number().min(0).max(100).default(0),
+    grayscale: z.number().min(0).max(1).default(0),
+    sepia: z.number().min(0).max(1).default(0),
+    hueRotate: z.number().min(0).max(360).default(0),
   }).default({}),
+  mask: z.enum(['none', 'circle', 'rounded', 'diamond', 'hexagon', 'star']).default('none').describe('Clipping mask shape'),
+  crop: z.object({
+    x: z.number().min(0).max(1), y: z.number().min(0).max(1),
+    width: z.number().min(0.01).max(1), height: z.number().min(0.01).max(1),
+  }).nullable().default(null).describe('Part of the source image kept, as fractions of its size (0-1). Applied before fit'),
 });
 export type ImageLayer = z.infer<typeof ImageLayer>;
 
-export const Layer = z.discriminatedUnion('type', [TextLayer, ShapeLayer, ImageLayer]);
+const ChildLayer = z.discriminatedUnion('type', [TextLayer, ShapeLayer, ImageLayer]);
+export type ChildLayer = z.infer<typeof ChildLayer>;
+
+export const GroupLayer = z.object({
+  ...base,
+  type: z.literal('group'),
+  children: z.array(ChildLayer).min(1).max(50).describe('Child layers with positions relative to the group top-left'),
+});
+export type GroupLayer = z.infer<typeof GroupLayer>;
+
+export const Layer = z.discriminatedUnion('type', [TextLayer, ShapeLayer, ImageLayer, GroupLayer]);
 export type Layer = z.infer<typeof Layer>;
 export type LayerType = Layer['type'];
 
