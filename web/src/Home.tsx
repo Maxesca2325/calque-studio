@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import type { Document } from '../../core/schema';
 import { renderDocument } from '../../core/render';
-import { api, type Meta, type ProjectSummary, type DocEvent } from './api';
+import { api, getToken, mcpConnectorUrl, type Meta, type ProjectSummary, type DocEvent } from './api';
 import { browserEnv, onAssetsReady, prepare } from './browserEnv';
 import { Icons } from './icons';
 
@@ -25,7 +25,7 @@ function Thumb({ id }: { id: string }) {
 }
 
 async function fetchDoc(id: string) {
-  const token = new URLSearchParams(location.search).get('token') ?? localStorage.getItem('calque.token') ?? '';
+  const token = getToken();
   const r = await fetch(`/api/projects/${id}`, { headers: token ? { authorization: `Bearer ${token}` } : {} });
   return ((await r.json()) as DocEvent).doc;
 }
@@ -77,7 +77,7 @@ export function Home({ meta, onOpen }: { meta: Meta; onOpen: (id: string) => voi
 
       <div className="mcp-box">
         <b style={{ color: 'var(--text)', display: 'flex', alignItems: 'center', gap: 8 }}><span style={{ width: 20, display: 'inline-flex' }}>{Icons.ai}</span>Connecter ton IA</b>
-        <p>Ajoute ce serveur MCP (Streamable HTTP) dans Claude, ChatGPT ou Cursor : <code>{meta.mcpUrl}</code></p>
+        <p>Ajoute ce serveur MCP (Streamable HTTP) dans Claude, ChatGPT ou Cursor : <code>{mcpConnectorUrl(meta)}</code></p>
         <p style={{ marginBottom: 0 }}>Ensuite : « Crée une miniature YouTube pour ma vidéo sur… ». Le design apparaît ici en direct et tu peux le retoucher à la main.</p>
       </div>
     </main>

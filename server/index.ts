@@ -4,7 +4,8 @@ import { createApp } from './app';
 
 const port = Number(process.env.PORT ?? 8787);
 const host = process.env.HOST ?? '0.0.0.0';
-const publicUrl = (process.env.PUBLIC_URL ?? `http://localhost:${port}`).replace(/\/$/, '');
+// RENDER_EXTERNAL_URL is set automatically by Render.
+const publicUrl = (process.env.PUBLIC_URL ?? process.env.RENDER_EXTERNAL_URL ?? `http://localhost:${port}`).replace(/\/$/, '');
 const token = process.env.STUDIO_TOKEN || undefined;
 
 const store = new Store();

@@ -5,7 +5,7 @@ import type { Operation } from '../../core/ops';
 import { renderDocument } from '../../core/render';
 import { scaleStyle, type TextStylePreset } from '../../core/presets';
 import type { Issue } from '../../core/lint';
-import { api, type Commit, type Meta } from './api';
+import { api, mcpConnectorUrl, type Commit, type Meta } from './api';
 import { browserEnv, loadFont } from './browserEnv';
 import { ColorField, Seg, Slider, Switch } from './controls';
 import { Icons, LayerIcon } from './icons';
@@ -492,7 +492,7 @@ export function ExportPanel({ doc, meta, onSelect }: { doc: Document; meta: Meta
       <p style={{ fontSize: 13, color: 'var(--text-2)', margin: 0 }}>
         Ajoute ce serveur MCP dans Claude, ChatGPT ou Cursor, puis demande-lui de modifier « {doc.name} » (projet <code>{doc.id}</code>) :
       </p>
-      <p><code style={{ wordBreak: 'break-all' }}>{meta.mcpUrl}</code></p>
+      <p><code style={{ wordBreak: 'break-all' }}>{mcpConnectorUrl(meta)}</code></p>
     </>
   );
 }

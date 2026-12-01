@@ -147,6 +147,7 @@ export function createApp({ store, publicUrl, token }: AppOptions) {
     const url = new URL(req.url ?? '/', 'http://local');
     try {
       const p = url.pathname;
+      if (p === '/api/health') return send(res, 200, { ok: true });
       if (p === '/mcp' || p.startsWith('/api/')) {
         if (!authorized(req, url)) return send(res, 401, { error: { code: 'UNAUTHORIZED', message: 'Missing or wrong token' } });
         if (p === '/mcp') return await handleMcp(req, res);

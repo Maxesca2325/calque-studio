@@ -23,11 +23,23 @@ export function getToken() {
   const fromUrl = new URLSearchParams(location.search).get('token');
   try {
     if (fromUrl) localStorage.setItem(TOKEN_KEY, fromUrl);
-    return fromUrl ?? localStorage.getItem(TOKEN_KEY) ?? '';
+    return fromUrl ?? localStorage.getItem(TOKEN_KEY) ?? memoryToken;
   } catch {
-    return fromUrl ?? '';
+    return fromUrl ?? memoryToken;
   }
 }
+
+export function setToken(token: string) {
+  try { localStorage.setItem(TOKEN_KEY, token); } catch { /* private mode: token lives for this page only */ }
+  memoryToken = token;
+}
+let memoryToken = '';
+
+/** Connector URL to paste in Claude / ChatGPT (they can't always send headers, so the token rides in the URL). */
+export const mcpConnectorUrl = (meta: { mcpUrl: string }) => {
+  const t = getToken();
+  return t ? `${meta.mcpUrl}?token=${encodeURIComponent(t)}` : meta.mcpUrl;
+};
 
 export class ApiError extends Error { constructor(public status: number, message: string) { super(message); } }
 

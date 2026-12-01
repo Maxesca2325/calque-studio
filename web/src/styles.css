@@ -241,6 +241,13 @@ textarea { resize: vertical; min-height: 88px; line-height: 1.35; }
 .issue .sev.hint { background: var(--text-3); }
 .issue button { color: var(--text-2); background: none; border: 0; padding: 0; text-decoration: underline; text-underline-offset: 2px; }
 
+/* ---------- login */
+.login { max-width: 360px; margin: 0 auto; padding: 18vh 16px 0; display: flex; flex-direction: column; gap: 12px; }
+.login h1 { font-size: 22px; margin: 0 0 12px; }
+.login label { font-size: 13px; color: var(--text-2); }
+.login input { width: 100%; background: var(--raised); border: 1px solid var(--line); border-radius: var(--r-md); padding: 10px 12px; font-size: 16px; min-height: var(--tap); }
+.login .sub { color: var(--text-3); font-size: 13px; margin: 0; }
+
 /* ---------- toast */
 .toasts { position: fixed; left: 50%; transform: translateX(-50%); top: calc(env(safe-area-inset-top) + 64px); z-index: 20; display: flex; flex-direction: column; gap: 8px; width: min(92vw, 440px); pointer-events: none; }
 .toast {

@@ -1,0 +1,10 @@
+services:
+  - type: web
+    name: calque-studio
+    runtime: docker
+    plan: free
+    healthCheckPath: /api/health
+    envVars:
+      # Password for the editor and the MCP server. Find it in Render → calque-studio → Environment.
+      - key: STUDIO_TOKEN
+        generateValue: true
