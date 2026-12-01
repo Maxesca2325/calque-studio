@@ -125,3 +125,32 @@ test('image masks, crop, extra filters and text gradient validate', () => {
   assert.ok(p.type === 'image' && p.mask === 'hexagon' && p.filters.brightness === 1 && p.filters.grayscale === 1);
   assert.throws(() => applyOps(blank(), [{ op: 'add', layer: { type: 'image', src: 'x', x: 0, y: 0, width: 1, height: 1, mask: 'blob' } }]), /mask/);
 });
+
+test('ungrouping a rotated group keeps every child where it was drawn', () => {
+  const base = applyOps(blank(), [
+    { op: 'add', layer: { type: 'shape', id: 'a', x: 100, y: 100, width: 100, height: 50 } },
+    { op: 'add', layer: { type: 'shape', id: 'b', x: 300, y: 250, width: 60, height: 60, rotation: 10, opacity: 0.5 } },
+    { op: 'group', ids: ['a', 'b'], groupId: 'g' },
+    { op: 'update', id: 'g', props: { rotation: 90, opacity: 0.8 } },
+  ]).doc;
+  // Group box 100,100 → 360,310: center (230,205). Child a center (150,125) is (-80,-80) from it; turned 90° → (80,-80).
+  const u = applyOps(base, [{ op: 'ungroup', id: 'g' }]).doc;
+  const [a, b] = u.layers;
+  assert.deepEqual([a.x + a.width / 2, a.y + a.height / 2, a.rotation], [310, 125, 90]);
+  assert.equal(b.rotation, 100);
+  assert.equal(b.opacity, 0.4);
+  assert.equal(a.opacity, 0.8);
+  // Same pixels before and after: rotated child b center (330,280) is (100,75) from the group center → (-75,100).
+  assert.deepEqual([b.x + b.width / 2, b.y + b.height / 2], [155, 305]);
+});
+
+test('the five signature text styles exist and use their effects', () => {
+  const ids = ['youtube_impact', 'neon', 'gold_3d', 'sport_bold', 'clean_studio'];
+  const r = applyOps(blank(), ids.map((style, i) => ({ op: 'add' as const, style, layer: { type: 'text' as const, id: `t${i}`, text: 'TEST', x: 0, y: i * 100, width: 400, height: 100, fontSize: 200 } })));
+  const t = r.doc.layers.map((l) => (l.type === 'text' ? l : null)!);
+  assert.ok(t[1].glow && t[1].glow.blur === 44, 'neon glow scaled to 200 px');
+  assert.ok(t[2].extrude && t[2].extrude.depth === 22, 'gold 3D extrude scaled');
+  assert.equal(t[3].strokes.length, 2, 'sport bold multi-outline');
+  assert.equal(t[3].fontFamily, 'Teko');
+  assert.equal(t[4].fontFamily, 'Inter');
+});

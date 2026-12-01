@@ -28,6 +28,24 @@ export function toLocal(l: Pick<Layer, 'x' | 'y' | 'width' | 'height' | 'rotatio
   };
 }
 
+type Box = Pick<Layer, 'x' | 'y' | 'width' | 'height' | 'rotation'>;
+
+/**
+ * Where a group child really is on the canvas: its center turned around the group center by the group's
+ * rotation, and the two rotations added. Children are stored relative to the unrotated group box.
+ */
+export function childToCanvas(group: Box, child: Box) {
+  const a = rad(group.rotation);
+  const lx = child.x + child.width / 2 - group.width / 2;
+  const ly = child.y + child.height / 2 - group.height / 2;
+  const cx = group.x + group.width / 2 + lx * Math.cos(a) - ly * Math.sin(a);
+  const cy = group.y + group.height / 2 + lx * Math.sin(a) + ly * Math.cos(a);
+  let rotation = child.rotation + group.rotation;
+  rotation = ((((rotation + 180) % 360) + 360) % 360) - 180;
+  const r = (n: number) => Math.round(n * 100) / 100;
+  return { x: r(cx - child.width / 2), y: r(cy - child.height / 2), rotation: r(rotation) };
+}
+
 export function hitTest(doc: Document, px: number, py: number, includeLocked = false): Layer | undefined {
   for (let i = doc.layers.length - 1; i >= 0; i--) {
     const l = doc.layers[i];

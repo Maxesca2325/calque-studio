@@ -195,7 +195,9 @@ export function Editor({ id, meta, onBack }: { id: string; meta: Meta; onBack: (
     tools = [
       t('add-text', 'Texte', Icons.text, addText), t('add-image', 'Image', Icons.image, () => pickFile('add')),
       t('add-shape', 'Forme', Icons.shape), t('background', 'Fond', Icons.background),
-      t('layers', 'Calques', Icons.layers), t('grid', 'Grille', Icons.grid), t('export', 'Exporter', Icons.export),
+      t('layers', 'Calques', Icons.layers), t('grid', 'Grille', Icons.grid),
+      t('zones', grid.safeZones ? 'Zones ✓' : 'Zones', Icons.zones, () => setGrid({ ...grid, safeZones: !grid.safeZones })),
+      t('export', 'Exporter', Icons.export),
     ];
   } else if (selected.type === 'group') {
     tools = [

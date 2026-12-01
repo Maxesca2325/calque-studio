@@ -1,6 +1,7 @@
 import type { Background, Document, GroupLayer, ImageLayer, Layer, Paint, ShapeLayer, TextLayer } from './schema';
 import { layoutText, fontString, transformText, type Ctx, type TextLayout } from './text';
 import { parseColor, mix } from './color';
+import { childToCanvas } from './geometry';
 
 type AnyCanvas = { width: number; height: number; getContext(type: '2d'): unknown };
 
@@ -509,13 +510,13 @@ function drawGroup(ctx: Ctx, g: GroupLayer, env: RenderEnv, scale: number, resul
   }
 }
 
-/** Top-level layers plus group children moved to canvas coordinates (unrotated groups only keep exact positions). */
+/** Top-level layers plus group children placed where they really are on the canvas. */
 export function flattenLayers(layers: Layer[]): Exclude<Layer, GroupLayer>[] {
   const out: Exclude<Layer, GroupLayer>[] = [];
   for (const l of layers) {
     if (l.type !== 'group') { out.push(l); continue; }
     if (!l.visible) continue;
-    for (const c of l.children) out.push({ ...c, x: c.x + l.x, y: c.y + l.y, visible: c.visible, rotation: c.rotation + l.rotation });
+    for (const c of l.children) out.push({ ...c, ...childToCanvas(l, c) });
   }
   return out;
 }

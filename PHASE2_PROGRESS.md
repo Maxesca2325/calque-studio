@@ -14,7 +14,7 @@ Règle : une étape à la fois, l'étape suivante ne démarre qu'après « GO É
 
 ## Étape 1 — Images & lumière « Photoshop Lite »
 
-Statut : **terminée** — en attente de « GO Étape 2 ».
+Statut : **terminée**.
 
 - [x] Détourage 1 clic : outil « Détourer » (éditeur), `POST /api/remove-background`, outil MCP `remove_background`
       (`restore: true` pour revenir). L'image d'origine reste dans `originalSrc` ; « Annuler » marche aussi.
@@ -36,7 +36,24 @@ Détails techniques :
 
 ## Étape 2 — Typographie signature, Safe Zones & correctif critique
 
-En attente de « GO Étape 2 ».
+Statut : **terminée** — en attente de « GO Étape 3 ».
+
+- [x] Correctif groupes : le dégroupage d'un groupe tourné recalcule position et angle réels de chaque enfant
+      (`childToCanvas` dans `core/geometry.ts`) et reporte l'opacité, la visibilité et le verrou du groupe.
+      Vérifié : 0 pixel différent avant/après dégroupage. Les vérifications automatiques utilisent le même calcul.
+- [x] Interligne et espacement des lettres : déjà présents (outil « Espacement », schéma, MCP) — vérifiés
+- [x] Contours multiples (1–3), extrusion 3D (profondeur, angle, couleur), lueur néon (rayon, couleur, intensité) :
+      déjà présents — vérifiés au rendu serveur
+- [x] Polices : 30 familles (ajout de Teko et Barlow Condensed pour le sport, Bowlby One et Sedgwick Ave Display
+      pour le streetwear), listées par `list_fonts` (catégories `condensed` et `streetwear`)
+- [x] Styles en 1 clic : 5 styles signature en tête de liste — YouTube Impact, Gold 3D, Sport Bold, Clean Studio,
+      Neon Glow (ids `youtube_impact`, `gold_3d`, `sport_bold`, `clean_studio`, `neon`) + 12 autres ; applicables par
+      nom via MCP (`apply_text_style` ou `add {style}`)
+- [x] Zones de sécurité : bouton « Zones » (et interrupteur dans Grille) qui les affiche en permanence, jamais
+      exportées. Formats : Miniature YouTube (badge durée), TikTok (onglets, légende, rail de boutons),
+      Story/Reels/Shorts (rail de boutons ajouté), nouveau format Carrousel 1080×1350 (marges 80 px, bandes rognées)
+- [x] Outil MCP `get_safe_zones` : zone sûre, zones interdites en pixels et textes qui les chevauchent
+- [x] Typecheck OK, 20 tests OK, parcours navigateur iPhone OK, non-régression étape 1 et phase 2 OK
 
 ## Étape 3 — Format `.stak`, finalisation MCP & templates vitrines
 

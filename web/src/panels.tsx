@@ -428,13 +428,14 @@ export function GroupPanel({ group, onOps }: { group: GroupLayer; onOps: (ops: O
   );
 }
 
-export interface GridSettings { show: boolean; size: number; snapGrid: boolean; smart: boolean; distances: boolean }
-export const DEFAULT_GRID: GridSettings = { show: false, size: 40, snapGrid: false, smart: true, distances: true };
+export interface GridSettings { show: boolean; size: number; snapGrid: boolean; smart: boolean; distances: boolean; safeZones: boolean }
+export const DEFAULT_GRID: GridSettings = { show: false, size: 40, snapGrid: false, smart: true, distances: true, safeZones: false };
 
 export function GridPanel({ grid, onChange }: { grid: GridSettings; onChange: (g: GridSettings) => void }) {
   const set = (p: Partial<GridSettings>) => onChange({ ...grid, ...p });
   return (
     <>
+      <Switch label="Zones de sécurité du format (jamais exportées)" on={grid.safeZones} onChange={(v) => set({ safeZones: v })} />
       <Switch label="Afficher la grille" on={grid.show} onChange={(v) => set({ show: v })} />
       <Slider label="Taille des cases" value={grid.size} min={8} max={200} step={1} unit="px" onPreview={(v) => set({ size: v })} onCommit={(v) => set({ size: v })} />
       <Seg value={grid.size} onChange={(v) => set({ size: v })}

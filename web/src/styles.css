@@ -164,6 +164,10 @@ button { cursor: pointer; }
 .group-item .ltype { width: 28px; height: 28px; border-radius: 7px; background: var(--raised-2); display: grid; place-items: center; flex: none; }
 .group-item .ltype svg { width: 16px; height: 16px; }
 .safe-zone { position: absolute; pointer-events: none; background: repeating-linear-gradient(45deg, rgba(255, 70, 90, 0.18) 0 6px, transparent 6px 12px); border: 1px dashed rgba(255, 90, 110, 0.7); }
+.safe-zone span {
+  position: absolute; left: 4px; top: 3px; right: 4px; font-size: 10px; font-weight: 700; line-height: 1.2;
+  color: #fff; text-shadow: 0 1px 2px #000; overflow: hidden; white-space: nowrap; text-overflow: ellipsis;
+}
 .margin-box { position: absolute; pointer-events: none; border: 1px dashed rgba(0, 220, 255, 0.55); }
 .badge-size {
   position: absolute; transform: translate(-50%, 8px); background: #000c; color: #fff; font-size: 11px;

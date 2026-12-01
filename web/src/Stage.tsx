@@ -310,11 +310,13 @@ export function Stage({ doc, selectedId, onSelect, onTransient, onCommit, onEdit
         <div className="grid-overlay" style={{ left: ox, top: oy, width: W * ds, height: H * ds, backgroundSize: `${grid.size * ds}px ${grid.size * ds}px` }} />
       )}
 
-      {active && (
+      {(active || grid.safeZones) && (
         <>
           <div className="margin-box" style={{ left: ox + preset.margin * ds, top: oy + preset.margin * ds, width: (W - 2 * preset.margin) * ds, height: (H - 2 * preset.margin) * ds }} />
           {preset.unsafe.map((z, i) => (
-            <div key={i} className="safe-zone" title={z.label} style={{ left: ox + z.x * ds, top: oy + z.y * ds, width: z.width * ds, height: z.height * ds }} />
+            <div key={i} className="safe-zone" title={z.label} style={{ left: ox + z.x * ds, top: oy + z.y * ds, width: z.width * ds, height: z.height * ds }}>
+              {grid.safeZones && z.width * ds > 48 && z.height * ds > 14 && <span>{z.label}</span>}
+            </div>
           ))}
         </>
       )}

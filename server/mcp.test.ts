@@ -173,3 +173,18 @@ test('remove_background cuts out, keeps the original and restores it', { skip: !
   assert.ok(l.type === 'image' && l.src === asset.src && l.originalSrc === null);
   await c.close();
 });
+
+test('get_safe_zones gives the forbidden zones and the texts inside them', async () => {
+  const c = await client();
+  const id = JSON.parse(text(await c.callTool({ name: 'create_project', arguments: { format: 'tiktok_cover' } }))).projectId;
+  await c.callTool({ name: 'batch_mutate_layers', arguments: { project_id: id, operations: [
+    { op: 'add', layer: { type: 'text', id: 'low', text: 'Hi', x: 100, y: 1700, width: 600, height: 120 } },
+    { op: 'add', layer: { type: 'text', id: 'ok', text: 'Hi', x: 100, y: 800, width: 600, height: 120 } },
+  ] } });
+  const z = JSON.parse(text(await c.callTool({ name: 'get_safe_zones', arguments: { project_id: id } })));
+  assert.deepEqual(z.safeArea, { x: 64, y: 64, width: 952, height: 1792 });
+  assert.equal(z.forbiddenZones.length, 3);
+  const caption = z.forbiddenZones.find((f: { label: string }) => f.label === 'Légende');
+  assert.deepEqual([caption.x, caption.y, caption.width, caption.height, caption.textInside], [0, 1620, 1080, 300, ['low']]);
+  await c.close();
+});

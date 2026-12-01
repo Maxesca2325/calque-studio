@@ -3,7 +3,9 @@ import { createCanvas } from '@napi-rs/canvas';
 import { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
 import { Operation, OpError } from '../core/ops';
 import { Background } from '../core/schema';
-import { CANVAS_PRESETS, TEXT_STYLE_PRESETS, PALETTES } from '../core/presets';
+import { CANVAS_PRESETS, TEXT_STYLE_PRESETS, PALETTES, getCanvasPreset, genericPreset } from '../core/presets';
+import { flattenLayers } from '../core/render';
+import { intersection, layerBounds } from '../core/geometry';
 import { DESIGN_GUIDELINES } from '../core/guidelines';
 import { layoutText, type Ctx } from '../core/text';
 import { TextLayer } from '../core/schema';
@@ -62,7 +64,7 @@ export function buildMcpServer({ store, publicUrl, assets, files }: Runtime) {
   server.registerTool('list_fonts', {
     title: 'List fonts',
     description: 'Fonts available in the editor and renderer, with categories and available weights. Only these render correctly.',
-    inputSchema: { category: z.string().optional().describe('display, sans, serif, condensed, comic, script, handwriting, typewriter, horror, arabic') },
+    inputSchema: { category: z.string().optional().describe('display, sans, serif, condensed (sport), streetwear, comic, script, handwriting, typewriter, horror, arabic') },
     annotations: { readOnlyHint: true },
   }, async ({ category }) => json(FONT_CATALOGUE
     .filter((f) => !category || f.category === category)
@@ -164,6 +166,29 @@ ${LAYER_REFERENCE}`,
         }, null, 1) },
       ],
     };
+  }));
+
+  server.registerTool('get_safe_zones', {
+    title: 'Get safe zones',
+    description: 'Exact pixel rectangles of the project\'s format: the safe area (inside the margin) where important text and faces belong, and the forbidden zones covered by platform UI (YouTube duration badge, TikTok/Reels buttons and caption, profile-grid crop of carousels…). Never put important text in a forbidden zone; render_preview reports it as an "unsafe_zone" error.',
+    inputSchema: { project_id: z.string() },
+    annotations: { readOnlyHint: true },
+  }, async ({ project_id }) => guard(async () => {
+    const doc = await store.doc(project_id);
+    const W = doc.canvas.width;
+    const H = doc.canvas.height;
+    const p = getCanvasPreset(doc.preset) ?? genericPreset(W, H);
+    const flat = flattenLayers(doc.layers);
+    const zones = p.unsafe.map((z) => ({
+      ...z,
+      textInside: flat.filter((l) => l.type === 'text' && l.visible && intersection(layerBounds(l), z)).map((l) => l.id),
+    }));
+    return json({
+      format: p.id === 'custom' ? 'custom' : p.id, label: p.label, canvas: { width: W, height: H }, margin: p.margin,
+      safeArea: { x: p.margin, y: p.margin, width: W - 2 * p.margin, height: H - 2 * p.margin },
+      forbiddenZones: zones,
+      rule: 'Keep every important element inside safeArea and outside every forbidden zone. textInside lists text layers currently overlapping a zone: move them.',
+    });
   }));
 
   server.registerTool('measure_text', {

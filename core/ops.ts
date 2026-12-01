@@ -1,7 +1,7 @@
 import { z } from 'zod';
 import { Background, Document, Layer, MAX_LAYERS, type LayerType } from './schema';
 import { getCanvasPreset, genericPreset, getTextStylePreset, scaleStyle } from './presets';
-import { layerBounds } from './geometry';
+import { childToCanvas, layerBounds } from './geometry';
 
 const LayerInput = z.object({ type: z.enum(['text', 'shape', 'image']) }).passthrough();
 
@@ -277,9 +277,14 @@ export function applyOps(input: Document, ops: Operation[]): ApplyResult {
         const i = find(doc, index, op.id);
         const g = doc.layers[i];
         if (g.type !== 'group') throw new OpError(index, `"${op.id}" is not a group`);
-        const childLayers = structuredClone(g.children) as Layer[];
+        // Bake the group's transform, opacity and visibility into each child so nothing moves or changes look.
+        const childLayers = g.children.map((c) => ({
+          ...structuredClone(c), ...childToCanvas(g, c),
+          opacity: Math.round(c.opacity * g.opacity * 1000) / 1000,
+          visible: c.visible && g.visible,
+          locked: c.locked || g.locked,
+        })) as Layer[];
         doc.layers.splice(i, 1);
-        for (const cl of childLayers) { cl.x += g.x; cl.y += g.y; }
         doc.layers.splice(i, 0, ...childLayers);
         removed.push(op.id);
         for (const cl of childLayers) created.push(cl.id);

@@ -41,13 +41,26 @@ export const CANVAS_PRESETS: CanvasPreset[] = [
     tips: ['Grid shows a 3:4 crop: keep text away from top and bottom 90 px.'],
   },
   {
+    id: 'carousel', label: 'Carrousel (Instagram / LinkedIn)', width: 1080, height: 1350, margin: 80,
+    unsafe: [
+      { x: 0, y: 0, width: 1080, height: 60, label: 'Rogné dans la grille du profil' },
+      { x: 0, y: 1350 - 60, width: 1080, height: 60, label: 'Rogné dans la grille du profil' },
+    ],
+    minReadableFont: 34, maxWordsPerText: 40,
+    tips: [
+      'One idea per slide; slide 1 is the hook, the last slide the call to action.',
+      'Keep the same margins, fonts and title position on every slide so the swipe feels continuous.',
+    ],
+  },
+  {
     id: 'story', label: 'Story / Reels / Shorts', width: 1080, height: 1920, margin: 64,
     unsafe: [
       { x: 0, y: 0, width: 1080, height: 250, label: 'Profil et barre de progression' },
-      { x: 0, y: 1920 - 250, width: 1080, height: 250, label: 'Légende et bouton répondre' },
+      { x: 0, y: 1920 - 340, width: 1080, height: 340, label: 'Légende, son et bouton répondre' },
+      { x: 1080 - 150, y: 900, width: 150, height: 1920 - 340 - 900, label: 'Boutons j\'aime / partage (Reels, Shorts)' },
     ],
     minReadableFont: 44,
-    tips: ['The middle ~1420 px is reliably visible.'],
+    tips: ['Keep text in the central column x 64–930, y 250–1580: the right rail and the caption cover the rest.'],
   },
   {
     id: 'tiktok_cover', label: 'Couverture TikTok', width: 1080, height: 1920, margin: 64,
@@ -136,6 +149,39 @@ export const TEXT_STYLE_PRESETS: TextStylePreset[] = [
     },
   },
   {
+    id: 'gold_3d', label: 'Gold 3D', use: 'Annonces premium, récompenses, chiffres-clés',
+    style: {
+      fontFamily: 'Archivo Black', fontWeight: 400, textTransform: 'uppercase', letterSpacing: 0.01, lineHeight: 1.0,
+      fill: linear(90, '#fff6c9', '#f5c542', '#b8860b', '#ffe38a'), strokes: [{ color: '#5a3a06', width: 2.5 }],
+      shadow: { color: 'rgba(0,0,0,0.55)', blur: 14, x: 0, y: 10 }, glow: null,
+      extrude: { depth: 11, angle: 70, color: '#6b4508' }, background: null,
+    },
+  },
+  {
+    id: 'sport_bold', label: 'Sport Bold', use: 'Sport, matchs, événements, affiches dynamiques',
+    style: {
+      fontFamily: 'Teko', fontWeight: 700, textTransform: 'uppercase', letterSpacing: 0.01, lineHeight: 0.88,
+      fill: linear(90, '#ffffff', '#dfe7ff'), strokes: [{ color: '#0a1a3a', width: 4 }, { color: '#ffd400', width: 3.5 }],
+      shadow: { color: 'rgba(0,0,0,0.5)', blur: 0, x: 6, y: 6 }, glow: null, extrude: null, background: null,
+    },
+  },
+  {
+    id: 'clean_studio', label: 'Clean Studio', use: 'Produit, studio, marque, présentation sobre',
+    style: {
+      fontFamily: 'Inter', fontWeight: 800, textTransform: 'none', letterSpacing: -0.04, lineHeight: 1.02,
+      fill: solid('#ffffff'), strokes: [],
+      shadow: { color: 'rgba(0,0,0,0.28)', blur: 24, x: 0, y: 8 }, glow: null, extrude: null, background: null,
+    },
+  },
+  {
+    id: 'neon', label: 'Neon Glow', use: 'Fonds sombres, nuit, musique, covers TikTok',
+    style: {
+      fontFamily: 'Righteous', fontWeight: 400, textTransform: 'none', letterSpacing: 0.02, lineHeight: 1.1,
+      fill: solid('#fff0fb'), strokes: [{ color: '#ff3fd2', width: 2 }],
+      shadow: null, glow: { color: '#ff3fd2', blur: 22, strength: 3 }, extrude: null, background: null,
+    },
+  },
+  {
     id: 'youtube_yellow', label: 'Jaune contour noir', use: 'Miniatures, mot-choc',
     style: {
       fontFamily: 'Luckiest Guy', fontWeight: 400, textTransform: 'uppercase', letterSpacing: 0.01, lineHeight: 1.0,
@@ -165,14 +211,6 @@ export const TEXT_STYLE_PRESETS: TextStylePreset[] = [
       fontFamily: 'Bungee', fontWeight: 400, textTransform: 'uppercase', letterSpacing: 0.02, lineHeight: 1.05,
       fill: linear(90, '#fff7d6', '#ffc15e'), strokes: [{ color: '#2b1b3d', width: 3 }],
       shadow: null, glow: null, extrude: { depth: 14, angle: 45, color: '#ff4f81' }, background: null,
-    },
-  },
-  {
-    id: 'neon', label: 'Néon', use: 'Fonds sombres, nuit, musique',
-    style: {
-      fontFamily: 'Righteous', fontWeight: 400, textTransform: 'none', letterSpacing: 0.02, lineHeight: 1.1,
-      fill: solid('#fff0fb'), strokes: [{ color: '#ff3fd2', width: 2 }],
-      shadow: null, glow: { color: '#ff3fd2', blur: 22, strength: 3 }, extrude: null, background: null,
     },
   },
   {
