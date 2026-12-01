@@ -17,6 +17,7 @@ mkdirSync(fn, { recursive: true });
 cpSync(join(root, 'web', 'dist'), join(out, 'static'), { recursive: true });
 cpSync(join(root, 'fonts'), join(out, 'static', 'fonts'), { recursive: true });
 cpSync(join(root, 'fonts'), join(fn, 'fonts'), { recursive: true });
+cpSync(join(root, 'templates'), join(fn, 'templates'), { recursive: true });
 
 await build({
   entryPoints: [join(root, 'server', 'vercel.ts')],

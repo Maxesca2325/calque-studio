@@ -10,6 +10,7 @@ export const ASSETS_DIR = join(DATA, 'assets');
 export const EXPORTS_DIR = join(DATA, 'exports');
 export const PROJECTS_DIR = join(DATA, 'projects');
 export const WEB_DIST = join(ROOT, 'web', 'dist');
+export const TEMPLATES_DIR = join(ROOT, 'templates');
 
 /** Resolves `rel` inside `root`, or null if it escapes it. */
 export function safeJoin(root: string, rel: string): string | null {

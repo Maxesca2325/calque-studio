@@ -7,11 +7,23 @@ export const DESIGN_GUIDELINES = `# Calque — how to produce professional desig
 3. render_preview → LOOK at the image and read "issues". Fix every error, then warnings, in one batch.
 4. Repeat 3 until there are no errors. Only then tell the user it is ready / export_design.
 Give layers readable ids ("title", "subtitle", "photo", "badge") so later edits are easy.
+Shortcut: list_templates + create_from_template starts from a finished showcase design; then edit its texts/images.
+Before placing text, get_safe_zones gives the exact rectangles hidden by platform UI for this project.
+
+## Photos
+- Subjects (person, product) look pro cut out: import_image → add the layer → remove_background (original kept in
+  originalSrc; restore=true undoes it). Then give the cut-out a soft shadow, or a gradientFade to melt it into the background.
+- Light effects: shapes with radial gradients in blendMode "screen" (glows, light leaks); "multiply" for textures/shadows.
+
+## Files
+- export_stak gives the whole editable project as .stak JSON; import_stak recreates it (also from a URL).
 
 ## Text
 - Text boxes: width = the column the text may use; height = room for the lines. fit="shrink" (default)
   shrinks the font to fit instead of overflowing. Prefer a big fontSize + a sensible box.
 - Use text style presets (list_text_styles) instead of hand-tuning outlines and shadows; they scale with fontSize.
+  Signature styles: youtube_impact, gold_3d, sport_bold, clean_studio, neon. A style sets fill: change the color in a
+  later "update" op of the same batch, not in the "add" (the style would override it).
 - Hierarchy: ONE dominant element. Headline ≥ 2× the next text, body ≥ 3× smaller than the headline.
 - Max 2 font families (3 at most). Weight and size create hierarchy, not extra fonts.
 - Large display text: lineHeight 0.95–1.1, letterSpacing -0.02–0. Small labels: +0.04–0.1 em, uppercase.

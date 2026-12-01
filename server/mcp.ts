@@ -13,6 +13,9 @@ import { ConflictError, NotFoundError } from './store';
 import type { Runtime } from './runtime';
 import { renderToBuffer, lint, layerMetrics, analyze, drawGuides } from './renderer';
 import { FONT_CATALOGUE } from './fonts';
+import { StakError, StakFile, toStak } from '../core/stak';
+import { createFromTemplate, importStak, listTemplates } from './stak';
+import { publicUrl as checkPublicUrl } from './assets';
 
 
 const json = (data: unknown) => ({ content: [{ type: 'text' as const, text: JSON.stringify(data, null, 1) }] });
@@ -22,7 +25,7 @@ async function guard<T>(fn: () => Promise<T>) {
   try {
     return await fn();
   } catch (e) {
-    if (e instanceof OpError || e instanceof ConflictError || e instanceof NotFoundError) return fail(e.message);
+    if (e instanceof OpError || e instanceof ConflictError || e instanceof NotFoundError || e instanceof StakError) return fail(e.message);
     if (e instanceof z.ZodError) return fail(e.issues.map((i) => `${i.path.join('.')}: ${i.message}`).join('; '));
     return fail(`Error: ${(e as Error).message}`);
   }
@@ -255,6 +258,51 @@ ${LAYER_REFERENCE}`,
     const cut = await assets.removeBackground(layer.src);
     const r = await store.mutate(project_id, [{ op: 'update', id: layer_id, props: { src: cut.src, originalSrc: layer.originalSrc ?? layer.src } }], 'agent');
     return json({ version: r.doc.version, src: cut.src, originalSrc: layer.originalSrc ?? layer.src, width: cut.width, height: cut.height });
+  }));
+
+  server.registerTool('list_templates', {
+    title: 'List templates',
+    description: 'Ready-made showcase designs (.stak) to start from: YouTube thumbnail, sport poster, product flyer, TikTok/Reels cover… Each uses the studio\'s signature effects. Start from one with create_from_template, then adapt texts and images with batch_mutate_layers.',
+    annotations: { readOnlyHint: true },
+  }, async () => guard(async () => json(await listTemplates())));
+
+  server.registerTool('create_from_template', {
+    title: 'Create from template',
+    description: 'Creates a new project that is a full copy of a template (layers, effects, images). Returns the project id and the live editor URL. Then get_project to see the layer ids to edit.',
+    inputSchema: {
+      template_id: z.string().describe('Id from list_templates'),
+      name: z.string().max(120).optional(),
+    },
+  }, async ({ template_id, name }) => guard(async () => {
+    const doc = await createFromTemplate(template_id, assets, store, 'agent', name);
+    return json({ projectId: doc.id, editorUrl: editorUrl(doc.id), version: doc.version, layers: doc.layers.map((l) => ({ id: l.id, type: l.type })) });
+  }));
+
+  server.registerTool('export_stak', {
+    title: 'Export .stak',
+    description: 'The whole project as a portable .stak JSON (scene graph + metadata + asset URLs + fonts). It can be re-imported here or in another Calque Studio with import_stak.',
+    inputSchema: { project_id: z.string() },
+    annotations: { readOnlyHint: true },
+  }, async ({ project_id }) => guard(async () => json(toStak(await store.doc(project_id), publicUrl))));
+
+  server.registerTool('import_stak', {
+    title: 'Import .stak',
+    description: 'Creates a new project from a .stak (the JSON object, or a public URL to the file). Images are copied into this studio. Returns the new project id.',
+    inputSchema: {
+      stak: StakFile.optional().describe('The .stak content'),
+      url: z.string().url().optional().describe('Public https URL of a .stak file'),
+      name: z.string().max(120).optional(),
+    },
+  }, async ({ stak, url, name }) => guard(async () => {
+    if (!stak && !url) return fail('Give stak or url');
+    let raw: unknown = stak;
+    if (!raw) {
+      const res = await fetch(checkPublicUrl(url!), { signal: AbortSignal.timeout(20000) });
+      if (!res.ok) return fail(`Download failed: HTTP ${res.status}`);
+      raw = await res.text();
+    }
+    const doc = await importStak(raw, assets, store, 'agent', name);
+    return json({ projectId: doc.id, editorUrl: editorUrl(doc.id), layers: doc.layers.length });
   }));
 
   server.registerTool('export_design', {

@@ -1,15 +1,13 @@
 import { useEffect, useRef, useState } from 'react';
 import type { Document } from '../../core/schema';
 import { renderDocument } from '../../core/render';
-import { api, getToken, mcpConnectorUrl, type Meta, type ProjectSummary, type DocEvent } from './api';
+import { api, getToken, mcpConnectorUrl, type Meta, type ProjectSummary, type DocEvent, type TemplateEntry } from './api';
 import { browserEnv, onAssetsReady, prepare } from './browserEnv';
 import { Icons } from './icons';
 
-function Thumb({ id }: { id: string }) {
+function DocThumb({ doc }: { doc: Document | null }) {
   const ref = useRef<HTMLCanvasElement>(null);
-  const [doc, setDoc] = useState<Document | null>(null);
   const [tick, setTick] = useState(0);
-  useEffect(() => { fetchDoc(id).then(setDoc).catch(() => undefined); }, [id]);
   useEffect(() => onAssetsReady(() => setTick((t) => t + 1)), []);
   useEffect(() => {
     const c = ref.current;
@@ -24,6 +22,16 @@ function Thumb({ id }: { id: string }) {
   return <canvas ref={ref} />;
 }
 
+function Thumb({ id }: { id: string }) {
+  const [doc, setDoc] = useState<Document | null>(null);
+  useEffect(() => { fetchDoc(id).then(setDoc).catch(() => undefined); }, [id]);
+  return <DocThumb doc={doc} />;
+}
+
+const asDoc = (t: TemplateEntry): Document => ({
+  schemaVersion: 1, id: `tpl-${t.id}`, name: t.name, version: 0, createdAt: '', updatedAt: '', ...t.document,
+});
+
 async function fetchDoc(id: string) {
   const token = getToken();
   const r = await fetch(`/api/projects/${id}`, { headers: token ? { authorization: `Bearer ${token}` } : {} });
@@ -34,12 +42,33 @@ const ago = (iso: string) => new Date(iso).toLocaleDateString('fr-FR', { day: 'n
 
 export function Home({ meta, onOpen }: { meta: Meta; onOpen: (id: string) => void }) {
   const [projects, setProjects] = useState<ProjectSummary[] | null>(null);
+  const [templates, setTemplates] = useState<TemplateEntry[] | null>(null);
   const [error, setError] = useState('');
-  useEffect(() => { api.list().then(setProjects).catch((e) => setError(e.message)); }, []);
+  const [busy, setBusy] = useState('');
+  const fileInput = useRef<HTMLInputElement>(null);
+  const reload = () => api.list().then(setProjects).catch((e) => setError(e.message));
+  useEffect(() => {
+    void reload();
+    api.templates().then(setTemplates).catch(() => setTemplates([]));
+  }, []);
 
-  async function create(preset: string) {
-    try { onOpen((await api.create({ preset, background: { type: 'solid', color: '#ffffff' } })).id); }
-    catch (e) { setError((e as Error).message); }
+  async function run(label: string, fn: () => Promise<{ id: string }>) {
+    setBusy(label);
+    setError('');
+    try { onOpen((await fn()).id); } catch (e) { setError((e as Error).message); } finally { setBusy(''); }
+  }
+  const create = (preset: string) => run('create', () => api.create({ preset, background: { type: 'solid', color: '#ffffff' } }));
+
+  async function importFile(file: File | undefined) {
+    if (!file) return;
+    let json: unknown;
+    try { json = JSON.parse(await file.text()); } catch { setError('Ce fichier n’est pas un .stak valide (JSON illisible).'); return; }
+    await run('import', () => api.importStak(json));
+  }
+
+  async function duplicate(id: string) {
+    setBusy(`dup-${id}`);
+    try { await api.duplicate(id); await reload(); } catch (e) { setError((e as Error).message); } finally { setBusy(''); }
   }
 
   return (
@@ -47,6 +76,19 @@ export function Home({ meta, onOpen }: { meta: Meta; onOpen: (id: string) => voi
       <h1>Calque Studio</h1>
       <p className="sub">Des designs en vrais calques, que toi et ton IA modifiez ensemble.</p>
       {error && <p style={{ color: 'var(--danger)' }}>{error}</p>}
+
+      <h2>Modèles</h2>
+      <p className="sub" style={{ margin: '-6px 0 12px' }}>Touche un modèle : une copie s’ouvre, prête à personnaliser.</p>
+      <div className="grid">
+        {templates === null && <p className="sub">Chargement…</p>}
+        {templates?.map((t) => (
+          <button key={t.id} className="card" disabled={!!busy} onClick={() => run(`tpl-${t.id}`, () => api.fromTemplate(t.id))} title={t.description}>
+            <span className="thumb"><DocThumb doc={asDoc(t)} /></span>
+            <span className="name">{busy === `tpl-${t.id}` ? 'Ouverture…' : t.name}</span>
+            <span className="meta">{t.category} · {t.width}×{t.height}</span>
+          </button>
+        ))}
+      </div>
 
       <h2>Nouveau design</h2>
       <div className="grid">
@@ -62,16 +104,25 @@ export function Home({ meta, onOpen }: { meta: Meta; onOpen: (id: string) => voi
         })}
       </div>
 
-      <h2>Mes designs</h2>
+      <div className="row" style={{ justifyContent: 'space-between', margin: '32px 0 12px' }}>
+        <h2 style={{ margin: 0 }}>Mes designs</h2>
+        <button className="btn" disabled={!!busy} onClick={() => fileInput.current?.click()}>{Icons.export}{busy === 'import' ? 'Import…' : 'Importer un .stak'}</button>
+        <input ref={fileInput} type="file" accept=".stak,application/json" hidden onChange={(e) => { void importFile(e.target.files?.[0]); e.target.value = ''; }} />
+      </div>
       {projects === null && !error && <p className="sub">Chargement…</p>}
       {projects?.length === 0 && <p className="sub">Aucun design pour l’instant : choisis un format ci-dessus, ou demande à ton IA d’en créer un.</p>}
       <div className="grid">
         {projects?.map((p) => (
-          <button key={p.id} className="card" onClick={() => onOpen(p.id)}>
-            <span className="thumb"><Thumb id={p.id} /></span>
-            <span className="name">{p.name}</span>
-            <span className="meta">{ago(p.updatedAt)}</span>
-          </button>
+          <div key={p.id} className="card-wrap">
+            <button className="card" onClick={() => onOpen(p.id)}>
+              <span className="thumb"><Thumb id={p.id} /></span>
+              <span className="name">{p.name}</span>
+              <span className="meta">{ago(p.updatedAt)}</span>
+            </button>
+            <button className="btn icon card-action" aria-label={`Dupliquer ${p.name}`} title="Dupliquer" disabled={!!busy} onClick={() => duplicate(p.id)}>
+              {busy === `dup-${p.id}` ? '…' : Icons.copy}
+            </button>
+          </div>
         ))}
       </div>
 

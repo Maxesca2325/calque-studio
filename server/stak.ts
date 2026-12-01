@@ -1,0 +1,91 @@
+import { readdir, readFile } from 'node:fs/promises';
+import { join } from 'node:path';
+import type { Document, Layer } from '../core/schema';
+import { parseStak, remapAssets, StakError, type StakFile } from '../core/stak';
+import type { Assets } from './assets';
+import { NotFoundError, type Origin, type Store } from './store';
+import { TEMPLATES_DIR } from './paths';
+
+/** Stores every asset a .stak needs (embedded data, already here, or downloaded) and returns the path changes. */
+async function bringAssets(stak: StakFile, assets: Assets) {
+  const map = new Map<string, string>();
+  for (const a of stak.assets) {
+    if (a.data) { map.set(a.src, (await assets.save(Buffer.from(a.data, 'base64'))).src); continue; }
+    if (await assets.has(a.src)) continue;
+    if (a.url) { map.set(a.src, (await assets.importFromUrl(a.url)).src); continue; }
+    throw new StakError(`Asset ${a.src} is missing: the .stak gives neither its data nor a URL`);
+  }
+  return map;
+}
+
+/** The design of a .stak with its images stored in this studio. */
+export async function materialize(stak: StakFile, assets: Assets) {
+  return remapAssets(stak.document, await bringAssets(stak, assets));
+}
+
+export async function importStak(raw: unknown, assets: Assets, store: Store, origin: Origin, name?: string): Promise<Document> {
+  const stak = parseStak(raw);
+  const d = await materialize(stak, assets);
+  return store.create({
+    name: name ?? stak.meta.name, preset: d.preset ?? undefined,
+    width: d.canvas.width, height: d.canvas.height, background: d.canvas.background, layers: d.layers,
+  }, origin);
+}
+
+export async function duplicateProject(id: string, store: Store, origin: Origin): Promise<Document> {
+  const src = await store.doc(id);
+  return store.create({
+    name: `${src.name} (copie)`.slice(0, 120), preset: src.preset ?? undefined,
+    width: src.canvas.width, height: src.canvas.height, background: src.canvas.background, layers: structuredClone(src.layers) as Layer[],
+  }, origin);
+}
+
+// ---------------------------------------------------------------- templates (showcase .stak files shipped with the app)
+
+export interface TemplateInfo {
+  id: string;
+  name: string;
+  description?: string;
+  category?: string;
+  tags?: string[];
+  format: string | null;
+  width: number;
+  height: number;
+}
+
+let catalogue: Promise<Map<string, StakFile>> | null = null;
+function templates() {
+  catalogue ??= (async () => {
+    const files = (await readdir(TEMPLATES_DIR).catch(() => [] as string[])).filter((f) => f.endsWith('.stak')).sort();
+    const out = new Map<string, StakFile>();
+    for (const f of files) out.set(f.slice(0, -'.stak'.length), parseStak(await readFile(join(TEMPLATES_DIR, f), 'utf8')));
+    return out;
+  })().catch((e) => { catalogue = null; throw e; });
+  return catalogue;
+}
+
+const info = (id: string, s: StakFile): TemplateInfo => ({
+  id, name: s.meta.name, description: s.meta.description, category: s.meta.category, tags: s.meta.tags,
+  format: s.document.preset, width: s.document.canvas.width, height: s.document.canvas.height,
+});
+
+export async function listTemplates(): Promise<TemplateInfo[]> {
+  return [...(await templates())].map(([id, s]) => info(id, s));
+}
+
+const ready = new Map<string, Promise<StakFile['document']>>();
+/** A template's design with its images stored here, for previews. Stored once per process (assets are content-addressed). */
+export async function templateDocument(id: string, assets: Assets) {
+  const s = (await templates()).get(id);
+  if (!s) throw new NotFoundError(`Unknown template "${id}". Use list_templates.`);
+  if (!ready.has(id)) ready.set(id, materialize(s, assets).catch((e) => { ready.delete(id); throw e; }));
+  return { info: info(id, s), document: await ready.get(id)! };
+}
+
+export async function createFromTemplate(id: string, assets: Assets, store: Store, origin: Origin, name?: string) {
+  const { info: t, document: d } = await templateDocument(id, assets);
+  return store.create({
+    name: name ?? t.name, preset: d.preset ?? undefined,
+    width: d.canvas.width, height: d.canvas.height, background: d.canvas.background, layers: structuredClone(d.layers),
+  }, origin);
+}

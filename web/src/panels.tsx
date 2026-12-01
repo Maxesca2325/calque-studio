@@ -627,6 +627,11 @@ export function ExportPanel({ doc, meta, onSelect }: { doc: Document; meta: Meta
         {Icons.export}{busy ? 'Préparation…' : 'Télécharger'}
       </button>
 
+      <button className="btn" style={{ width: '100%', marginTop: 8 }} onClick={() => api.downloadStak(doc.id).catch(() => undefined)}>
+        {Icons.copy}Fichier .stak (projet modifiable)
+      </button>
+      <p className="hint">Le .stak garde tous les calques et réglages : on peut le rouvrir ici avec « Importer un .stak », ou le donner à une IA.</p>
+
       <h4 style={{ margin: '24px 0 4px', fontSize: 13, color: 'var(--text-2)' }}>
         Vérification {issues && (errors ? `— ${errors} problème${errors > 1 ? 's' : ''} à corriger` : '— tout est bon')}
       </h4>

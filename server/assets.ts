@@ -14,6 +14,17 @@ function sniff(buf: Buffer): string | null {
   return null;
 }
 
+/** Refuses URLs that point at the server's own machine or private network. */
+export function publicUrl(url: string): URL {
+  const u = new URL(url);
+  if (u.protocol !== 'https:' && u.protocol !== 'http:') throw new Error('Only http(s) URLs');
+  const h = u.hostname.replace(/^\[|\]$/g, '');
+  if (h === 'localhost' || /^(127\.|10\.|192\.168\.|169\.254\.|172\.(1[6-9]|2\d|3[01])\.|0\.|::1$|f[cd]|fe80)/i.test(h)) {
+    throw new Error('Private network addresses are not allowed');
+  }
+  return u;
+}
+
 export interface StoredAsset { src: string; width: number; height: number; bytes: number }
 
 export class Assets {
@@ -33,12 +44,7 @@ export class Assets {
   }
 
   async importFromUrl(url: string): Promise<StoredAsset> {
-    const u = new URL(url);
-    if (u.protocol !== 'https:' && u.protocol !== 'http:') throw new Error('Only http(s) URLs');
-    const h = u.hostname.replace(/^\[|\]$/g, '');
-    if (h === 'localhost' || /^(127\.|10\.|192\.168\.|169\.254\.|172\.(1[6-9]|2\d|3[01])\.|0\.|::1$|f[cd]|fe80)/i.test(h)) {
-      throw new Error('Private network addresses are not allowed');
-    }
+    const u = publicUrl(url);
     const res = await fetch(u, { signal: AbortSignal.timeout(20000), redirect: 'follow' });
     if (!res.ok) throw new Error(`Download failed: HTTP ${res.status}`);
     if (Number(res.headers.get('content-length') ?? 0) > MAX_ASSET_BYTES) throw new Error('Image too large');
@@ -56,6 +62,10 @@ export class Assets {
   }
 
   get = (src: string) => this.images.get(src);
+
+  async has(src: string) {
+    return src.startsWith('/assets/') && !!(await this.files.get('asset', src.slice('/assets/'.length)));
+  }
 
   /** Cuts the subject out of a stored image and stores the result as a new PNG asset. */
   async removeBackground(src: string): Promise<StoredAsset> {

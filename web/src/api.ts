@@ -17,6 +17,11 @@ export interface ProjectSummary {
   id: string; name: string; preset: string | null; width: number; height: number;
   layers: number; version: number; updatedAt: string;
 }
+export interface TemplateEntry {
+  id: string; name: string; description?: string; category?: string; tags?: string[];
+  format: string | null; width: number; height: number;
+  document: Pick<Document, 'preset' | 'canvas' | 'layers'>;
+}
 export interface Commit { version: number; origin: 'user' | 'agent'; summary: string[]; changed: string[]; at: string }
 export interface DocEvent { doc: Document; commit: Commit | null; canUndo: boolean; canRedo: boolean }
 
@@ -72,6 +77,21 @@ export const api = {
   redo: (id: string) => call<{ ok: boolean }>(`/api/projects/${id}/redo`, { method: 'POST' }),
   issues: (id: string) => call<Issue[]>(`/api/projects/${id}/issues`),
   log: (id: string) => call<Commit[]>(`/api/projects/${id}/log`),
+  templates: () => call<TemplateEntry[]>('/api/templates'),
+  fromTemplate: (id: string) => call<Document>(`/api/templates/${encodeURIComponent(id)}`, { method: 'POST', body: JSON.stringify({}) }),
+  importStak: (stak: unknown) => call<Document>('/api/projects/import', { method: 'POST', body: JSON.stringify(stak) }),
+  duplicate: (id: string) => call<Document>(`/api/projects/${id}/duplicate`, { method: 'POST' }),
+  async downloadStak(id: string) {
+    const token = getToken();
+    const res = await fetch(`/api/projects/${id}/stak`, { headers: token ? { authorization: `Bearer ${token}` } : {} });
+    if (!res.ok) throw new ApiError(res.status, `Erreur ${res.status}`);
+    const name = /filename="([^"]+)"/.exec(res.headers.get('content-disposition') ?? '')?.[1] ?? 'design.stak';
+    const a = document.createElement('a');
+    a.href = URL.createObjectURL(await res.blob());
+    a.download = name;
+    a.click();
+    setTimeout(() => URL.revokeObjectURL(a.href), 5000);
+  },
   removeBackground: (src: string) =>
     call<{ src: string; width: number; height: number }>('/api/remove-background', { method: 'POST', body: JSON.stringify({ src }) }),
   upload: async (file: Blob) => call<{ src: string; width: number; height: number }>('/api/assets', { method: 'POST', body: await shrinkForUpload(file) }),

@@ -16,6 +16,8 @@ import { analyze, useAssets } from './renderer';
 import { FONTS_DIR, WEB_DIST, safeJoin } from './paths';
 import { SupabaseError } from './supabase';
 import type { Runtime } from './runtime';
+import { StakError, toStak } from '../core/stak';
+import { createFromTemplate, duplicateProject, importStak, listTemplates, templateDocument } from './stak';
 
 const MIME: Record<string, string> = {
   '.html': 'text/html; charset=utf-8', '.js': 'text/javascript', '.css': 'text/css', '.json': 'application/json',
@@ -114,16 +116,35 @@ export function createHandler(rt: Runtime) {
       const { src } = z.object({ src: z.string().startsWith('/assets/') }).parse(await readJson(req));
       return send(res, 201, await rt.assets.removeBackground(src));
     }
+    if (parts[0] === 'templates') {
+      if (!parts[1] && m === 'GET') {
+        const list = await listTemplates();
+        return send(res, 200, await Promise.all(list.map(async (t) => ({ ...t, document: (await templateDocument(t.id, rt.assets)).document }))));
+      }
+      if (parts[1] && m === 'POST') {
+        const { name } = z.object({ name: z.string().max(120).optional() }).parse(await readJson(req));
+        return send(res, 201, await createFromTemplate(parts[1], rt.assets, store, 'user', name));
+      }
+    }
     if (parts[0] !== 'projects') throw new HttpError(404, 'Not found');
 
     const id = parts[1];
     const action = parts[2];
+    if (id === 'import' && m === 'POST') return send(res, 201, await importStak(await readJson(req), rt.assets, store, 'user'));
     if (!id) {
       if (m === 'GET') return send(res, 200, await store.list());
       if (m === 'POST') return send(res, 201, await store.create(CreateBody.parse(await readJson(req)), 'user'));
     } else if (!action) {
       if (m === 'GET') return send(res, 200, await store.state(id));
       if (m === 'DELETE') { await store.remove(id); return send(res, 200, { ok: true }); }
+    } else if (action === 'stak' && m === 'GET') {
+      const doc = await store.doc(id);
+      const file = `${doc.name.replace(/[^\w\- ]+/g, '').trim().replace(/\s+/g, '-') || 'design'}.stak`;
+      res.writeHead(200, { 'content-type': 'application/json; charset=utf-8', 'content-disposition': `attachment; filename="${file}"`, 'cache-control': 'no-store' });
+      res.end(JSON.stringify(toStak(doc, publicUrl), null, 1));
+      return;
+    } else if (action === 'duplicate' && m === 'POST') {
+      return send(res, 201, await duplicateProject(id, store, 'user'));
     } else if (action === 'ops' && m === 'POST') {
       const body = OpsBody.parse(await readJson(req));
       const r = await store.mutate(id, body.ops, 'user', body.baseVersion);
@@ -190,7 +211,7 @@ export function createHandler(rt: Runtime) {
       const status = e instanceof HttpError ? e.status
         : e instanceof NotFoundError ? 404
         : e instanceof ConflictError ? 409
-        : e instanceof OpError || e instanceof z.ZodError ? 422
+        : e instanceof OpError || e instanceof z.ZodError || e instanceof StakError ? 422
         : e instanceof SupabaseError ? 502
         : 500;
       const message = e instanceof z.ZodError ? e.issues.map((i) => `${i.path.join('.')}: ${i.message}`).join('; ') : (e as Error).message;

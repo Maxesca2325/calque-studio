@@ -1,7 +1,7 @@
 import { randomBytes } from 'node:crypto';
 import { mkdir, readdir, readFile, writeFile, rm } from 'node:fs/promises';
 import { join } from 'node:path';
-import { Document, SCHEMA_VERSION, type Background } from '../core/schema';
+import { Document, SCHEMA_VERSION, type Background, type Layer } from '../core/schema';
 import { applyOps, type ApplyResult, type Operation } from '../core/ops';
 import { getCanvasPreset } from '../core/presets';
 import type { Rest } from './supabase';
@@ -37,6 +37,8 @@ export interface CreateInput {
   width?: number;
   height?: number;
   background?: Background;
+  /** Initial layers (templates, .stak import, duplicate): validated with the rest of the document. */
+  layers?: Layer[];
 }
 
 export type MutateResult = ApplyResult & { commit: Commit };
@@ -79,7 +81,7 @@ function newDoc(input: CreateInput): Document {
     name: input.name?.trim() || preset?.label || 'Sans titre',
     preset: preset?.id ?? null,
     canvas: { width, height, background: input.background ?? { type: 'solid', color: '#ffffff' } },
-    layers: [],
+    layers: input.layers ?? [],
     version: 0,
     createdAt: now,
     updatedAt: now,

@@ -36,7 +36,7 @@ Détails techniques :
 
 ## Étape 2 — Typographie signature, Safe Zones & correctif critique
 
-Statut : **terminée** — en attente de « GO Étape 3 ».
+Statut : **terminée**.
 
 - [x] Correctif groupes : le dégroupage d'un groupe tourné recalcule position et angle réels de chaque enfant
       (`childToCanvas` dans `core/geometry.ts`) et reporte l'opacité, la visibilité et le verrou du groupe.
@@ -57,4 +57,25 @@ Statut : **terminée** — en attente de « GO Étape 3 ».
 
 ## Étape 3 — Format `.stak`, finalisation MCP & templates vitrines
 
-En attente de « GO Étape 3 ».
+Statut : **terminée** — phase 2 essentielle complète.
+
+- [x] Format `.stak` (`core/stak.ts`) : JSON validé par zod — `format: "calque.stak"`, `stakVersion`, `schemaVersion`,
+      métadonnées (nom, description, catégorie, tags, dates), document complet (format, canevas, calques),
+      images référencées par URL absolue ou intégrées en base64, polices (famille + graisse) utilisées
+- [x] Export : bouton « Fichier .stak » dans Exporter, `GET /api/projects/:id/stak`, outil MCP `export_stak`
+- [x] Import : « Importer un .stak » sur l'accueil, `POST /api/projects/import`, outil MCP `import_stak` (objet ou URL
+      publique ; adresses du réseau privé refusées). Les images sont recopiées dans le studio. Erreurs claires (422)
+- [x] Galerie « Modèles » sur l'accueil : un toucher crée une copie et l'ouvre ; bouton « Dupliquer » sur chaque projet
+      (`POST /api/projects/:id/duplicate`) ; MCP `list_templates` / `create_from_template`
+- [x] 4 modèles vitrines dans `templates/` (générés par `scripts/make-templates.mts`, sujets dessinés puis détourés
+      par ISNet, original conservé) :
+  1. Miniature YouTube 1280×720 — détourage + halo en mode Écran + YouTube Impact + Gold 3D, coin du badge libre
+  2. Affiche Sport 1080×1350 — ballon détouré avec fondu progressif + lumières en mode Écran + Sport Bold
+  3. Flyer Produit 1080×1080 — produit détouré + ombre douce + hiérarchie marque/titre/offre/prix/bouton (groupes)
+  4. Cover TikTok/Reels 1080×1920 — Neon Glow, tout le texte hors des zones TikTok
+  Vérificateur : aucune erreur ni avertissement sur les 4
+- [x] Audit MCP : 21 outils, tous avec schéma d'entrée ; toutes les propriétés des étapes 1–2 documentées
+      (remove_background, blendMode, gradientFade, originalSrc, lineHeight, letterSpacing, strokes, extrude, glow,
+      styles signature, get_safe_zones) ; guide de l'IA mis à jour (modèles, zones, détourage, .stak)
+- [x] Typecheck OK, 21 tests OK (dont aller-retour modèle → .stak → import identique), parcours navigateur OK,
+      non-régression étapes 1–2 et phase 2 OK

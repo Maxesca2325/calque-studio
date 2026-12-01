@@ -188,3 +188,35 @@ test('get_safe_zones gives the forbidden zones and the texts inside them', async
   assert.deepEqual([caption.x, caption.y, caption.width, caption.height, caption.textInside], [0, 1620, 1080, 300, ['low']]);
   await c.close();
 });
+
+test('templates, .stak export/import and duplicate keep the whole design', async () => {
+  const c = await client();
+  const list = JSON.parse(text(await c.callTool({ name: 'list_templates', arguments: {} })));
+  assert.deepEqual(list.map((t: { id: string }) => t.id), ['01-youtube-miniature', '02-affiche-sport', '03-flyer-produit', '04-cover-tiktok']);
+  const made = JSON.parse(text(await c.callTool({ name: 'create_from_template', arguments: { template_id: '03-flyer-produit', name: 'Ma promo' } })));
+  const doc = await store.doc(made.projectId);
+  assert.equal(doc.name, 'Ma promo');
+  const img = doc.layers.find((l) => l.id === 'produit');
+  assert.ok(img?.type === 'image' && img.src.startsWith('/assets/') && img.originalSrc?.startsWith('/assets/'));
+  assert.ok(await rt.assets.has(img.src));
+  assert.ok(doc.layers.some((l) => l.type === 'group' && l.id === 'badge-offre'));
+
+  const stak = JSON.parse(text(await c.callTool({ name: 'export_stak', arguments: { project_id: made.projectId } })));
+  assert.equal(stak.format, 'calque.stak');
+  assert.ok(stak.assets.some((a: { src: string; url: string }) => a.src === img.src && a.url === `http://test${img.src}`));
+  assert.ok(stak.fonts.some((f: { family: string }) => f.family === 'Inter'));
+  const back = JSON.parse(text(await c.callTool({ name: 'import_stak', arguments: { stak, name: 'Réimport' } })));
+  const re = await store.doc(back.projectId);
+  assert.deepEqual(re.layers, doc.layers);
+  assert.deepEqual(re.canvas, doc.canvas);
+
+  const bad = await fetch(`${base}/api/projects/import`, { method: 'POST', headers: { authorization: 'Bearer secret', 'content-type': 'application/json' }, body: JSON.stringify({ format: 'nope' }) });
+  assert.equal(bad.status, 422);
+  assert.match((await bad.json()).error.message, /Invalid \.stak/);
+  const dup = await (await fetch(`${base}/api/projects/${made.projectId}/duplicate`, { method: 'POST', headers: { authorization: 'Bearer secret' } })).json();
+  assert.equal(dup.name, 'Ma promo (copie)');
+  assert.deepEqual(dup.layers, doc.layers);
+  const missing = await c.callTool({ name: 'create_from_template', arguments: { template_id: 'nope' } });
+  assert.ok(missing.isError && /Unknown template/.test(text(missing)));
+  await c.close();
+});
