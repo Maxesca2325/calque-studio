@@ -30,6 +30,8 @@ Statut : **terminée** — en attente de « GO Étape 2 ».
 Détails techniques :
 - Modèle téléchargé au premier usage dans `/tmp` (178 Mo, empreinte SHA-256 vérifiée) ; ~1 s par image ensuite,
   pic mémoire ~1 Go. Fonction Vercel passée à 2 Go et 300 s max ; onnxruntime Linux x64 seul embarqué (fonction : 88 Mo).
+- En ligne (Vercel) : 1er détourage ~10 s (modèle téléchargé), ensuite ~6 s. Vérifié via MCP le 2026-12-01.
+- `.npmrc` : `onnxruntime-node-install=skip` (sinon `npm ci` tente de télécharger CUDA et échoue sur Vercel).
 - Variable optionnelle `STUDIO_MODELS` : dossier où garder le modèle (par défaut `/tmp/calque-models`).
 
 ## Étape 2 — Typographie signature, Safe Zones & correctif critique
