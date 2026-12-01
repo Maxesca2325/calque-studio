@@ -1,6 +1,8 @@
 import { test, before, after } from 'node:test';
 import assert from 'node:assert/strict';
 import { mkdtemp, rm } from 'node:fs/promises';
+import { existsSync } from 'node:fs';
+import { createCanvas, loadImage } from '@napi-rs/canvas';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import type { AddressInfo } from 'node:net';
@@ -145,4 +147,29 @@ test('editor REST: ops, undo shared with the agent, live events', async () => {
 test('static files cannot escape their folder', async () => {
   const r = await fetch(`${base}/fonts/..%2F..%2Fpackage.json`);
   assert.notEqual(r.status, 200);
+});
+
+const hasModel = existsSync(join(process.env.STUDIO_MODELS ?? join(tmpdir(), 'calque-models'), 'isnet-general-use.onnx'));
+test('remove_background cuts out, keeps the original and restores it', { skip: !hasModel && 'model not downloaded (set STUDIO_MODELS)' }, async () => {
+  const cv = createCanvas(300, 200);
+  const g = cv.getContext('2d');
+  g.fillStyle = '#3a7bd5'; g.fillRect(0, 0, 300, 200);
+  g.fillStyle = '#ffd400'; g.beginPath(); g.arc(150, 100, 60, 0, Math.PI * 2); g.fill();
+  const asset = await rt.assets.save(await cv.encode('png'));
+  const c = await client();
+  const id = JSON.parse(text(await c.callTool({ name: 'create_project', arguments: { format: 'instagram_post' } }))).projectId;
+  await c.callTool({ name: 'batch_mutate_layers', arguments: { project_id: id, operations: [
+    { op: 'add', layer: { type: 'image', id: 'p', src: asset.src, x: 0, y: 0, width: 300, height: 200 } },
+  ] } });
+  const r = JSON.parse(text(await c.callTool({ name: 'remove_background', arguments: { project_id: id, layer_id: 'p' } })));
+  assert.notEqual(r.src, asset.src);
+  assert.equal(r.originalSrc, asset.src);
+  const cut = await loadImage((await rt.files.get('asset', r.src.slice('/assets/'.length)))!.data);
+  const px = (x: number, y: number) => { const k = createCanvas(cut.width, cut.height); const kg = k.getContext('2d'); kg.drawImage(cut, 0, 0); return kg.getImageData(x, y, 1, 1).data[3]; };
+  assert.ok(px(150, 100) > 200, 'subject kept');
+  assert.ok(px(5, 5) < 40, 'background removed');
+  await c.callTool({ name: 'remove_background', arguments: { project_id: id, layer_id: 'p', restore: true } });
+  const l = (await store.doc(id)).layers[0];
+  assert.ok(l.type === 'image' && l.src === asset.src && l.originalSrc === null);
+  await c.close();
 });

@@ -25,7 +25,7 @@ await build({
   platform: 'node',
   format: 'esm',
   target: 'node22',
-  external: ['@napi-rs/canvas'],
+  external: ['@napi-rs/canvas', 'onnxruntime-node'],
   banner: {
     js: [
       "import { createRequire as __cr } from 'node:module';",
@@ -45,13 +45,26 @@ for (const pkg of ['canvas', 'canvas-linux-x64-gnu']) {
   cpSync(src, join(fn, 'node_modules', '@napi-rs', pkg), { recursive: true });
 }
 
+// Background removal runtime: JS + the Linux x64 CPU library only (the CUDA/TensorRT providers weigh ~290 MB).
+const ortSrc = join(root, 'node_modules', 'onnxruntime-node');
+const ortDst = join(fn, 'node_modules', 'onnxruntime-node');
+const keepOrt = (p) => {
+  const rel = p.slice(ortSrc.length).replaceAll('\\', '/');
+  if (!rel.startsWith('/bin/')) return !rel.startsWith('/script');
+  const linux = '/bin/napi-v6/linux/x64';
+  if (!(linux.startsWith(rel) || rel.startsWith(linux))) return false;
+  return !/providers_(cuda|tensorrt)/.test(rel);
+};
+cpSync(ortSrc, ortDst, { recursive: true, filter: keepOrt });
+cpSync(join(root, 'node_modules', 'onnxruntime-common'), join(fn, 'node_modules', 'onnxruntime-common'), { recursive: true });
+
 writeFileSync(join(fn, '.vc-config.json'), JSON.stringify({
   runtime: 'nodejs22.x',
   handler: 'index.mjs',
   launcherType: 'Nodejs',
   shouldAddHelpers: false,
-  maxDuration: 60,
-  memory: 1024,
+  maxDuration: 300,
+  memory: 2048,
 }, null, 2));
 
 writeFileSync(join(out, 'config.json'), JSON.stringify({

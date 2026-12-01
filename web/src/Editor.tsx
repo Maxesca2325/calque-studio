@@ -12,6 +12,8 @@ import {
   ShadowEditor, ShapeKindPanel, SpacingPanel, StrokePanel, StylesPanel, TextPanel, swatchesFrom, type Bind, type GridSettings,
 } from './panels';
 
+import { CutoutPanel, FadePanel } from './imagePanels';
+
 const GRID_KEY = 'calque.grid';
 function loadGrid(): GridSettings {
   try { return { ...DEFAULT_GRID, ...JSON.parse(localStorage.getItem(GRID_KEY) ?? '{}') }; } catch { return DEFAULT_GRID; }
@@ -26,7 +28,7 @@ const TITLES: Record<string, string> = {
   glow: 'Lueur', extrude: '3D', curve: 'Courbe', band: 'Bandeau', spacing: 'Espacement', layer: 'Calque',
   kind: 'Forme', stroke: 'Contour', radius: 'Coins', adjust: 'Ajuster', background: 'Arrière-plan',
   layers: 'Calques et activité', export: 'Exporter', 'add-shape': 'Ajouter une forme',
-  mask: 'Masque', crop: 'Recadrer', gradient: 'Dégradé du texte', group: 'Groupe', grid: 'Grille et guides',
+  mask: 'Masque', crop: 'Recadrer', cutout: 'Détourage', fade: 'Fondu progressif', gradient: 'Dégradé du texte', group: 'Groupe', grid: 'Grille et guides',
 };
 
 const newId = (p: string) => `${p}-${Date.now().toString(36).slice(-5)}${Math.random().toString(36).slice(2, 4)}`;
@@ -214,6 +216,7 @@ export function Editor({ id, meta, onBack }: { id: string; meta: Meta; onBack: (
     ];
   } else {
     tools = [
+      t('cutout', 'Détourer', Icons.cutout), t('fade', 'Fondu', Icons.fade),
       t('adjust', 'Ajuster', Icons.sliders), t('crop', 'Recadrer', Icons.crop), t('mask', 'Masque', Icons.mask),
       t('radius', 'Coins', Icons.corner), t('stroke', 'Contour', Icons.outline),
       t('shadow', 'Ombre', Icons.shadow), t('flip', 'Retourner', Icons.flip, () => p.update(selected.id, { flipX: !(selected as ImageLayer).flipX })),
@@ -290,6 +293,8 @@ export function Editor({ id, meta, onBack }: { id: string; meta: Meta; onBack: (
       const b = bind(selected as ImageLayer);
       switch (panel) {
         case 'adjust': return <AdjustPanel b={b} />;
+        case 'cutout': return <CutoutPanel b={b} onError={onError} />;
+        case 'fade': return <FadePanel b={b} />;
         case 'crop': return <CropPanel b={b} />;
         case 'mask': return <MaskPanel b={b} />;
         case 'radius': return <RadiusPanel b={b} />;

@@ -132,6 +132,12 @@ export const ImageLayer = z.object({
     x: z.number().min(0).max(1), y: z.number().min(0).max(1),
     width: z.number().min(0.01).max(1), height: z.number().min(0.01).max(1),
   }).nullable().default(null).describe('Part of the source image kept, as fractions of its size (0-1). Applied before fit'),
+  gradientFade: z.object({
+    direction: z.enum(['bottom', 'top', 'left', 'right']).describe('Edge that fades out'),
+    start: z.number().min(0).max(100).default(60).describe('Where the fade begins, in % of the layer measured from the opposite edge'),
+    intensity: z.number().min(0).max(100).default(100).describe('Transparency reached at the faded edge, %'),
+  }).nullable().default(null).describe('Progressive transparency towards one edge, to melt a cut-out into the background'),
+  originalSrc: z.string().nullable().default(null).describe('Image before remove_background; set src back to it to undo the cut-out'),
 });
 export type ImageLayer = z.infer<typeof ImageLayer>;
 

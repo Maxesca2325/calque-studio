@@ -451,7 +451,11 @@ export function GridPanel({ grid, onChange }: { grid: GridSettings; onChange: (g
 export function LayerPanel({ layer, onOps, onUpdate, onPreview }: {
   layer: Layer; onOps: (ops: Operation[]) => void; onUpdate: (p: Partial<Layer>) => void; onPreview: (p: Partial<Layer>) => void;
 }) {
-  const BLEND_LABELS: Record<string, string> = { normal: 'Normal', multiply: 'Produit', screen: 'Superposition claire (écran)', overlay: 'Incrustation', 'soft-light': 'Lumière douce', 'hard-light': 'Lumière crue', darken: 'Assombrir', lighten: 'Éclaircir', difference: 'Différence' };
+  const BLEND_LABELS: Record<string, string> = {
+    normal: 'Normal', screen: 'Superposition claire (écran)', multiply: 'Produit (assombrir)', overlay: 'Incrustation', 'soft-light': 'Lumière douce',
+    'hard-light': 'Lumière crue', darken: 'Assombrir', lighten: 'Éclaircir', 'color-dodge': 'Densité couleur −', 'color-burn': 'Densité couleur +',
+    difference: 'Différence', exclusion: 'Exclusion', hue: 'Teinte', saturation: 'Saturation', color: 'Couleur', luminosity: 'Luminosité',
+  };
   return (
     <>
       <Slider label="Opacité" value={layer.opacity} min={0} max={1} step={0.01} format={(v) => `${Math.round(v * 100)} %`}

@@ -32,10 +32,10 @@ const summarizeIssues = (issues: { severity: string }[]) => ({
 });
 
 const LAYER_REFERENCE = `Layer fields (pixels, origin top-left):
-common: id, name, x, y, width, height, rotation(deg), opacity(0-1), visible, locked, blendMode(normal|multiply|screen|overlay|soft-light|…)
+common: id, name, x, y, width, height, rotation(deg), opacity(0-1), visible, locked, blendMode(normal|multiply|screen|overlay|soft-light|hard-light|darken|lighten|color-dodge|color-burn|difference|exclusion|hue|saturation|color|luminosity — screen lightens (light leaks, glows on dark), multiply darkens (textures, shadows), overlay/soft-light add contrast)
 text: text ("\\n" = new line), fontFamily (list_fonts), fontWeight, fontSize, lineHeight(1.1), letterSpacing(em), align(left|center|right), verticalAlign(top|middle|bottom), textTransform(none|uppercase|lowercase), fit(shrink|none), minFontSize, fill(Paint), gradientFill({type:linear|radial,angle,stops}|null — gradient inside the letters, overrides fill, keeps outlines/shadow/3D), strokes([{color,width}] inner→outer), shadow({color,blur,x,y}|null), glow({color,blur,strength 1-5}|null), extrude({depth,angle,color}|null), curve(-100..100), background({color,paddingX,paddingY,radius}|null)
 shape: shape(rect|ellipse|triangle|star|line), fill(Paint|null), stroke({color,width}|null), radius, shadow
-image: src (from import_image), fit(cover|contain|fill), radius, flipX, stroke, shadow, filters({brightness,contrast,saturation 0-3, blur px, grayscale 0-1, sepia 0-1, hueRotate 0-360}), mask(none|circle|rounded|diamond|hexagon|star — follows the layer box, use a square box for a perfect circle), crop({x,y,width,height} fractions 0-1 of the source image|null)
+image: src (from import_image), fit(cover|contain|fill), radius, flipX, stroke, shadow, filters({brightness,contrast,saturation 0-3, blur px, grayscale 0-1, sepia 0-1, hueRotate 0-360}), mask(none|circle|rounded|diamond|hexagon|star — follows the layer box, use a square box for a perfect circle), crop({x,y,width,height} fractions 0-1 of the source image|null), gradientFade({direction:bottom|top|left|right, start 0-100 (% where the fade begins, from the opposite edge), intensity 0-100 (% transparent at the edge)}|null — melts a portrait/product into the background, e.g. {direction:"bottom",start:65,intensity:100}), originalSrc (set by remove_background; null otherwise)
 group: created by op "group" (not "add"); children = text/shape/image layers with x/y relative to the group's top-left. Moving, rotating, hiding, locking or resizing the group applies to all children (resize scales them). Edit a child by ungrouping, or by updating the group's "children" array.
 Paint: {type:"solid",color} | {type:"linear",angle,stops:[{offset,color}]} | {type:"radial",stops}
 Colors: "#rrggbb", "#rrggbbaa", "rgba(r,g,b,a)".`;
@@ -208,6 +208,28 @@ ${LAYER_REFERENCE}`,
     if (!url && !data_base64) return fail('Give url or data_base64');
     const asset = url ? await assets.importFromUrl(url) : await assets.save(Buffer.from(data_base64!, 'base64'));
     return json(asset);
+  }));
+
+  server.registerTool('remove_background', {
+    title: 'Remove background',
+    description: 'Cuts the subject (person, product, animal…) out of an image layer: the background becomes transparent. Non-destructive: the previous image is kept in the layer\'s originalSrc, and restore=true puts it back. Takes a few seconds (longer on the first call while the model loads). Then render_preview: a cut-out usually wants a shadow or a gradientFade to sit in the design.',
+    inputSchema: {
+      project_id: z.string(),
+      layer_id: z.string().describe('Id of an image layer (top-level, not inside a group)'),
+      restore: z.boolean().default(false).describe('true = go back to the original image'),
+    },
+  }, async ({ project_id, layer_id, restore }) => guard(async () => {
+    const doc = await store.doc(project_id);
+    const layer = doc.layers.find((l) => l.id === layer_id);
+    if (!layer || layer.type !== 'image') return fail(`"${layer_id}" is not a top-level image layer`);
+    if (restore) {
+      if (!layer.originalSrc) return fail('This layer has no original image to restore');
+      const r = await store.mutate(project_id, [{ op: 'update', id: layer_id, props: { src: layer.originalSrc, originalSrc: null } }], 'agent', doc.version);
+      return json({ version: r.doc.version, src: layer.originalSrc, restored: true });
+    }
+    const cut = await assets.removeBackground(layer.src);
+    const r = await store.mutate(project_id, [{ op: 'update', id: layer_id, props: { src: cut.src, originalSrc: layer.originalSrc ?? layer.src } }], 'agent');
+    return json({ version: r.doc.version, src: cut.src, originalSrc: layer.originalSrc ?? layer.src, width: cut.width, height: cut.height });
   }));
 
   server.registerTool('export_design', {

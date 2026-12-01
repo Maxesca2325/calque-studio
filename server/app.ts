@@ -110,6 +110,10 @@ export function createHandler(rt: Runtime) {
     if (parts[0] === 'assets' && m === 'POST') {
       return send(res, 201, await rt.assets.save(await readBody(req, MAX_ASSET_BYTES)));
     }
+    if (parts[0] === 'remove-background' && m === 'POST') {
+      const { src } = z.object({ src: z.string().startsWith('/assets/') }).parse(await readJson(req));
+      return send(res, 201, await rt.assets.removeBackground(src));
+    }
     if (parts[0] !== 'projects') throw new HttpError(404, 'Not found');
 
     const id = parts[1];

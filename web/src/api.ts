@@ -72,6 +72,8 @@ export const api = {
   redo: (id: string) => call<{ ok: boolean }>(`/api/projects/${id}/redo`, { method: 'POST' }),
   issues: (id: string) => call<Issue[]>(`/api/projects/${id}/issues`),
   log: (id: string) => call<Commit[]>(`/api/projects/${id}/log`),
+  removeBackground: (src: string) =>
+    call<{ src: string; width: number; height: number }>('/api/remove-background', { method: 'POST', body: JSON.stringify({ src }) }),
   upload: async (file: Blob) => call<{ src: string; width: number; height: number }>('/api/assets', { method: 'POST', body: await shrinkForUpload(file) }),
   events(id: string, realtime: Realtime, onEvent: (e: DocEvent) => void, onStatus: (online: boolean) => void) {
     if (realtime.type === 'sse') {

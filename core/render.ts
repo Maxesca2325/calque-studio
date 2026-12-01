@@ -181,36 +181,78 @@ function drawPlaceholder(ctx: Ctx, w: number, h: number) {
   ctx.beginPath(); ctx.moveTo(0, 0); ctx.lineTo(w, h); ctx.moveTo(w, 0); ctx.lineTo(0, h); ctx.stroke();
 }
 
-function drawImageLayer(ctx: Ctx, l: ImageLayer, env: RenderEnv, scale: number, missing: string[]) {
-  const img = env.getImage(l.src);
+const imageCache = new Map<string, AnyCanvas>();
+const IMAGE_CACHE_MAX = 32;
+const MAX_SIDE = 8192;
+
+/** Fades the composite to transparent towards one edge (destination-in keeps the alpha of the gradient). */
+function applyFade(c: Ctx, fade: NonNullable<ImageLayer['gradientFade']>, w: number, h: number) {
+  const s = fade.start / 100;
+  const end = 1 - fade.intensity / 100;
+  const [x0, y0, x1, y1] = fade.direction === 'bottom' ? [0, 0, 0, h] : fade.direction === 'top' ? [0, h, 0, 0]
+    : fade.direction === 'right' ? [0, 0, w, 0] : [w, 0, 0, 0];
+  const g = c.createLinearGradient(x0, y0, x1, y1);
+  g.addColorStop(0, 'rgba(0,0,0,1)');
+  g.addColorStop(Math.min(s, 0.999), 'rgba(0,0,0,1)');
+  g.addColorStop(1, `rgba(0,0,0,${end})`);
+  c.globalCompositeOperation = 'destination-in';
+  c.fillStyle = g;
+  c.fillRect(0, 0, w, h);
+}
+
+/**
+ * The image with its crop, fit, flip, filters, mask and fade baked in, cached by every visual parameter:
+ * moving or rotating the layer reuses it, so filters are never recomputed during a drag.
+ */
+function imageComposite(l: ImageLayer, img: CanvasImageSource, env: RenderEnv, scale: number): AnyCanvas {
   const { width: w, height: h } = l;
-  if (!img) { missing.push(l.src); drawPlaceholder(ctx, w, h); return; }
+  const k = Math.min(scale, MAX_SIDE / Math.max(w, h));
+  const key = JSON.stringify([l.src, w, h, l.fit, l.crop, l.filters, l.mask, l.radius, l.flipX, l.gradientFade, Math.round(k * 1000)]);
+  const hit = imageCache.get(key);
+  if (hit) return hit;
+
   const f = l.filters;
   const filter = [
     f.brightness !== 1 && `brightness(${f.brightness})`,
     f.contrast !== 1 && `contrast(${f.contrast})`,
     f.saturation !== 1 && `saturate(${f.saturation})`,
-    f.blur > 0 && `blur(${f.blur * scale}px)`,
+    f.blur > 0 && `blur(${f.blur * k}px)`,
     f.grayscale > 0 && `grayscale(${f.grayscale})`,
     f.sepia > 0 && `sepia(${f.sepia})`,
     f.hueRotate > 0 && `hue-rotate(${f.hueRotate}deg)`,
   ].filter(Boolean).join(' ');
-  const masked = l.mask !== 'none';
-  const clipped = masked || l.radius > 0;
-  const outline = () => (masked ? maskPath(ctx, l.mask, w, h) : roundRectPath(ctx, 0, 0, w, h, l.radius));
+  const out = env.createCanvas(Math.max(1, Math.ceil(w * k)), Math.max(1, Math.ceil(h * k)));
+  const c = ctxOf(out);
+  c.scale(k, k);
+  c.save();
+  if (l.mask !== 'none') { maskPath(c, l.mask, w, h); c.clip(); }
+  else if (l.radius > 0) { roundRectPath(c, 0, 0, w, h, l.radius); c.clip(); }
+  if (l.flipX) { c.translate(w, 0); c.scale(-1, 1); }
+  if (filter) c.filter = filter;
+  drawImageFit(c, img, l.fit, w, h, l.crop);
+  c.restore();
+  if (l.gradientFade && l.gradientFade.intensity > 0) applyFade(c, l.gradientFade, w, h);
+
+  if (imageCache.size >= IMAGE_CACHE_MAX) imageCache.delete(imageCache.keys().next().value as string);
+  imageCache.set(key, out);
+  return out;
+}
+
+function drawImageLayer(ctx: Ctx, l: ImageLayer, env: RenderEnv, scale: number, missing: string[]) {
+  const img = env.getImage(l.src);
+  const { width: w, height: h } = l;
+  if (!img) { missing.push(l.src); drawPlaceholder(ctx, w, h); return; }
+  const comp = imageComposite(l, img, env, scale) as unknown as CanvasImageSource;
+  // The shadow follows the composite's alpha: it hugs a cut-out subject and fades with gradientFade.
   if (l.shadow) {
     ctx.save();
     applyShadow(ctx, l.shadow, scale);
-    if (clipped) { outline(); ctx.fillStyle = '#000'; ctx.fill(); }
-    else drawImageFit(ctx, img, l.fit, w, h, l.crop);
+    ctx.drawImage(comp, 0, 0, w, h);
     ctx.restore();
+  } else {
+    ctx.drawImage(comp, 0, 0, w, h);
   }
-  ctx.save();
-  if (clipped) { outline(); ctx.clip(); }
-  if (l.flipX) { ctx.translate(w, 0); ctx.scale(-1, 1); }
-  if (filter) ctx.filter = filter;
-  drawImageFit(ctx, img, l.fit, w, h, l.crop);
-  ctx.restore();
+  const outline = () => (l.mask !== 'none' ? maskPath(ctx, l.mask, w, h) : roundRectPath(ctx, 0, 0, w, h, l.radius));
   if (l.stroke && l.stroke.width > 0) {
     outline();
     ctx.lineWidth = l.stroke.width;
@@ -309,7 +351,7 @@ const cache = new Map<string, AnyCanvas>();
 const CACHE_MAX = 96;
 
 /** Must be called when fonts finish loading (cached text was drawn with fallback fonts). */
-export function clearRenderCache() { cache.clear(); }
+export function clearRenderCache() { cache.clear(); imageCache.clear(); }
 
 function renderTextComposite(l: TextLayer, lay: TextLayout, env: RenderEnv, scale: number) {
   const pad = textPad(l, lay.fontSize);

@@ -56,4 +56,13 @@ export class Assets {
   }
 
   get = (src: string) => this.images.get(src);
+
+  /** Cuts the subject out of a stored image and stores the result as a new PNG asset. */
+  async removeBackground(src: string): Promise<StoredAsset> {
+    if (!src.startsWith('/assets/')) throw new Error('Only images imported into the studio can be cut out');
+    const f = await this.files.get('asset', src.slice('/assets/'.length));
+    if (!f) throw new Error(`Image not found: ${src}`);
+    const { removeBackground } = await import('./matting');
+    return this.save(await removeBackground(f.data));
+  }
 }

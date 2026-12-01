@@ -53,6 +53,8 @@ export const Icons = {
   crop: <I><path d="M6 2v14a2 2 0 0 0 2 2h14" /><path d="M2 6h14a2 2 0 0 1 2 2v14" /></I>,
   gradient: <I><rect x="3" y="3" width="18" height="18" rx="3" /><path d="M7 17L17 7M3 13L13 3M11 21l10-10" opacity=".6" /></I>,
   grid: <I><rect x="3" y="3" width="18" height="18" rx="2" /><path d="M9 3v18M15 3v18M3 9h18M3 15h18" /></I>,
+  cutout: <I><path d="M6 21v-1a6 6 0 0 1 12 0v1" /><circle cx="12" cy="8" r="4" /><path d="M3 3h3M18 3h3M3 3v3M21 3v3" strokeDasharray="2 2" /></I>,
+  fade: <I><rect x="4" y="3" width="16" height="18" rx="2" /><path d="M4 13h16M6 16.5h12M8 19.5h8" opacity=".55" /></I>,
   select: <I><rect x="3" y="3" width="8" height="8" rx="1.5" /><rect x="13" y="13" width="8" height="8" rx="1.5" /><path d="M5 7l1.5 1.5L9 5.5M15 17l1.5 1.5 2.5-3" /></I>,
 };
 
