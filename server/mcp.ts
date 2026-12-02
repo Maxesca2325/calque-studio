@@ -2,7 +2,7 @@ import { z } from 'zod';
 import { createCanvas } from '@napi-rs/canvas';
 import { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
 import { Operation, OpError } from '../core/ops';
-import { Background } from '../core/schema';
+import { Background, BLEND_MODES, ICON_NAME, Shadow } from '../core/schema';
 import { CANVAS_PRESETS, TEXT_STYLE_PRESETS, PALETTES, getCanvasPreset, genericPreset } from '../core/presets';
 import { flattenLayers } from '../core/render';
 import { intersection, layerBounds } from '../core/geometry';
@@ -16,6 +16,8 @@ import { FONT_CATALOGUE } from './fonts';
 import { StakError, StakFile, toStak } from '../core/stak';
 import { createFromTemplate, importStak, listTemplates } from './stak';
 import { publicUrl as checkPublicUrl } from './assets';
+import { searchStockPhotos, StockError } from './stock';
+import { IconError, iconSvg, searchIcons } from './icons';
 
 
 const json = (data: unknown) => ({ content: [{ type: 'text' as const, text: JSON.stringify(data, null, 1) }] });
@@ -25,7 +27,7 @@ async function guard<T>(fn: () => Promise<T>) {
   try {
     return await fn();
   } catch (e) {
-    if (e instanceof OpError || e instanceof ConflictError || e instanceof NotFoundError || e instanceof StakError) return fail(e.message);
+    if (e instanceof OpError || e instanceof ConflictError || e instanceof NotFoundError || e instanceof StakError || e instanceof StockError || e instanceof IconError) return fail(e.message);
     if (e instanceof z.ZodError) return fail(e.issues.map((i) => `${i.path.join('.')}: ${i.message}`).join('; '));
     return fail(`Error: ${(e as Error).message}`);
   }
@@ -41,6 +43,7 @@ common: id, name, x, y, width, height, rotation(deg), opacity(0-1), visible, loc
 text: text ("\\n" = new line), fontFamily (list_fonts), fontWeight, fontSize, lineHeight(1.1), letterSpacing(em), align(left|center|right), verticalAlign(top|middle|bottom), textTransform(none|uppercase|lowercase), fit(shrink|none), minFontSize, fill(Paint), gradientFill({type:linear|radial,angle,stops}|null — gradient inside the letters, overrides fill, keeps outlines/shadow/3D), strokes([{color,width}] inner→outer), shadow({color,blur,x,y}|null), glow({color,blur,strength 1-5}|null), extrude({depth,angle,color}|null), curve(-100..100), background({color,paddingX,paddingY,radius}|null)
 shape: shape(rect|ellipse|triangle|star|line), fill(Paint|null), stroke({color,width}|null), radius, shadow
 image: src (from import_image), fit(cover|contain|fill), radius, flipX, stroke, shadow, filters({brightness,contrast,saturation 0-3, blur px, grayscale 0-1, sepia 0-1, hueRotate 0-360}), mask(none|circle|rounded|diamond|hexagon|star — follows the layer box, use a square box for a perfect circle), crop({x,y,width,height} fractions 0-1 of the source image|null), gradientFade({direction:bottom|top|left|right, start 0-100 (% where the fade begins, from the opposite edge), intensity 0-100 (% transparent at the edge)}|null — melts a portrait/product into the background, e.g. {direction:"bottom",start:65,intensity:100}), originalSrc (set by remove_background; null otherwise)
+icon: iconName (Iconify id from search_icons, e.g. "mdi:whatsapp"), color (#rrggbb), shadow — vector, sharp at any size, drawn centered ("contain") in its box; add with add_icon or {op:"add", layer:{type:"icon",…}}
 group: created by op "group" (not "add"); children = text/shape/image layers with x/y relative to the group's top-left. Moving, rotating, hiding, locking or resizing the group applies to all children (resize scales them). Edit a child by ungrouping, or by updating the group's "children" array.
 Paint: {type:"solid",color} | {type:"linear",angle,stops:[{offset,color}]} | {type:"radial",stops}
 Colors: "#rrggbb", "#rrggbbaa", "rgba(r,g,b,a)".`;
@@ -236,6 +239,56 @@ ${LAYER_REFERENCE}`,
     if (!url && !data_base64) return fail('Give url or data_base64');
     const asset = url ? await assets.importFromUrl(url) : await assets.save(Buffer.from(data_base64!, 'base64'));
     return json(asset);
+  }));
+
+  server.registerTool('search_stock_photos', {
+    title: 'Search stock photos',
+    description: 'Free HD stock photos from Pexels. Use short English keywords (e.g. "white sneaker studio", "happy woman shopping bags", "basketball arena lights"). Then pass the returned url to import_image, add an image layer with its src (keep the width/height ratio), and call remove_background if you want to isolate the subject. Pexels license: free to use, credit appreciated (photographer).',
+    inputSchema: {
+      query: z.string().min(1).max(100).describe('Short English keywords'),
+      orientation: z.enum(['landscape', 'portrait', 'square']).optional(),
+      count: z.number().int().min(1).max(12).default(6),
+    },
+    annotations: { readOnlyHint: true },
+  }, async ({ query, orientation, count }) => guard(async () => json(await searchStockPhotos(query, { orientation, count }))));
+
+  server.registerTool('search_icons', {
+    title: 'Search icons',
+    description: 'Searches Iconify (200k+ free vector icons) and returns ids like "mdi:whatsapp", "simple-icons:instagram", "lucide:phone". Use English keywords; brand logos are in simple-icons. Place one with add_icon (or an "icon" layer in batch_mutate_layers).',
+    inputSchema: {
+      query: z.string().min(1).max(80),
+      limit: z.number().int().min(1).max(48).default(16),
+    },
+    annotations: { readOnlyHint: true },
+  }, async ({ query, limit }) => guard(async () => json(await searchIcons(query, limit))));
+
+  server.registerTool('add_icon', {
+    title: 'Add icon',
+    description: 'Adds a recolorable vector icon layer (sharp at any size). x/y = top-left of a size×size box. Change it later with batch_mutate_layers update {color, width, height, …}.',
+    inputSchema: {
+      project_id: z.string(),
+      icon_name: z.string().regex(ICON_NAME).describe('Iconify id from search_icons, e.g. "mdi:whatsapp"'),
+      x: z.number(),
+      y: z.number(),
+      size: z.number().min(4).max(4000).default(96),
+      color: z.string().regex(/^#([0-9a-f]{3}|[0-9a-f]{6})$/i).default('#111111'),
+      id: z.string().regex(/^[\w-]+$/).max(64).optional(),
+      name: z.string().max(80).optional(),
+      rotation: z.number().min(-360).max(360).default(0),
+      opacity: z.number().min(0).max(1).default(1),
+      blendMode: z.enum(BLEND_MODES).default('normal'),
+      shadow: Shadow.nullable().default(null),
+    },
+  }, async (a) => guard(async () => {
+    const [prefix, iconName] = a.icon_name.split(':');
+    await iconSvg(prefix, iconName, '111111');
+    const r = await store.mutate(a.project_id, [{ op: 'add', layer: {
+      type: 'icon', iconName: a.icon_name, color: a.color, x: a.x, y: a.y, width: a.size, height: a.size,
+      rotation: a.rotation, opacity: a.opacity, blendMode: a.blendMode, shadow: a.shadow,
+      ...(a.id ? { id: a.id } : {}), ...(a.name ? { name: a.name } : {}),
+    } }], 'agent');
+    const { issues } = await analyze(r.doc);
+    return json({ version: r.doc.version, created: r.created, ...summarizeIssues(issues) });
   }));
 
   server.registerTool('remove_background', {

@@ -51,7 +51,9 @@ Sur ton PC, `npm run dev` garde des fichiers locaux (`data/`). Pour travailler s
 `STUDIO_STORAGE=supabase STUDIO_TOKEN=… npm run dev`. Le `Dockerfile` reste utilisable sur tout hébergeur Docker.
 
 Variables : `PORT` (8787), `HOST` (0.0.0.0), `PUBLIC_URL`, `STUDIO_TOKEN`, `STUDIO_STORAGE` (`file` | `supabase`),
-`SUPABASE_URL`, `SUPABASE_KEY`, `STUDIO_DATA` (dossier `data/`).
+`SUPABASE_URL`, `SUPABASE_KEY`, `STUDIO_DATA` (dossier `data/`), `PEXELS_API_KEY` (photos stock, clé gratuite sur
+https://www.pexels.com/api/ ; sans elle la recherche de photos renvoie une erreur explicite), `STUDIO_MODELS` (dossier du
+modèle de détourage). Les icônes Iconify ne demandent aucune clé.
 
 ## Architecture
 

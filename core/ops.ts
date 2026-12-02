@@ -3,7 +3,7 @@ import { Background, Document, Layer, MAX_LAYERS, type LayerType } from './schem
 import { getCanvasPreset, genericPreset, getTextStylePreset, scaleStyle } from './presets';
 import { childToCanvas, layerBounds } from './geometry';
 
-const LayerInput = z.object({ type: z.enum(['text', 'shape', 'image']) }).passthrough();
+const LayerInput = z.object({ type: z.enum(['text', 'shape', 'image', 'icon']) }).passthrough();
 
 export const Operation = z.discriminatedUnion('op', [
   z.object({
@@ -128,7 +128,7 @@ function applyStyle(index: number, layer: Layer, styleId: string): Layer {
   return parseLayer(index, { ...layer, ...scaleStyle(p.style, layer.fontSize) });
 }
 
-const label = (l: Layer) => (l.type === 'text' ? `« ${l.text.slice(0, 24)} »` : l.name ?? l.id);
+const label = (l: Layer) => (l.type === 'text' ? `« ${l.text.slice(0, 24)} »` : l.type === 'icon' ? l.name ?? l.iconName : l.name ?? l.id);
 
 export function applyOps(input: Document, ops: Operation[]): ApplyResult {
   const doc: Document = structuredClone(input);

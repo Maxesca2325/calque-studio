@@ -14,6 +14,31 @@ const { createApp } = await import('./app');
 const { Client } = await import('@modelcontextprotocol/sdk/client/index.js');
 const { StreamableHTTPClientTransport } = await import('@modelcontextprotocol/sdk/client/streamableHttp.js');
 
+// Pexels and Iconify are simulated: the suite runs offline and without an API key.
+const realFetch = globalThis.fetch;
+const pexelsCalls: { url: string; auth: string | null }[] = [];
+globalThis.fetch = (async (input: string | URL | Request, init?: RequestInit) => {
+  const url = String(input instanceof Request ? input.url : input);
+  if (url.startsWith('https://api.iconify.design/search')) {
+    return new Response(JSON.stringify({ icons: ['ph:phone-bold', 'lucide:phone', 'mdi:phone', 'tabler:phone'] }), { headers: { 'content-type': 'application/json' } });
+  }
+  const svg = /^https:\/\/api\.iconify\.design\/([a-z0-9-]+)\/([a-z0-9-]+)\.svg\?color=%23([0-9a-f]{6})$/.exec(url);
+  if (svg) {
+    if (svg[2] === 'nope') return new Response('404', { status: 404 });
+    return new Response(`<svg xmlns="http://www.w3.org/2000/svg" width="1em" height="1em" viewBox="0 0 24 24"><path fill="#${svg[3]}" d="M2 2h20v20H2z"/></svg>`, { headers: { 'content-type': 'image/svg+xml' } });
+  }
+  if (url.startsWith('https://api.pexels.com/')) {
+    pexelsCalls.push({ url, auth: new Headers(init?.headers).get('authorization') });
+    return new Response(JSON.stringify({ photos: [{ id: 42, width: 4000, height: 3000, url: 'https://www.pexels.com/photo/42/', alt: 'White sneaker', avg_color: '#E0E0E0',
+      photographer: 'Jane Doe', photographer_url: 'https://www.pexels.com/@jane', src: { large2x: 'https://images.pexels.com/photos/42/sneaker.jpeg?w=1880', large: 'x', medium: 'https://images.pexels.com/photos/42/sneaker.jpeg?h=350' } }] }));
+  }
+  if (url.startsWith('https://images.pexels.com/')) {
+    const c = createCanvas(400, 300); const g = c.getContext('2d'); g.fillStyle = '#3a7bd5'; g.fillRect(0, 0, 400, 300);
+    return new Response(new Uint8Array(await c.encode('jpeg')), { headers: { 'content-type': 'image/jpeg' } });
+  }
+  return realFetch(input as string, init);
+}) as typeof fetch;
+
 let server: Server;
 let base = '';
 const rt = createRuntime({ STUDIO_STORAGE: 'file', STUDIO_TOKEN: 'secret', PUBLIC_URL: 'http://test' });
@@ -218,5 +243,62 @@ test('templates, .stak export/import and duplicate keep the whole design', async
   assert.deepEqual(dup.layers, doc.layers);
   const missing = await c.callTool({ name: 'create_from_template', arguments: { template_id: 'nope' } });
   assert.ok(missing.isError && /Unknown template/.test(text(missing)));
+  await c.close();
+});
+
+
+test('stock photos and icons: search, import, add, recolor, render, export, .stak', async () => {
+  const c = await client();
+  const noKey = await c.callTool({ name: 'search_stock_photos', arguments: { query: 'white sneaker' } });
+  assert.ok(noKey.isError && /PEXELS_API_KEY/.test(text(noKey)));
+  process.env.PEXELS_API_KEY = 'test-key';
+  try {
+    const photos = JSON.parse(text(await c.callTool({ name: 'search_stock_photos', arguments: { query: 'white sneaker', orientation: 'landscape', count: 3 } })));
+    assert.deepEqual(Object.keys(photos[0]).sort(), ['alt', 'avg_color', 'height', 'id', 'page_url', 'photographer', 'photographer_url', 'preview_url', 'url', 'width']);
+    assert.equal(pexelsCalls.at(-1)!.auth, 'test-key');
+    assert.match(pexelsCalls.at(-1)!.url, /query=white\+sneaker&per_page=3&orientation=landscape/);
+    const rest = await (await fetch(`${base}/api/stock-photos?q=sneaker&per_page=2`, { headers: { authorization: 'Bearer secret' } })).json();
+    assert.equal(rest[0].photographer, 'Jane Doe');
+
+    const img = JSON.parse(text(await c.callTool({ name: 'import_image', arguments: { url: photos[0].url } })));
+    assert.ok(img.src.startsWith('/assets/') && img.width === 400);
+
+    const id = JSON.parse(text(await c.callTool({ name: 'create_project', arguments: { format: 'instagram_post' } }))).projectId;
+    await c.callTool({ name: 'batch_mutate_layers', arguments: { project_id: id, operations: [
+      { op: 'set_canvas', background: { type: 'solid', color: '#ffffff' } },
+      { op: 'add', layer: { type: 'image', id: 'photo', src: img.src, x: 0, y: 0, width: 400, height: 300 } },
+    ] } });
+    const icons = JSON.parse(text(await c.callTool({ name: 'search_icons', arguments: { query: 'phone', limit: 3 } })));
+    assert.deepEqual(icons, ['lucide:phone', 'mdi:phone', 'tabler:phone']);
+    const added = JSON.parse(text(await c.callTool({ name: 'add_icon', arguments: { project_id: id, icon_name: 'lucide:phone', x: 600, y: 600, size: 200, color: '#ff0000', id: 'tel' } })));
+    assert.deepEqual(added.created, ['tel']);
+    const bad = await c.callTool({ name: 'add_icon', arguments: { project_id: id, icon_name: 'mdi:nope', x: 0, y: 0 } });
+    assert.ok(bad.isError && /not found/.test(text(bad)));
+
+    const pixel = async () => {
+      const prev = await c.callTool({ name: 'render_preview', arguments: { project_id: id, size: 1080 } });
+      const png = Buffer.from((prev.content as { type: string; data?: string }[]).find((x) => x.type === 'image')!.data!, 'base64');
+      const im = await loadImage(png);
+      const k = createCanvas(im.width, im.height); const kg = k.getContext('2d'); kg.drawImage(im, 0, 0);
+      return [...kg.getImageData(700, 700, 1, 1).data.slice(0, 3)];
+    };
+    assert.deepEqual(await pixel(), [255, 0, 0]);
+    await c.callTool({ name: 'batch_mutate_layers', arguments: { project_id: id, operations: [{ op: 'update', id: 'tel', props: { color: '#00ff00' } }] } });
+    assert.deepEqual(await pixel(), [0, 255, 0], 'recolor is visible immediately');
+
+    const exp = JSON.parse(text(await c.callTool({ name: 'export_design', arguments: { project_id: id, format: 'png', scale: 2 } })));
+    assert.equal(exp.errors, 0);
+    assert.equal(exp.width, 2160);
+
+    const svg = await fetch(`${base}/icons/lucide/phone/0000ff.svg`);
+    assert.equal(svg.headers.get('content-type'), 'image/svg+xml; charset=utf-8');
+    assert.match(await svg.text(), /width="256" height="256".*fill="#0000ff"/s);
+
+    const stak = JSON.parse(text(await c.callTool({ name: 'export_stak', arguments: { project_id: id } })));
+    const back = JSON.parse(text(await c.callTool({ name: 'import_stak', arguments: { stak } })));
+    assert.deepEqual((await store.doc(back.projectId)).layers, (await store.doc(id)).layers);
+  } finally {
+    delete process.env.PEXELS_API_KEY;
+  }
   await c.close();
 });

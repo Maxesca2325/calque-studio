@@ -17,6 +17,10 @@ export interface ProjectSummary {
   id: string; name: string; preset: string | null; width: number; height: number;
   layers: number; version: number; updatedAt: string;
 }
+export interface StockPhoto {
+  id: number; alt: string; width: number; height: number; photographer: string; photographer_url: string;
+  page_url: string; avg_color: string; url: string; preview_url: string;
+}
 export interface TemplateEntry {
   id: string; name: string; description?: string; category?: string; tags?: string[];
   format: string | null; width: number; height: number;
@@ -77,6 +81,10 @@ export const api = {
   redo: (id: string) => call<{ ok: boolean }>(`/api/projects/${id}/redo`, { method: 'POST' }),
   issues: (id: string) => call<Issue[]>(`/api/projects/${id}/issues`),
   log: (id: string) => call<Commit[]>(`/api/projects/${id}/log`),
+  stockPhotos: (q: string, orientation?: string) =>
+    call<StockPhoto[]>(`/api/stock-photos?q=${encodeURIComponent(q)}&per_page=12${orientation ? `&orientation=${orientation}` : ''}`),
+  icons: (q: string) => call<string[]>(`/api/icons/search?q=${encodeURIComponent(q)}&limit=36`),
+  importUrl: (url: string) => call<{ src: string; width: number; height: number }>('/api/assets/import-url', { method: 'POST', body: JSON.stringify({ url }) }),
   templates: () => call<TemplateEntry[]>('/api/templates'),
   fromTemplate: (id: string) => call<Document>(`/api/templates/${encodeURIComponent(id)}`, { method: 'POST', body: JSON.stringify({}) }),
   importStak: (stak: unknown) => call<Document>('/api/projects/import', { method: 'POST', body: JSON.stringify(stak) }),

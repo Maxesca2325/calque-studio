@@ -1,6 +1,10 @@
 import { createHash } from 'node:crypto';
 import { loadImage, type Image } from '@napi-rs/canvas';
 import type { FileStorage } from './files';
+import { parseIconSrc } from '../core/icons';
+import { iconSvg, sizedSvg } from './icons';
+
+const ICON_RASTER = 1024;
 import { MIME_BY_EXT } from './files';
 
 // Hosted functions reject request bodies above ~4.5 MB; the editor downsizes photos before upload.
@@ -45,7 +49,8 @@ export class Assets {
 
   async importFromUrl(url: string): Promise<StoredAsset> {
     const u = publicUrl(url);
-    const res = await fetch(u, { signal: AbortSignal.timeout(20000), redirect: 'follow' });
+    // An explicit client name: some image CDNs refuse anonymous requests.
+    const res = await fetch(u, { signal: AbortSignal.timeout(20000), redirect: 'follow', headers: { 'user-agent': 'CalqueStudio/1.0 (image import)', accept: 'image/*' } });
     if (!res.ok) throw new Error(`Download failed: HTTP ${res.status}`);
     if (Number(res.headers.get('content-length') ?? 0) > MAX_ASSET_BYTES) throw new Error('Image too large');
     return this.save(Buffer.from(await res.arrayBuffer()));
@@ -54,7 +59,14 @@ export class Assets {
   /** Loads every asset src into the in-memory cache used by the server renderer. */
   async preload(srcs: string[]) {
     await Promise.all(srcs.map(async (src) => {
-      if (this.images.has(src) || !src.startsWith('/assets/')) return;
+      if (this.images.has(src)) return;
+      const icon = parseIconSrc(src);
+      if (icon) {
+        // Rasterized once, large: icons stay sharp when drawn smaller at any export scale.
+        try { this.images.set(src, await loadImage(Buffer.from(sizedSvg(await iconSvg(icon.prefix, icon.name, icon.color), ICON_RASTER)))); } catch { /* missing_image */ }
+        return;
+      }
+      if (!src.startsWith('/assets/')) return;
       const f = await this.files.get('asset', src.slice('/assets/'.length));
       if (!f) return;
       try { this.images.set(src, await loadImage(f.data)); } catch { /* reported as missing_image */ }

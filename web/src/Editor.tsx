@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react';
-import type { Background, ImageLayer, Layer, ShapeLayer, TextLayer } from '../../core/schema';
+import type { Background, IconLayer, ImageLayer, Layer, ShapeLayer, TextLayer } from '../../core/schema';
 import type { Operation } from '../../core/ops';
 import { api, type Commit, type Meta } from './api';
 import { useProject } from './useProject';
@@ -13,6 +13,7 @@ import {
 } from './panels';
 
 import { CutoutPanel, FadePanel } from './imagePanels';
+import { IconColorPanel, IconsPanel, StockPanel } from './mediaPanels';
 
 const GRID_KEY = 'calque.grid';
 function loadGrid(): GridSettings {
@@ -28,6 +29,7 @@ const TITLES: Record<string, string> = {
   glow: 'Lueur', extrude: '3D', curve: 'Courbe', band: 'Bandeau', spacing: 'Espacement', layer: 'Calque',
   kind: 'Forme', stroke: 'Contour', radius: 'Coins', adjust: 'Ajuster', background: 'Arrière-plan',
   layers: 'Calques et activité', export: 'Exporter', 'add-shape': 'Ajouter une forme',
+  'add-image': 'Ajouter une image', 'add-icon': 'Icônes', 'icon-color': 'Couleur de l’icône',
   mask: 'Masque', crop: 'Recadrer', cutout: 'Détourage', fade: 'Fondu progressif', gradient: 'Dégradé du texte', group: 'Groupe', grid: 'Grille et guides',
 };
 
@@ -140,15 +142,37 @@ export function Editor({ id, meta, onBack }: { id: string; meta: Meta; onBack: (
       } else if (uploadMode.current === 'replace' && selected?.type === 'image') {
         p.update(selected.id, { src: a.src, height: Math.round(selected.width * (a.height / a.width)) });
       } else {
-        const k = Math.min((W * 0.7) / a.width, (H * 0.7) / a.height, 1);
-        const lid = newId('image');
-        commit([{ op: 'add', layer: {
-          type: 'image', id: lid, src: a.src, width: Math.round(a.width * k), height: Math.round(a.height * k),
-          x: Math.round((W - a.width * k) / 2), y: Math.round((H - a.height * k) / 2),
-        } }]);
-        setSelectedId(lid);
+        addImage(a);
       }
     } catch (e) { onError((e as Error).message); }
+  }
+
+  function addImage(a: { src: string; width: number; height: number }, name?: string) {
+    if (!doc) return;
+    const { width: W, height: H } = doc.canvas;
+    const k = Math.min((W * 0.7) / a.width, (H * 0.7) / a.height, 1);
+    const lid = newId('image');
+    commit([{ op: 'add', layer: {
+      type: 'image', id: lid, src: a.src, width: Math.round(a.width * k), height: Math.round(a.height * k),
+      x: Math.round((W - a.width * k) / 2), y: Math.round((H - a.height * k) / 2), ...(name ? { name } : {}),
+    } }]);
+    setSelectedId(lid);
+    setPanel(null);
+  }
+
+  function addIcon(iconName: string) {
+    if (!doc) return;
+    const { width: W, height: H } = doc.canvas;
+    const size = Math.round(Math.min(W, H) * 0.16);
+    const lid = newId('icone');
+    const bg = doc.canvas.background;
+    const dark = bg.type === 'solid' && /^#(?:[0-3][0-9a-f]){3}/i.test(bg.color);
+    commit([{ op: 'add', layer: {
+      type: 'icon', id: lid, iconName, color: dark ? '#ffffff' : '#111111',
+      x: Math.round(W / 2 - size / 2), y: Math.round(H / 2 - size / 2), width: size, height: size,
+    } }]);
+    setSelectedId(lid);
+    setPanel('icon-color');
   }
 
   const pickFile = (mode: typeof uploadMode.current) => { uploadMode.current = mode; fileInput.current?.click(); };
@@ -193,8 +217,8 @@ export function Editor({ id, meta, onBack }: { id: string; meta: Meta; onBack: (
   let tools: Tool[];
   if (!selected) {
     tools = [
-      t('add-text', 'Texte', Icons.text, addText), t('add-image', 'Image', Icons.image, () => pickFile('add')),
-      t('add-shape', 'Forme', Icons.shape), t('background', 'Fond', Icons.background),
+      t('add-text', 'Texte', Icons.text, addText), t('add-image', 'Image', Icons.image),
+      t('add-icon', 'Icônes', Icons.iconLayer), t('add-shape', 'Forme', Icons.shape), t('background', 'Fond', Icons.background),
       t('layers', 'Calques', Icons.layers), t('grid', 'Grille', Icons.grid),
       t('zones', grid.safeZones ? 'Zones ✓' : 'Zones', Icons.zones, () => setGrid({ ...grid, safeZones: !grid.safeZones })),
       t('export', 'Exporter', Icons.export),
@@ -210,6 +234,11 @@ export function Editor({ id, meta, onBack }: { id: string; meta: Meta; onBack: (
       t('color', 'Couleur', Icons.color), t('gradient', 'Dégradé', Icons.gradient), t('outline', 'Contour', Icons.outline), t('shadow', 'Ombre', Icons.shadow),
       t('glow', 'Lueur', Icons.glow), t('extrude', '3D', Icons.cube), t('curve', 'Courbe', Icons.curve),
       t('band', 'Bandeau', Icons.band), t('spacing', 'Espacement', Icons.spacing), t('layer', 'Calque', Icons.layer),
+    ];
+  } else if (selected.type === 'icon') {
+    tools = [
+      t('icon-color', 'Couleur', Icons.color), t('add-icon', 'Changer', Icons.iconLayer), t('shadow', 'Ombre', Icons.shadow),
+      t('layer', 'Calque', Icons.layer),
     ];
   } else if (selected.type === 'shape') {
     tools = [
@@ -236,6 +265,16 @@ export function Editor({ id, meta, onBack }: { id: string; meta: Meta; onBack: (
       <BackgroundPanel doc={doc} swatches={swatches} onUpload={() => pickFile('background')}
         onCommit={(bg: Background) => commit([{ op: 'set_canvas', background: bg }])}
         onPreview={() => undefined} />
+    );
+    if (panel === 'add-image') return (
+      <StockPanel onUpload={() => { setPanel(null); pickFile('add'); }} onError={onError}
+        onPick={async (ph) => addImage(await api.importUrl(ph.url), `Photo ${ph.photographer} (Pexels)`)} />
+    );
+    if (panel === 'add-icon') return (
+      <IconsPanel onPick={(name) => {
+        if (selected?.type === 'icon') { p.update(selected.id, { iconName: name }); setPanel('icon-color'); }
+        else addIcon(name);
+      }} />
     );
     if (panel === 'add-shape') return (
       <div className="row">
@@ -288,6 +327,14 @@ export function Editor({ id, meta, onBack }: { id: string; meta: Meta; onBack: (
         case 'stroke': return <StrokePanel b={b} swatches={swatches} />;
         case 'radius': return <RadiusPanel b={b} />;
         case 'shadow': return <ShadowEditor value={b.layer.shadow} unit={60} swatches={swatches} defaults={{ color: 'rgba(0,0,0,0.45)', blur: 24, x: 0, y: 10 }}
+          onPreview={(s) => b.preview({ shadow: s })} onCommit={(s) => b.commit({ shadow: s })} />;
+      }
+    }
+    if (selected.type === 'icon') {
+      const b = bind(selected as IconLayer);
+      switch (panel) {
+        case 'icon-color': return <IconColorPanel b={b} swatches={swatches} />;
+        case 'shadow': return <ShadowEditor value={b.layer.shadow} unit={40} swatches={swatches} defaults={{ color: 'rgba(0,0,0,0.45)', blur: 16, x: 0, y: 6 }}
           onPreview={(s) => b.preview({ shadow: s })} onCommit={(s) => b.commit({ shadow: s })} />;
       }
     }

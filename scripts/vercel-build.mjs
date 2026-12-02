@@ -71,7 +71,7 @@ writeFileSync(join(fn, '.vc-config.json'), JSON.stringify({
 writeFileSync(join(out, 'config.json'), JSON.stringify({
   version: 3,
   routes: [
-    { src: '^/(api/.*|mcp|assets/.*|exports/.*)$', dest: '/fn?__p=/$1' },
+    { src: '^/(api/.*|mcp|assets/.*|exports/.*|icons/.*)$', dest: '/fn?__p=/$1' },
     { handle: 'filesystem' },
   ],
 }, null, 2));

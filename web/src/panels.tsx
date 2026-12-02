@@ -526,6 +526,7 @@ export const layerName = (l: Layer | ChildLayer): string => l.name ?? (
   l.type === 'text' ? l.text.replace(/\s+/g, ' ').slice(0, 40) || 'Texte vide'
     : l.type === 'image' ? 'Image'
     : l.type === 'group' ? `Groupe (${l.children.length})`
+    : l.type === 'icon' ? `Icône ${l.iconName}`
     : `Forme (${l.shape})`);
 
 export function LayersPanel({ doc, selectedId, onSelect, onUpdate, onOps, projectId }: {

@@ -17,6 +17,9 @@ import { FONTS_DIR, WEB_DIST, safeJoin } from './paths';
 import { SupabaseError } from './supabase';
 import type { Runtime } from './runtime';
 import { StakError, toStak } from '../core/stak';
+import { searchStockPhotos, StockError } from './stock';
+import { IconError, iconSvg, searchIcons, sizedSvg } from './icons';
+import { parseIconSrc } from '../core/icons';
 import { createFromTemplate, duplicateProject, importStak, listTemplates, templateDocument } from './stak';
 
 const MIME: Record<string, string> = {
@@ -109,8 +112,24 @@ export function createHandler(rt: Runtime) {
         mcpUrl: `${publicUrl}/mcp`, realtime: rt.realtime,
       });
     }
-    if (parts[0] === 'assets' && m === 'POST') {
+    if (parts[0] === 'assets' && !parts[1] && m === 'POST') {
       return send(res, 201, await rt.assets.save(await readBody(req, MAX_ASSET_BYTES)));
+    }
+    if (parts[0] === 'assets' && parts[1] === 'import-url' && m === 'POST') {
+      const { url } = z.object({ url: z.string().url() }).parse(await readJson(req));
+      return send(res, 201, await rt.assets.importFromUrl(url));
+    }
+    if (parts[0] === 'stock-photos' && m === 'GET') {
+      const q = z.object({
+        q: z.string().min(1).max(100),
+        orientation: z.enum(['landscape', 'portrait', 'square']).optional(),
+        per_page: z.coerce.number().int().min(1).max(12).optional(),
+      }).parse(Object.fromEntries(url.searchParams));
+      return send(res, 200, await searchStockPhotos(q.q, { orientation: q.orientation, count: q.per_page }));
+    }
+    if (parts[0] === 'icons' && parts[1] === 'search' && m === 'GET') {
+      const q = z.object({ q: z.string().max(80).default(''), limit: z.coerce.number().int().min(1).max(48).default(24) }).parse(Object.fromEntries(url.searchParams));
+      return send(res, 200, await searchIcons(q.q, q.limit));
     }
     if (parts[0] === 'remove-background' && m === 'POST') {
       const { src } = z.object({ src: z.string().startsWith('/assets/') }).parse(await readJson(req));
@@ -199,6 +218,14 @@ export function createHandler(rt: Runtime) {
       if (req.method !== 'GET' && req.method !== 'HEAD') throw new HttpError(405, 'Method not allowed');
       if (p.startsWith('/assets/')) return await serveStored(res, 'asset', p.slice(8));
       if (p.startsWith('/exports/')) return await serveStored(res, 'export', p.slice(9));
+      const icon = parseIconSrc(p);
+      if (icon) {
+        const svg = sizedSvg(await iconSvg(icon.prefix, icon.name, icon.color), 256);
+        res.writeHead(200, { 'content-type': 'image/svg+xml; charset=utf-8', 'cache-control': 'public, max-age=86400', 'x-content-type-options': 'nosniff',
+          'content-security-policy': "default-src 'none'; style-src 'unsafe-inline'" });
+        res.end(svg);
+        return;
+      }
       if (p.startsWith('/fonts/')) {
         if (await serveFile(res, FONTS_DIR, p.slice(7), 'public, max-age=31536000, immutable')) return;
         throw new HttpError(404, 'Not found');
@@ -211,6 +238,8 @@ export function createHandler(rt: Runtime) {
       const status = e instanceof HttpError ? e.status
         : e instanceof NotFoundError ? 404
         : e instanceof ConflictError ? 409
+        : e instanceof StockError ? e.status
+        : e instanceof IconError ? 404
         : e instanceof OpError || e instanceof z.ZodError || e instanceof StakError ? 422
         : e instanceof SupabaseError ? 502
         : 500;

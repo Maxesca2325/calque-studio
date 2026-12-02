@@ -1,4 +1,5 @@
-import type { Background, Document, GroupLayer, ImageLayer, Layer, Paint, ShapeLayer, TextLayer } from './schema';
+import type { Background, Document, GroupLayer, IconLayer, ImageLayer, Layer, Paint, ShapeLayer, TextLayer } from './schema';
+import { iconSrc } from './icons';
 import { layoutText, fontString, transformText, type Ctx, type TextLayout } from './text';
 import { parseColor, mix } from './color';
 import { childToCanvas } from './geometry';
@@ -500,7 +501,19 @@ export function renderLayer(ctx: Ctx, layer: Layer, env: RenderEnv, scale: numbe
   if (layer.type === 'shape') drawShape(ctx, layer, scale);
   else if (layer.type === 'image') drawImageLayer(ctx, layer, env, scale, results.missingImages);
   else if (layer.type === 'group') drawGroup(ctx, layer, env, scale, results);
+  else if (layer.type === 'icon') drawIcon(ctx, layer, env, scale, results.missingImages);
   else drawText(ctx, layer, env, scale, results);
+  ctx.restore();
+}
+
+/** The SVG is drawn into its box ("contain", centered); browsers and Skia rasterize it at the drawn size. */
+function drawIcon(ctx: Ctx, l: IconLayer, env: RenderEnv, scale: number, missing: string[]) {
+  const src = iconSrc(l);
+  const img = env.getImage(src);
+  if (!img) { missing.push(src); drawPlaceholder(ctx, l.width, l.height); return; }
+  ctx.save();
+  applyShadow(ctx, l.shadow, scale);
+  drawImageFit(ctx, img, 'contain', l.width, l.height);
   ctx.restore();
 }
 
@@ -540,7 +553,10 @@ export function renderDocument(ctx: Ctx, doc: Document, env: RenderEnv, opts: Re
 export function imageSources(doc: Document): string[] {
   const out = new Set<string>();
   if (doc.canvas.background.type === 'image') out.add(doc.canvas.background.src);
-  for (const l of flattenLayers(doc.layers)) if (l.type === 'image') out.add(l.src);
+  for (const l of flattenLayers(doc.layers)) {
+    if (l.type === 'image') out.add(l.src);
+    if (l.type === 'icon') out.add(iconSrc(l));
+  }
   return [...out];
 }
 

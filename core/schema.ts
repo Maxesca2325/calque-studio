@@ -141,7 +141,18 @@ export const ImageLayer = z.object({
 });
 export type ImageLayer = z.infer<typeof ImageLayer>;
 
-const ChildLayer = z.discriminatedUnion('type', [TextLayer, ShapeLayer, ImageLayer]);
+export const ICON_NAME = /^[a-z0-9]+(-[a-z0-9]+)*:[a-z0-9]+(-[a-z0-9]+)*$/;
+export const IconLayer = z.object({
+  ...base,
+  type: z.literal('icon'),
+  iconName: z.string().max(120).regex(ICON_NAME, 'iconName: Iconify id "prefix:name", e.g. "mdi:whatsapp" (search_icons)'),
+  color: z.string().regex(/^#([0-9a-f]{3}|[0-9a-f]{6})$/i, 'color: #rgb or #rrggbb').default('#111111')
+    .describe('Replaces the icon\'s single color (multicolor logos keep theirs)'),
+  shadow: Shadow.nullable().default(null),
+});
+export type IconLayer = z.infer<typeof IconLayer>;
+
+const ChildLayer = z.discriminatedUnion('type', [TextLayer, ShapeLayer, ImageLayer, IconLayer]);
 export type ChildLayer = z.infer<typeof ChildLayer>;
 
 export const GroupLayer = z.object({
@@ -151,7 +162,7 @@ export const GroupLayer = z.object({
 });
 export type GroupLayer = z.infer<typeof GroupLayer>;
 
-export const Layer = z.discriminatedUnion('type', [TextLayer, ShapeLayer, ImageLayer, GroupLayer]);
+export const Layer = z.discriminatedUnion('type', [TextLayer, ShapeLayer, ImageLayer, IconLayer, GroupLayer]);
 export type Layer = z.infer<typeof Layer>;
 export type LayerType = Layer['type'];
 

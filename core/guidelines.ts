@@ -10,7 +10,11 @@ Give layers readable ids ("title", "subtitle", "photo", "badge") so later edits 
 Shortcut: list_templates + create_from_template starts from a finished showcase design; then edit its texts/images.
 Before placing text, get_safe_zones gives the exact rectangles hidden by platform UI for this project.
 
-## Photos
+## Photos and icons (fully autonomous, no upload needed)
+- No photo from the user? search_stock_photos (short English keywords) → import_image(url) → image layer → optional
+  remove_background. Prefer a photo whose avg_color/orientation fits the layout.
+- Icons (phone, WhatsApp, location, clock, cart, arrows, stars, brand logos): search_icons → add_icon with a color from
+  the palette. Pair an icon with its text (same height as the text's cap height, 16–24 px gap).
 - Subjects (person, product) look pro cut out: import_image → add the layer → remove_background (original kept in
   originalSrc; restore=true undoes it). Then give the cut-out a soft shadow, or a gradientFade to melt it into the background.
 - Light effects: shapes with radial gradients in blendMode "screen" (glows, light leaks); "multiply" for textures/shadows.

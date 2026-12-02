@@ -56,8 +56,10 @@ export const Icons = {
   cutout: <I><path d="M6 21v-1a6 6 0 0 1 12 0v1" /><circle cx="12" cy="8" r="4" /><path d="M3 3h3M18 3h3M3 3v3M21 3v3" strokeDasharray="2 2" /></I>,
   fade: <I><rect x="4" y="3" width="16" height="18" rx="2" /><path d="M4 13h16M6 16.5h12M8 19.5h8" opacity=".55" /></I>,
   zones: <I><rect x="3" y="3" width="18" height="18" rx="2" /><rect x="7" y="7" width="10" height="10" rx="1" strokeDasharray="2 2" /><path d="M15 21l6-6M18 21l3-3" /></I>,
+  iconLayer: <I><path d="M12 3l2.6 5.6 6 .7-4.5 4.1 1.2 6L12 16.4 6.7 19.4l1.2-6L3.4 9.3l6-.7L12 3z" /></I>,
+  search: <I><circle cx="11" cy="11" r="7" /><path d="M20 20l-4-4" /></I>,
   select: <I><rect x="3" y="3" width="8" height="8" rx="1.5" /><rect x="13" y="13" width="8" height="8" rx="1.5" /><path d="M5 7l1.5 1.5L9 5.5M15 17l1.5 1.5 2.5-3" /></I>,
 };
 
-export const LayerIcon = ({ type }: { type: 'text' | 'shape' | 'image' | 'group' }) =>
-  type === 'text' ? Icons.text : type === 'image' ? Icons.image : type === 'group' ? Icons.group : Icons.shape;
+export const LayerIcon = ({ type }: { type: 'text' | 'shape' | 'image' | 'group' | 'icon' }) =>
+  type === 'text' ? Icons.text : type === 'image' ? Icons.image : type === 'group' ? Icons.group : type === 'icon' ? Icons.iconLayer : Icons.shape;

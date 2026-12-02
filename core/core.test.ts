@@ -154,3 +154,17 @@ test('the five signature text styles exist and use their effects', () => {
   assert.equal(t[3].fontFamily, 'Teko');
   assert.equal(t[4].fontFamily, 'Inter');
 });
+
+test('icon layers validate their Iconify id and hex color, and live in groups', () => {
+  const r = applyOps(blank(), [
+    { op: 'add', layer: { type: 'icon', id: 'wa', iconName: 'simple-icons:whatsapp', color: '#25D366', x: 10, y: 10, width: 64, height: 64 } },
+    { op: 'add', layer: { type: 'text', id: 'num', text: '06 12 34 56 78', x: 90, y: 10, width: 300, height: 64 } },
+    { op: 'group', ids: ['wa', 'num'], groupId: 'contact' },
+  ]);
+  const g = r.doc.layers[0];
+  assert.ok(g.type === 'group' && g.children[0].type === 'icon' && g.children[0].shadow === null);
+  assert.throws(() => applyOps(blank(), [{ op: 'add', layer: { type: 'icon', iconName: 'whatsapp', x: 0, y: 0, width: 10, height: 10 } }]), /iconName/);
+  assert.throws(() => applyOps(blank(), [{ op: 'add', layer: { type: 'icon', iconName: 'mdi:x', color: 'red', x: 0, y: 0, width: 10, height: 10 } }]), /color/);
+  const recolored = applyOps(r.doc, [{ op: 'ungroup', id: 'contact' }, { op: 'update', id: 'wa', props: { color: '#000' } }]).doc;
+  assert.equal(recolored.layers.find((l) => l.id === 'wa')!.type === 'icon' && (recolored.layers[0] as { color: string }).color, '#000');
+});
