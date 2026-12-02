@@ -53,6 +53,7 @@ export const Operation = z.discriminatedUnion('op', [
     op: z.literal('group'),
     ids: z.array(z.string()).min(2).max(50).describe('Layer ids to group (order preserved)'),
     groupId: z.string().optional().describe('Id for the new group layer'),
+    clip: z.boolean().optional().describe('true: the bottom-most grouped layer (a shape) clips the others to its silhouette'),
   }),
   z.object({
     op: z.literal('ungroup'),
@@ -266,6 +267,7 @@ export function applyOps(input: Document, ops: Operation[]): ApplyResult {
         const group = parseLayer(index, {
           type: 'group', id: gid, x: gx, y: gy, width: gw, height: gh,
           children: childLayers, rotation: 0, opacity: 1, visible: true, locked: false, blendMode: 'normal',
+          ...(op.clip !== undefined ? { clip: op.clip } : {}),
         });
         doc.layers.splice(Math.min(minI, doc.layers.length), 0, group);
         created.push(gid);

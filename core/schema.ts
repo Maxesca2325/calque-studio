@@ -108,7 +108,14 @@ export const ShapeLayer = z.object({
     .describe('SVG path data, required when shape is "path". Drawn stretched so its real bounds fill the layer box'),
   fillRule: z.enum(['nonzero', 'evenodd']).default('nonzero').describe('evenodd makes inner sub-paths holes'),
   fill: Paint.nullable().default({ type: 'solid', color: '#ffffff' }),
-  stroke: z.object({ color: Color, width: z.number().min(0).max(200) }).nullable().default(null),
+  stroke: z.object({
+    color: Color,
+    width: z.number().min(0).max(200),
+    lineCap: z.enum(['butt', 'round', 'square']).optional()
+      .describe('Ends of open paths and lines. Absent = "butt" (a "line" shape keeps its round ends)'),
+    lineJoin: z.enum(['miter', 'round', 'bevel']).optional()
+      .describe('Corners. Absent = "round", the look of strokes made before this option existed'),
+  }).nullable().default(null),
   radius: z.number().min(0).max(5000).default(0).describe('Corner radius for rect'),
   shadow: Shadow.nullable().default(null),
 });
@@ -171,6 +178,7 @@ export const GroupLayer = z.object({
   ...base,
   type: z.literal('group'),
   children: z.array(ChildLayer).min(1).max(50).describe('Child layers with positions relative to the group top-left'),
+  clip: z.boolean().optional().describe('true: the first child (bottom-most, a shape other than "line") clips the other children to its silhouette'),
 });
 export type GroupLayer = z.infer<typeof GroupLayer>;
 

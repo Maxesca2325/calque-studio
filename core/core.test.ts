@@ -184,3 +184,14 @@ test('path shapes require valid SVG path data', () => {
     { op: 'update', id: 'g', props: { children: [{ type: 'shape', id: 'a', shape: 'path', x: 0, y: 0, width: 5, height: 5 }] } },
   ]), /d is required/);
 });
+
+test('existing .stak templates gain no clip/lineCap/lineJoin keys and round-trip stably', async () => {
+  const { readdirSync, readFileSync } = await import('node:fs');
+  const { parseStak } = await import('./stak');
+  for (const f of readdirSync('templates').filter((x) => x.endsWith('.stak'))) {
+    const raw = JSON.parse(readFileSync(`templates/${f}`, 'utf8'));
+    const parsed = JSON.stringify(parseStak(raw).document.layers);
+    assert.doesNotMatch(parsed, /"(clip|lineCap|lineJoin)"/, `${f}: no new key written`);
+    assert.equal(JSON.stringify(parseStak(JSON.parse(JSON.stringify(parseStak(raw)))).document.layers), parsed, `${f}: stable round trip`);
+  }
+});

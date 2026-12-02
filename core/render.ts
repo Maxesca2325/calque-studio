@@ -108,7 +108,7 @@ function drawShape(ctx: Ctx, l: ShapeLayer, scale: number) {
   shapePath(ctx, l);
   if (l.shape === 'line') {
     applyShadow(ctx, l.shadow, scale);
-    ctx.lineCap = 'round';
+    ctx.lineCap = l.stroke?.lineCap ?? 'round';
     ctx.lineWidth = l.height;
     ctx.strokeStyle = l.fill ? makePaint(ctx, l.fill, { x: 0, y: 0, w: l.width, h: l.height }) : '#000';
     ctx.stroke();
@@ -122,12 +122,19 @@ function drawShape(ctx: Ctx, l: ShapeLayer, scale: number) {
   } else if (l.shadow && l.stroke) {
     applyShadow(ctx, l.shadow, scale);
   }
-  if (l.stroke && l.stroke.width > 0) {
-    ctx.lineWidth = l.stroke.width;
-    ctx.lineJoin = 'round';
-    ctx.strokeStyle = l.stroke.color;
-    ctx.stroke();
-  }
+  if (l.stroke && l.stroke.width > 0) strokeShape(ctx, l.stroke);
+}
+
+/** Strokes the current path; cap/join stay inside save/restore so they never leak to other layers. */
+function strokeShape(ctx: Ctx, st: NonNullable<ShapeLayer['stroke']>) {
+  ctx.save();
+  ctx.lineWidth = st.width;
+  ctx.lineCap = st.lineCap ?? 'butt';
+  ctx.lineJoin = st.lineJoin ?? 'round';
+  ctx.miterLimit = 10;
+  ctx.strokeStyle = st.color;
+  ctx.stroke();
+  ctx.restore();
 }
 
 function drawImageFit(
@@ -520,8 +527,38 @@ function drawIcon(ctx: Ctx, l: IconLayer, env: RenderEnv, scale: number, missing
 }
 
 function drawGroup(ctx: Ctx, g: GroupLayer, env: RenderEnv, scale: number, results: RenderResult) {
+  const mask = g.children[0];
+  if (g.clip && g.children.length >= 2 && mask.type === 'shape' && mask.shape !== 'line') {
+    drawClippedGroup(ctx, g, mask, env, scale, results);
+    return;
+  }
   for (const child of g.children) {
     if (child.visible) renderLayer(ctx, child, env, scale, results);
+  }
+}
+
+/**
+ * clip: the first child is drawn (fill + shadow), its silhouette clips the other children, then its stroke is
+ * drawn on top so the frame stays crisp. Without fill and stroke it is an invisible mask.
+ */
+function drawClippedGroup(ctx: Ctx, g: GroupLayer, mask: ShapeLayer, env: RenderEnv, scale: number, results: RenderResult) {
+  if (mask.visible && mask.fill) renderLayer(ctx, { ...mask, stroke: null }, env, scale, results);
+  ctx.save();
+  // The path is built in the mask's own frame; the clip region is fixed when clip() runs, so the transform
+  // can be undone first and the other children are drawn in the group frame.
+  ctx.save();
+  ctx.translate(mask.x + mask.width / 2, mask.y + mask.height / 2);
+  if (mask.rotation) ctx.rotate(rad(mask.rotation));
+  ctx.translate(-mask.width / 2, -mask.height / 2);
+  shapePath(ctx, mask);
+  ctx.restore();
+  ctx.clip(mask.shape === 'path' ? mask.fillRule : 'nonzero');
+  for (const child of g.children.slice(1)) {
+    if (child.visible) renderLayer(ctx, child, env, scale, results);
+  }
+  ctx.restore();
+  if (mask.visible && mask.stroke && mask.stroke.width > 0) {
+    renderLayer(ctx, { ...mask, fill: null, shadow: null }, env, scale, results);
   }
 }
 

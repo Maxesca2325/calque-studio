@@ -108,3 +108,80 @@ test('a multi-subpath evenodd path is one path filled once (holes and islands)',
   assert.deepEqual(calls.filter((x) => x.startsWith('fill')), ['fill:evenodd'], 'single fill with the layer fillRule');
   assert.equal(calls.filter((x) => x === 'stroke').length, 1);
 });
+
+function pixels(doc: Document) {
+  const c = createCanvas(200, 200);
+  renderDocument(c.getContext('2d') as unknown as Ctx, doc, env);
+  return c.getContext('2d').getImageData(0, 0, 200, 200).data;
+}
+
+test('stroke lineCap and lineJoin on an open path', () => {
+  // Open zigzag with horizontal ends: ends at (40,160) and (160,160), apex at (100,40); stroke 20 px.
+  const base = { id: 'z', shape: 'path', d: 'M0 100 H30 L50 0 L70 100 H100', x: 40, y: 40, width: 120, height: 120, fill: null };
+  const make = (extra: Record<string, unknown>) => shapeDoc([{ ...base, stroke: { color: '#0000ff', width: 20, ...extra } }]);
+  const butt = make({ lineCap: 'butt', lineJoin: 'miter' });
+  const round = make({ lineCap: 'round', lineJoin: 'round' });
+  // A round cap sticks out by a half circle (radius 10) beyond the end; a butt cap stops at the end.
+  assert.equal(px(butt, 34, 160)[3], 0, 'butt: nothing beyond the end');
+  assert.deepEqual(px(round, 34, 160), [0, 0, 255, 255], 'round: half circle beyond the end');
+  assert.equal(px(round, 28, 160)[3], 0, 'round cap radius is half the stroke width');
+  // Miter keeps a sharp point far above the apex; a round join stays within 10 px of it.
+  assert.deepEqual(px(butt, 100, 25), [0, 0, 255, 255], 'miter point');
+  assert.equal(px(round, 100, 25)[3], 0, 'round join');
+  assert.deepEqual(px(round, 100, 32), [0, 0, 255, 255], 'round join covers its radius');
+  assert.equal(px(make({ lineJoin: 'bevel' }), 100, 30)[3], 0, 'bevel cuts the point');
+  assert.deepEqual(px(make({ lineCap: 'square' }), 34, 160), [0, 0, 255, 255], 'square cap extends too');
+});
+
+const clipDoc = (groupProps: Record<string, unknown> = {}, mask: Record<string, unknown> = {}) => applyOps(shapeDoc([]), [
+  { op: 'add', layer: { type: 'shape', id: 'ecusson', shape: 'path', d: 'M50 0 L100 100 L0 100 Z', x: 20, y: 20, width: 160, height: 160,
+    fill: { type: 'solid', color: '#ffffff' }, stroke: { color: '#0000ff', width: 6 }, ...mask } },
+  { op: 'add', layer: { type: 'shape', id: 'bande', x: 0, y: 0, width: 200, height: 200, fill: { type: 'solid', color: '#ff0000' } } },
+  { op: 'group', ids: ['ecusson', 'bande'], groupId: 'g', clip: true },
+  ...(Object.keys(groupProps).length ? [{ op: 'update' as const, id: 'g', props: groupProps }] : []),
+]).doc;
+
+test('group clip: the first shape clips the others and its stroke stays on top', () => {
+  const doc = clipDoc();
+  const g = doc.layers[0];
+  assert.ok(g.type === 'group' && g.clip === true);
+  assert.deepEqual(px(doc, 100, 140), [255, 0, 0, 255], 'inside the path: the clipped child');
+  assert.equal(px(doc, 30, 40)[3], 0, 'outside the path, inside the rectangle: empty');
+  assert.equal(px(doc, 190, 100)[3], 0, 'outside on the right: empty');
+  // Left edge runs from (100,20) to (20,180): (60,100) is on it.
+  assert.deepEqual(px(doc, 60, 100), [0, 0, 255, 255], 'edge: the mask stroke, drawn over the content');
+  // Same result through group transforms: rotated 180° the triangle points down.
+  const turned = clipDoc({ rotation: 180 });
+  assert.deepEqual(px(turned, 100, 60), [255, 0, 0, 255]);
+  assert.equal(px(turned, 30, 160)[3], 0);
+  // Invisible mask: no fill, no stroke.
+  const ghost = clipDoc({}, { fill: null, stroke: null });
+  assert.deepEqual(px(ghost, 100, 140), [255, 0, 0, 255]);
+  assert.equal(px(ghost, 30, 40)[3], 0);
+  // A rect mask uses its corner radius.
+  const rounded = applyOps(shapeDoc([]), [
+    { op: 'add', layer: { type: 'shape', id: 'm', x: 0, y: 0, width: 200, height: 200, radius: 60, fill: null } },
+    { op: 'add', layer: { type: 'shape', id: 'c', x: 0, y: 0, width: 200, height: 200, fill: { type: 'solid', color: '#00ff00' } } },
+    { op: 'group', ids: ['m', 'c'], clip: true },
+  ]).doc;
+  assert.equal(px(rounded, 4, 4)[3], 0, 'rounded corner cut');
+  assert.deepEqual(px(rounded, 100, 100), [0, 255, 0, 255]);
+});
+
+test('backward compatibility: no clip, no cap/join = exactly the previous rendering and JSON', () => {
+  const noClip = clipDoc({ clip: false });
+  assert.deepEqual(px(noClip, 30, 40), [255, 0, 0, 255], 'without clip the rectangle is not cut');
+  const plain = applyOps(shapeDoc([]), [
+    { op: 'add', layer: { type: 'shape', id: 'a', shape: 'path', d: 'M50 0 L100 100 L0 100 Z', x: 20, y: 20, width: 160, height: 160, fill: null } },
+    { op: 'add', layer: { type: 'shape', id: 'b', x: 0, y: 0, width: 200, height: 200, fill: { type: 'solid', color: '#ff0000' } } },
+    { op: 'group', ids: ['a', 'b'] },
+  ]).doc;
+  assert.ok(!('clip' in plain.layers[0]), 'no clip key written');
+  assert.deepEqual(pixels(plain), pixels(clipDoc({ clip: false }, { fill: null, stroke: null })));
+  // Strokes without cap/join render like before: butt ends, round corners.
+  const old = shapeDoc([{ id: 's', shape: 'star', x: 20, y: 20, width: 160, height: 160, fill: null, stroke: { color: '#000000', width: 12 } }]);
+  const explicit = shapeDoc([{ id: 's', shape: 'star', x: 20, y: 20, width: 160, height: 160, fill: null, stroke: { color: '#000000', width: 12, lineCap: 'butt', lineJoin: 'round' } }]);
+  assert.deepEqual(pixels(old), pixels(explicit));
+  const s = old.layers[0];
+  assert.ok(s.type === 'shape' && s.stroke && !('lineCap' in s.stroke) && !('lineJoin' in s.stroke), 'no cap/join keys written');
+});

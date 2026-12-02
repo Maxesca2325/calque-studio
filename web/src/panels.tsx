@@ -344,6 +344,18 @@ export function StrokePanel({ b, swatches }: { b: Bind<ShapeLayer | ImageLayer>;
         <>
           <ColorField value={s.color} swatches={swatches} onPreview={(c) => set({ color: c }, b.preview)} onCommit={(c) => set({ color: c }, b.commit)} />
           <Slider label="Épaisseur" value={s.width} min={0} max={60} unit="px" onPreview={(v) => set({ width: v }, b.preview)} onCommit={(v) => set({ width: v }, b.commit)} />
+          {b.layer.type === 'shape' && (() => {
+            const st = b.layer.stroke as NonNullable<ShapeLayer['stroke']>;
+            const put = (p: Partial<typeof st>) => b.commit({ stroke: { ...st, ...p } } as Partial<ShapeLayer>);
+            return (
+              <>
+                <Seg label="Bouts" value={st.lineCap ?? 'butt'} onChange={(v) => put({ lineCap: v })}
+                  options={[{ value: 'butt', label: 'Plats' }, { value: 'round', label: 'Ronds' }, { value: 'square', label: 'Carrés' }]} />
+                <Seg label="Angles" value={st.lineJoin ?? 'round'} onChange={(v) => put({ lineJoin: v })}
+                  options={[{ value: 'miter', label: 'Pointus' }, { value: 'round', label: 'Ronds' }, { value: 'bevel', label: 'Coupés' }]} />
+              </>
+            );
+          })()}
         </>
       )}
     </>
@@ -459,6 +471,18 @@ export function GroupPanel({ group, onOps }: { group: GroupLayer; onOps: (ops: O
           <div key={c.id} className="group-item"><span className="ltype"><LayerIcon type={c.type} /></span><span>{layerName(c)}</span></div>
         ))}
       </div>
+      {(() => {
+        const mask = group.children[0];
+        const can = group.children.length >= 2 && mask.type === 'shape' && mask.shape !== 'line';
+        return (
+          <>
+            <Switch label="Découper par la forme du dessous" on={!!group.clip} onChange={(on) => can && onOps([{ op: 'update', id: group.id, props: { clip: on } }])} />
+            <p className="hint">{can
+              ? `Les autres calques sont découpés par la silhouette de « ${layerName(mask)} » (rayures, texture ou photo dans un écusson). Son contour reste par-dessus.`
+              : 'Pour découper, le calque tout en bas du groupe doit être une forme (rectangle, ellipse, triangle, étoile ou tracé).'}</p>
+          </>
+        );
+      })()}
       <button className="btn" onClick={() => onOps([{ op: 'ungroup', id: group.id }])}>{Icons.ungroup}Dégrouper</button>
     </>
   );
