@@ -15,7 +15,13 @@ function SearchBox({ value, placeholder, onChange, onSubmit }: { value: string; 
   );
 }
 
-// ------------------------------------------------------------------ stock photos (Pexels)
+// ------------------------------------------------------------------ stock photos (Unsplash, Pixabay or Pexels)
+
+const SOURCES = {
+  unsplash: { name: 'Unsplash', url: 'https://unsplash.com/?utm_source=calque_studio&utm_medium=referral' },
+  pixabay: { name: 'Pixabay', url: 'https://pixabay.com/' },
+  pexels: { name: 'Pexels', url: 'https://www.pexels.com/' },
+} as const;
 
 export function StockPanel({ onPick, onUpload, onError }: {
   onPick: (p: StockPhoto) => Promise<void>; onUpload: () => void; onError: (m: string) => void;
@@ -24,7 +30,7 @@ export function StockPanel({ onPick, onUpload, onError }: {
   const [orientation, setOrientation] = useState('');
   const [results, setResults] = useState<StockPhoto[] | null>(null);
   const [loading, setLoading] = useState(false);
-  const [adding, setAdding] = useState<number | null>(null);
+  const [adding, setAdding] = useState<string | null>(null);
   const [error, setError] = useState('');
 
   async function search(o = orientation) {
@@ -44,7 +50,7 @@ export function StockPanel({ onPick, onUpload, onError }: {
   return (
     <>
       <button className="btn" style={{ width: '100%' }} onClick={onUpload}>{Icons.image}Depuis mon appareil</button>
-      <h4 className="panel-sub">Photos stock gratuites (Pexels)</h4>
+      <h4 className="panel-sub">Photos stock gratuites</h4>
       <SearchBox value={q} onChange={setQ} onSubmit={() => search()} placeholder="Ex. : sneaker blanche, café, montagne…" />
       <Seg value={orientation} onChange={(v) => { setOrientation(v); if (results) void search(v); }}
         options={[{ value: '', label: 'Toutes' }, { value: 'landscape', label: 'Paysage' }, { value: 'portrait', label: 'Portrait' }, { value: 'square', label: 'Carré' }]} />
@@ -61,7 +67,7 @@ export function StockPanel({ onPick, onUpload, onError }: {
           </button>
         ))}
       </div>
-      {results && <p className="hint">Photos fournies par <a href="https://www.pexels.com" target="_blank" rel="noreferrer">Pexels</a> — libres d’utilisation, créditer le photographe est apprécié.</p>}
+      {results?.[0] && <p className="hint">Photos fournies par <a href={SOURCES[results[0].source].url} target="_blank" rel="noreferrer">{SOURCES[results[0].source].name}</a> — libres d’utilisation, créditer le photographe est apprécié.</p>}
     </>
   );
 }

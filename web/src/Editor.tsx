@@ -268,7 +268,7 @@ export function Editor({ id, meta, onBack }: { id: string; meta: Meta; onBack: (
     );
     if (panel === 'add-image') return (
       <StockPanel onUpload={() => { setPanel(null); pickFile('add'); }} onError={onError}
-        onPick={async (ph) => addImage(await api.importUrl(ph.url), `Photo ${ph.photographer} (Pexels)`)} />
+        onPick={async (ph) => addImage(await api.importUrl(ph.url), `Photo ${ph.photographer} (${ph.source})`)} />
     );
     if (panel === 'add-icon') return (
       <IconsPanel onPick={(name) => {

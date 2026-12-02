@@ -17,7 +17,7 @@ import { FONTS_DIR, WEB_DIST, safeJoin } from './paths';
 import { SupabaseError } from './supabase';
 import type { Runtime } from './runtime';
 import { StakError, toStak } from '../core/stak';
-import { searchStockPhotos, StockError } from './stock';
+import { searchStockPhotos, STOCK_PROVIDERS, StockError } from './stock';
 import { IconError, iconSvg, searchIcons, sizedSvg } from './icons';
 import { parseIconSrc } from '../core/icons';
 import { createFromTemplate, duplicateProject, importStak, listTemplates, templateDocument } from './stak';
@@ -124,8 +124,9 @@ export function createHandler(rt: Runtime) {
         q: z.string().min(1).max(100),
         orientation: z.enum(['landscape', 'portrait', 'square']).optional(),
         per_page: z.coerce.number().int().min(1).max(12).optional(),
+        provider: z.enum(STOCK_PROVIDERS).optional(),
       }).parse(Object.fromEntries(url.searchParams));
-      return send(res, 200, await searchStockPhotos(q.q, { orientation: q.orientation, count: q.per_page }));
+      return send(res, 200, await searchStockPhotos(q.q, { orientation: q.orientation, count: q.per_page, provider: q.provider }));
     }
     if (parts[0] === 'icons' && parts[1] === 'search' && m === 'GET') {
       const q = z.object({ q: z.string().max(80).default(''), limit: z.coerce.number().int().min(1).max(48).default(24) }).parse(Object.fromEntries(url.searchParams));

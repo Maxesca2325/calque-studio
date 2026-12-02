@@ -18,7 +18,7 @@ export interface ProjectSummary {
   layers: number; version: number; updatedAt: string;
 }
 export interface StockPhoto {
-  id: number; alt: string; width: number; height: number; photographer: string; photographer_url: string;
+  id: string; source: 'unsplash' | 'pixabay' | 'pexels'; alt: string; width: number; height: number; photographer: string; photographer_url: string;
   page_url: string; avg_color: string; url: string; preview_url: string;
 }
 export interface TemplateEntry {

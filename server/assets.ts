@@ -3,6 +3,7 @@ import { loadImage, type Image } from '@napi-rs/canvas';
 import type { FileStorage } from './files';
 import { parseIconSrc } from '../core/icons';
 import { iconSvg, sizedSvg } from './icons';
+import { trackStockUse } from './stock';
 
 const ICON_RASTER = 1024;
 import { MIME_BY_EXT } from './files';
@@ -53,7 +54,9 @@ export class Assets {
     const res = await fetch(u, { signal: AbortSignal.timeout(20000), redirect: 'follow', headers: { 'user-agent': 'CalqueStudio/1.0 (image import)', accept: 'image/*' } });
     if (!res.ok) throw new Error(`Download failed: HTTP ${res.status}`);
     if (Number(res.headers.get('content-length') ?? 0) > MAX_ASSET_BYTES) throw new Error('Image too large');
-    return this.save(Buffer.from(await res.arrayBuffer()));
+    const asset = await this.save(Buffer.from(await res.arrayBuffer()));
+    void trackStockUse(url);
+    return asset;
   }
 
   /** Loads every asset src into the in-memory cache used by the server renderer. */

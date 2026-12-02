@@ -32,7 +32,23 @@ globalThis.fetch = (async (input: string | URL | Request, init?: RequestInit) =>
     return new Response(JSON.stringify({ photos: [{ id: 42, width: 4000, height: 3000, url: 'https://www.pexels.com/photo/42/', alt: 'White sneaker', avg_color: '#E0E0E0',
       photographer: 'Jane Doe', photographer_url: 'https://www.pexels.com/@jane', src: { large2x: 'https://images.pexels.com/photos/42/sneaker.jpeg?w=1880', large: 'x', medium: 'https://images.pexels.com/photos/42/sneaker.jpeg?h=350' } }] }));
   }
-  if (url.startsWith('https://images.pexels.com/')) {
+  if (url.startsWith('https://api.unsplash.com/photos/')) {
+    pexelsCalls.push({ url, auth: new Headers(init?.headers).get('authorization') });
+    return new Response('{}');
+  }
+  if (url.startsWith('https://api.unsplash.com/search/photos')) {
+    pexelsCalls.push({ url, auth: new Headers(init?.headers).get('authorization') });
+    return new Response(JSON.stringify({ results: [{ id: 'Ab3x', width: 3000, height: 2000, color: '#D9C8B0', alt_description: 'red sneaker', description: null,
+      urls: { regular: 'https://images.unsplash.com/photo-1?w=1080', small: 'https://images.unsplash.com/photo-1?w=400' },
+      links: { html: 'https://unsplash.com/photos/Ab3x', download_location: 'https://api.unsplash.com/photos/Ab3x/download?ixid=1' },
+      user: { name: 'Ann Lee', links: { html: 'https://unsplash.com/@ann' } } }] }));
+  }
+  if (url.startsWith('https://pixabay.com/api/')) {
+    pexelsCalls.push({ url, auth: null });
+    return new Response(JSON.stringify({ hits: [{ id: 7, pageURL: 'https://pixabay.com/photos/7/', tags: 'coffee, cup', webformatURL: 'https://cdn.pixabay.com/7_640.jpg',
+      largeImageURL: 'https://pixabay.com/get/7_1280.jpg', imageWidth: 4000, imageHeight: 2667, user: 'Bob', user_id: 99 }] }));
+  }
+  if (url.startsWith('https://images.pexels.com/') || url.startsWith('https://images.unsplash.com/') || url.startsWith('https://pixabay.com/get/')) {
     const c = createCanvas(400, 300); const g = c.getContext('2d'); g.fillStyle = '#3a7bd5'; g.fillRect(0, 0, 400, 300);
     return new Response(new Uint8Array(await c.encode('jpeg')), { headers: { 'content-type': 'image/jpeg' } });
   }
@@ -250,11 +266,12 @@ test('templates, .stak export/import and duplicate keep the whole design', async
 test('stock photos and icons: search, import, add, recolor, render, export, .stak', async () => {
   const c = await client();
   const noKey = await c.callTool({ name: 'search_stock_photos', arguments: { query: 'white sneaker' } });
-  assert.ok(noKey.isError && /PEXELS_API_KEY/.test(text(noKey)));
+  assert.ok(noKey.isError && /UNSPLASH_ACCESS_KEY.*PIXABAY_API_KEY.*PEXELS_API_KEY/.test(text(noKey)));
   process.env.PEXELS_API_KEY = 'test-key';
   try {
     const photos = JSON.parse(text(await c.callTool({ name: 'search_stock_photos', arguments: { query: 'white sneaker', orientation: 'landscape', count: 3 } })));
-    assert.deepEqual(Object.keys(photos[0]).sort(), ['alt', 'avg_color', 'height', 'id', 'page_url', 'photographer', 'photographer_url', 'preview_url', 'url', 'width']);
+    assert.deepEqual(Object.keys(photos[0]).sort(), ['alt', 'avg_color', 'height', 'id', 'page_url', 'photographer', 'photographer_url', 'preview_url', 'source', 'url', 'width']);
+    assert.equal(photos[0].source, 'pexels');
     assert.equal(pexelsCalls.at(-1)!.auth, 'test-key');
     assert.match(pexelsCalls.at(-1)!.url, /query=white\+sneaker&per_page=3&orientation=landscape/);
     const rest = await (await fetch(`${base}/api/stock-photos?q=sneaker&per_page=2`, { headers: { authorization: 'Bearer secret' } })).json();
@@ -286,6 +303,32 @@ test('stock photos and icons: search, import, add, recolor, render, export, .sta
     await c.callTool({ name: 'batch_mutate_layers', arguments: { project_id: id, operations: [{ op: 'update', id: 'tel', props: { color: '#00ff00' } }] } });
     assert.deepEqual(await pixel(), [0, 255, 0], 'recolor is visible immediately');
 
+    // Unsplash first, then Pixabay, then Pexels; `provider` forces one; same normalized shape everywhere.
+    process.env.PIXABAY_API_KEY = 'pix-key';
+    process.env.UNSPLASH_ACCESS_KEY = 'uns-key';
+    const un = JSON.parse(text(await c.callTool({ name: 'search_stock_photos', arguments: { query: 'sneaker', orientation: 'square', count: 2 } })));
+    assert.equal(un[0].source, 'unsplash');
+    assert.equal(pexelsCalls.at(-1)!.auth, 'Client-ID uns-key');
+    assert.match(pexelsCalls.at(-1)!.url, /orientation=squarish/);
+    assert.deepEqual([un[0].id, un[0].url, un[0].preview_url, un[0].photographer, un[0].avg_color, un[0].alt],
+      ['Ab3x', 'https://images.unsplash.com/photo-1?w=1080', 'https://images.unsplash.com/photo-1?w=400', 'Ann Lee', '#D9C8B0', 'red sneaker']);
+    const before = pexelsCalls.length;
+    JSON.parse(text(await c.callTool({ name: 'import_image', arguments: { url: un[0].url } })));
+    await new Promise((r) => setTimeout(r, 50));
+    assert.ok(pexelsCalls.slice(before).some((x) => x.url.startsWith('https://api.unsplash.com/photos/Ab3x/download') && x.auth === 'Client-ID uns-key'), 'Unsplash download tracked');
+    const px = JSON.parse(text(await c.callTool({ name: 'search_stock_photos', arguments: { query: 'coffee', orientation: 'landscape', provider: 'pixabay' } })));
+    assert.deepEqual([px[0].source, px[0].id, px[0].url, px[0].preview_url, px[0].alt, px[0].width, px[0].photographer],
+      ['pixabay', '7', 'https://pixabay.com/get/7_1280.jpg', 'https://cdn.pixabay.com/7_640.jpg', 'coffee, cup', 4000, 'Bob']);
+    assert.match(pexelsCalls.at(-1)!.url, /key=pix-key&q=coffee&image_type=photo&safesearch=true&per_page=6&orientation=horizontal/);
+    const pxImg = JSON.parse(text(await c.callTool({ name: 'import_image', arguments: { url: px[0].url } })));
+    assert.ok(pxImg.src.startsWith('/assets/'));
+    delete process.env.UNSPLASH_ACCESS_KEY;
+    const pick = JSON.parse(text(await c.callTool({ name: 'search_stock_photos', arguments: { query: 'coffee' } })));
+    assert.equal(pick[0].source, 'pixabay', 'Pixabay before Pexels');
+    const unset = await c.callTool({ name: 'search_stock_photos', arguments: { query: 'coffee', provider: 'unsplash' } });
+    assert.ok(unset.isError && /UNSPLASH_ACCESS_KEY missing/.test(text(unset)));
+    delete process.env.PIXABAY_API_KEY;
+
     const exp = JSON.parse(text(await c.callTool({ name: 'export_design', arguments: { project_id: id, format: 'png', scale: 2 } })));
     assert.equal(exp.errors, 0);
     assert.equal(exp.width, 2160);
@@ -299,6 +342,8 @@ test('stock photos and icons: search, import, add, recolor, render, export, .sta
     assert.deepEqual((await store.doc(back.projectId)).layers, (await store.doc(id)).layers);
   } finally {
     delete process.env.PEXELS_API_KEY;
+    delete process.env.PIXABAY_API_KEY;
+    delete process.env.UNSPLASH_ACCESS_KEY;
   }
   await c.close();
 });

@@ -16,7 +16,7 @@ import { FONT_CATALOGUE } from './fonts';
 import { StakError, StakFile, toStak } from '../core/stak';
 import { createFromTemplate, importStak, listTemplates } from './stak';
 import { publicUrl as checkPublicUrl } from './assets';
-import { searchStockPhotos, StockError } from './stock';
+import { searchStockPhotos, STOCK_PROVIDERS, StockError } from './stock';
 import { IconError, iconSvg, searchIcons } from './icons';
 
 
@@ -243,14 +243,15 @@ ${LAYER_REFERENCE}`,
 
   server.registerTool('search_stock_photos', {
     title: 'Search stock photos',
-    description: 'Free HD stock photos from Pexels. Use short English keywords (e.g. "white sneaker studio", "happy woman shopping bags", "basketball arena lights"). Then pass the returned url to import_image, add an image layer with its src (keep the width/height ratio), and call remove_background if you want to isolate the subject. Pexels license: free to use, credit appreciated (photographer).',
+    description: 'Free HD stock photos (Unsplash, Pixabay or Pexels — the studio uses whichever is configured). Use short English keywords (e.g. "white sneaker studio", "happy woman shopping bags"). Then pass the returned url to import_image, add an image layer with its src (keep the width/height ratio), and call remove_background if you want to isolate the subject. Each result says its source and photographer: credit them when the design allows.',
     inputSchema: {
       query: z.string().min(1).max(100).describe('Short English keywords'),
       orientation: z.enum(['landscape', 'portrait', 'square']).optional(),
       count: z.number().int().min(1).max(12).default(6),
+      provider: z.enum(STOCK_PROVIDERS).optional().describe('Force one source; default = first configured (unsplash, then pixabay, then pexels)'),
     },
     annotations: { readOnlyHint: true },
-  }, async ({ query, orientation, count }) => guard(async () => json(await searchStockPhotos(query, { orientation, count }))));
+  }, async ({ query, orientation, count, provider }) => guard(async () => json(await searchStockPhotos(query, { orientation, count, provider }))));
 
   server.registerTool('search_icons', {
     title: 'Search icons',
