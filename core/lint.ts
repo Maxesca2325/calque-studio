@@ -1,4 +1,7 @@
-import type { Document, TextLayer } from './schema';
+import type { Document, Layer, Paint, TextLayer } from './schema';
+import { isEmptyPath } from './path';
+
+type FlatLayer = Exclude<Layer, { type: 'group' }>;
 import type { TextLayout } from './text';
 import { getCanvasPreset, genericPreset, type Rect } from './presets';
 import { contrastRatio, paintColors, parseColor, type RGBA } from './color';
@@ -19,6 +22,31 @@ export interface LintDeps {
   /** Colors of the composited design behind `rect`, rendered without layer `id`. */
   sampleBehind(id: string, rect: Rect): RGBA[];
   knownFonts: Map<string, number[]>;
+  /** How many pixels the layer changes over what is stacked below it (low resolution). Optional: skipped if absent. */
+  drawnPixels?(id: string): number;
+}
+
+const invisiblePaint = (p: Paint | null) => !p || paintColors(p).every((c) => c.a <= 0.01);
+const inkless = (color: string) => parseColor(color).a <= 0.01;
+
+/**
+ * Why a visible layer would not show at all, or null. Reasons are cheap checks first (opacity, empty shape,
+ * empty path, off canvas); the pixel test (draws nothing over what is below it) runs only when they pass.
+ */
+function invisibility(l: FlatLayer, W: number, H: number, deps: LintDeps): string | null {
+  if (l.opacity <= 0.01) return `opacité ${l.opacity} : le calque ne se voit pas.`;
+  if (!(l.width > 0) || !(l.height > 0)) return 'largeur ou hauteur nulle.';
+  if (l.type === 'shape') {
+    if (l.shape === 'path' && (!l.d || isEmptyPath(l.d))) return 'tracé "d" vide : rien à dessiner.';
+    const stroked = !!l.stroke && l.stroke.width > 0 && !inkless(l.stroke.color);
+    if (l.shape !== 'line' && invisiblePaint(l.fill) && !stroked) return 'forme sans remplissage ni contour visible (fill null ou transparent, stroke absent).';
+  }
+  const b = layerBounds(l);
+  if (b.x + b.width <= 0 || b.y + b.height <= 0 || b.x >= W || b.y >= H) return 'entièrement hors du canevas.';
+  if (l.type !== 'text' && deps.drawnPixels && deps.drawnPixels(l.id) === 0) {
+    return 'ne change aucun pixel : même couleur que ce qui est dessous, ou transparent.';
+  }
+  return null;
 }
 
 const pct = (values: number[], p: number) => {
@@ -140,13 +168,23 @@ export function lintDocument(doc: Document, deps: LintDeps): Issue[] {
       message: `Hiérarchie faible : le texte principal (${sizes[0]}px) devrait être nettement plus grand que le suivant (${sizes[1]}px), idéalement ≥ 2×.` });
   }
 
+  // Invisible layers, group children included. A clip group's first child with no fill and no stroke is a
+  // deliberate invisible mask: never reported.
+  const masks = new Set<string>();
   for (const l of doc.layers) {
-    if (!l.visible || l.type === 'text') continue;
-    const b = layerBounds(l);
-    const covers = b.width * b.height >= 0.9 * W * H;
-    if (!covers && (b.x + b.width < 0 || b.y + b.height < 0 || b.x > W || b.y > H)) {
-      issues.push({ severity: 'warning', code: 'invisible', layerId: l.id, message: 'Calque entièrement hors du canevas.' });
+    const m = l.type === 'group' ? l.children[0] : null;
+    if (l.type === 'group' && l.clip && l.children.length >= 2 && m?.type === 'shape' && m.shape !== 'line' && m.fill === null && m.stroke === null) masks.add(m.id);
+  }
+  for (const l of doc.layers) {
+    if (!l.visible) continue;
+    if (l.type === 'group' && l.opacity <= 0.01) {
+      issues.push({ severity: 'error', code: 'invisible_layer', layerId: l.id, message: `Groupe invisible : opacité ${l.opacity}.` });
     }
+  }
+  for (const l of flattenLayers(doc.layers)) {
+    if (!l.visible || masks.has(l.id)) continue;
+    const why = invisibility(l, W, H, deps);
+    if (why) issues.push({ severity: 'error', code: 'invisible_layer', layerId: l.id, message: `Calque invisible : ${why} Rends-le visible ou supprime-le.` });
   }
 
   if (!texts.length && !doc.layers.length) issues.push({ severity: 'hint', code: 'empty', message: 'Le design est vide.' });

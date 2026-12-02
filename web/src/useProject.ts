@@ -2,6 +2,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import type { Document, Layer } from '../../core/schema';
 import { applyOps, type Operation } from '../../core/ops';
 import { api, type Commit, type DocEvent, type Realtime } from './api';
+import { checkVersion, registerPending } from './version';
 
 interface Pending { ops: Operation[]; version?: number }
 
@@ -48,9 +49,23 @@ export function useProject(id: string, realtime: Realtime, onAgentCommit: (c: Co
     };
   }, [base, transient]);
 
+  const pendingRef = useRef(0);
+  pendingRef.current = pending.length;
+  useEffect(() => registerPending(() => pendingRef.current), []);
+
   const commit = useCallback((ops: Operation[]) => {
     if (!base) return;
-    try { applyOps(base, ops); } catch (e) { onError((e as Error).message); return; }
+    try { applyOps(base, ops); } catch (e) {
+      // An outdated tab may not know layer kinds the server accepts (e.g. a newer shape): the server is the
+      // authority, so send it and let the version check offer a reload instead of blocking the user.
+      const message = (e as Error).message;
+      void checkVersion(false).then((stale) => {
+        if (!stale) { onError(message); return; }
+        // Saved first, then the up-to-date editor is loaded (it shows the change).
+        api.ops(id, ops).then(() => { if (pendingRef.current === 0) location.reload(); }, (err) => onError(err.message));
+      });
+      return;
+    }
     const item: Pending = { ops };
     setPending((p) => [...p, item]);
     setTransient(null);

@@ -378,3 +378,66 @@ test('render_preview draws a path shape inside its box with gradient, stroke and
   assert.ok(badStak.isError);
   await c.close();
 });
+
+
+const BAR = 'M10 10 H90 V90 H10 Z';
+test('repro: a group of 3 paths + 2 texts toggles visibility without validation errors and draws its paths', async () => {
+  const c = await client();
+  const id = JSON.parse(text(await c.callTool({ name: 'create_project', arguments: { format: 'instagram_post' } }))).projectId;
+  const ok = (r: unknown) => { assert.ok(!(r as { isError?: boolean }).isError, text(r)); return JSON.parse(text(r)); };
+  ok(await c.callTool({ name: 'batch_mutate_layers', arguments: { project_id: id, operations: [
+    { op: 'set_canvas', background: { type: 'solid', color: '#ffffff' } },
+    { op: 'add', layer: { type: 'shape', id: 'Symbol_Left', shape: 'path', d: BAR, x: 100, y: 300, width: 200, height: 200, fill: { type: 'solid', color: '#ff0000' } } },
+    { op: 'add', layer: { type: 'shape', id: 'Symbol_Core', shape: 'path', d: 'M50 0 L100 100 L0 100 Z', x: 440, y: 300, width: 200, height: 200, fill: { type: 'solid', color: '#00aa00' }, stroke: { color: '#003300', width: 4, lineJoin: 'miter' } } },
+    { op: 'add', layer: { type: 'shape', id: 'Symbol_Right', shape: 'path', fillRule: 'evenodd', d: 'M0 0 H100 V100 H0 Z M30 30 H70 V70 H30 Z', x: 780, y: 300, width: 200, height: 200, fill: { type: 'solid', color: '#0000ff' } } },
+    { op: 'add', layer: { type: 'text', id: 'Brand', text: 'MARQUE', x: 100, y: 120, width: 880, height: 140, fontSize: 110, fill: { type: 'solid', color: '#111111' } } },
+    { op: 'add', layer: { type: 'text', id: 'Tagline', text: 'Depuis 2026', x: 100, y: 560, width: 880, height: 90, fontSize: 60, fill: { type: 'solid', color: '#111111' } } },
+    { op: 'group', ids: ['Symbol_Left', 'Symbol_Core', 'Symbol_Right', 'Brand', 'Tagline'], groupId: 'logo' },
+  ] } }));
+  for (const props of [{ visible: false }, { visible: true }, { locked: true }, { locked: false }, { clip: false }, { rotation: 0, opacity: 1 }]) {
+    ok(await c.callTool({ name: 'batch_mutate_layers', arguments: { project_id: id, operations: [{ op: 'update', id: 'logo', props }] } }));
+  }
+  ok(await c.callTool({ name: 'batch_mutate_layers', arguments: { project_id: id, operations: [{ op: 'move', id: 'logo', to: 'back' }, { op: 'duplicate', id: 'logo', newId: 'logo2', dx: 0, dy: 2000 }, { op: 'remove', id: 'logo2' }] } }));
+  const rest = await fetch(`${base}/api/projects/${id}/ops`, { method: 'POST', headers: { authorization: 'Bearer secret', 'content-type': 'application/json' },
+    body: JSON.stringify({ ops: [{ op: 'update', id: 'logo', props: { visible: false } }, { op: 'update', id: 'logo', props: { visible: true } }] }) });
+  assert.equal(rest.status, 200);
+  const prev = await c.callTool({ name: 'render_preview', arguments: { project_id: id, size: 1080 } });
+  const im = await loadImage(Buffer.from((prev.content as { type: string; data?: string }[]).find((x) => x.type === 'image')!.data!, 'base64'));
+  const k = createCanvas(im.width, im.height); const kg = k.getContext('2d'); kg.drawImage(im, 0, 0);
+  const at = (x: number, y: number) => [...kg.getImageData(x, y, 1, 1).data.slice(0, 3)];
+  assert.deepEqual(at(200, 400), [255, 0, 0], 'Symbol_Left drawn');
+  assert.deepEqual(at(540, 450), [0, 170, 0], 'Symbol_Core drawn');
+  assert.deepEqual(at(800, 400), [0, 0, 255], 'Symbol_Right drawn');
+  assert.deepEqual(at(880, 400), [255, 255, 255], 'Symbol_Right hole (evenodd)');
+  const issues = JSON.parse(text(prev)).issues as { code: string }[];
+  assert.ok(!issues.some((i) => i.code === 'invisible_layer'), JSON.stringify(issues));
+  const stak = JSON.parse(text(await c.callTool({ name: 'export_stak', arguments: { project_id: id } })));
+  ok(await c.callTool({ name: 'import_stak', arguments: { stak } }));
+  await c.close();
+});
+
+test('render_preview reports invisible_layer, also inside groups, but never on a deliberate clip mask', async () => {
+  const c = await client();
+  const id = JSON.parse(text(await c.callTool({ name: 'create_project', arguments: { format: 'instagram_post' } }))).projectId;
+  await c.callTool({ name: 'batch_mutate_layers', arguments: { project_id: id, operations: [
+    { op: 'set_canvas', background: { type: 'solid', color: '#ffffff' } },
+    { op: 'add', layer: { type: 'shape', id: 'empty_path', shape: 'path', d: BAR, x: 100, y: 100, width: 200, height: 200, fill: null } },
+    { op: 'add', layer: { type: 'shape', id: 'far_away', shape: 'path', d: BAR, x: 2000, y: 100, width: 200, height: 200, fill: { type: 'solid', color: '#ff0000' } } },
+    { op: 'add', layer: { type: 'shape', id: 'ghost', x: 100, y: 400, width: 200, height: 200, opacity: 0 } },
+    { op: 'add', layer: { type: 'shape', id: 'same_as_bg', x: 400, y: 400, width: 200, height: 200, fill: { type: 'solid', color: '#ffffff' } } },
+    { op: 'add', layer: { type: 'shape', id: 'clear_fill', shape: 'ellipse', x: 700, y: 400, width: 200, height: 200, fill: { type: 'solid', color: 'rgba(255,0,0,0)' } } },
+    { op: 'add', layer: { type: 'shape', id: 'ok_shape', x: 700, y: 100, width: 200, height: 200, fill: { type: 'solid', color: '#222222' } } },
+    { op: 'add', layer: { type: 'icon', id: 'ok_icon', iconName: 'lucide:phone', color: '#ff0000', x: 900, y: 900, width: 60, height: 60 } },
+    { op: 'add', layer: { type: 'shape', id: 'mask', shape: 'path', d: 'M50 0 L100 100 L0 100 Z', x: 100, y: 700, width: 300, height: 300, fill: null, stroke: null } },
+    { op: 'add', layer: { type: 'shape', id: 'stripes', x: 100, y: 700, width: 300, height: 300, fill: { type: 'solid', color: '#ff8800' } } },
+    { op: 'group', ids: ['mask', 'stripes'], groupId: 'crest', clip: true },
+    { op: 'add', layer: { type: 'shape', id: 'inner_bad', shape: 'path', d: BAR, x: 500, y: 700, width: 100, height: 100, fill: null } },
+    { op: 'add', layer: { type: 'shape', id: 'inner_ok', shape: 'path', d: BAR, x: 650, y: 700, width: 100, height: 100, fill: { type: 'solid', color: '#0000ff' } } },
+    { op: 'group', ids: ['inner_bad', 'inner_ok'], groupId: 'pair' },
+  ] } });
+  const prev = await c.callTool({ name: 'render_preview', arguments: { project_id: id, size: 512 } });
+  const found = (JSON.parse(text(prev)).issues as { code: string; layerId?: string; severity: string }[]).filter((i) => i.code === 'invisible_layer');
+  assert.ok(found.every((i) => i.severity === 'error'));
+  assert.deepEqual(found.map((i) => i.layerId).sort(), ['clear_fill', 'empty_path', 'far_away', 'ghost', 'inner_bad', 'same_as_bg']);
+  await c.close();
+});

@@ -185,3 +185,23 @@ test('backward compatibility: no clip, no cap/join = exactly the previous render
   const s = old.layers[0];
   assert.ok(s.type === 'shape' && s.stroke && !('lineCap' in s.stroke) && !('lineJoin' in s.stroke), 'no cap/join keys written');
 });
+
+test('a strictly vertical (or horizontal, or single-point) path draws without NaN', () => {
+  const coords: number[] = [];
+  const c = createCanvas(200, 200);
+  const ctx = c.getContext('2d') as unknown as Record<string, unknown>;
+  for (const m of ['moveTo', 'lineTo']) {
+    const orig = (ctx[m] as (...a: number[]) => unknown).bind(ctx);
+    ctx[m] = (...a: number[]) => { coords.push(...a); return orig(...a); };
+  }
+  const v = shapeDoc([{ id: 'v', shape: 'path', d: 'M 50 0 L 50 100', x: 20, y: 20, width: 100, height: 160, fill: null, stroke: { color: '#ff0000', width: 8 } }]);
+  renderDocument(ctx as unknown as Ctx, v, env, { drawBackground: false });
+  assert.ok(coords.length && coords.every(Number.isFinite), `finite coordinates: ${coords}`);
+  assert.deepEqual(coords, [50, 0, 50, 160], 'centered on x + width / 2, stretched on y');
+  assert.deepEqual(px(v, 70, 100), [255, 0, 0, 255]);
+  assert.equal(px(v, 40, 100)[3], 0);
+  const h = shapeDoc([{ id: 'h', shape: 'path', d: 'M 0 50 L 100 50', x: 20, y: 20, width: 160, height: 100, fill: null, stroke: { color: '#ff0000', width: 8 } }]);
+  assert.deepEqual(px(h, 100, 70), [255, 0, 0, 255]);
+  const dot = shapeDoc([{ id: 'd', shape: 'path', d: 'M 10 10 Z', x: 20, y: 20, width: 50, height: 50, fill: { type: 'solid', color: '#ff0000' } }]);
+  assert.doesNotThrow(() => px(dot, 45, 45));
+});

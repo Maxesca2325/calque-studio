@@ -14,6 +14,7 @@ import {
 
 import { CutoutPanel, FadePanel } from './imagePanels';
 import { IconColorPanel, IconsPanel, StockPanel } from './mediaPanels';
+import { onStale } from './version';
 
 const GRID_KEY = 'calque.grid';
 function loadGrid(): GridSettings {
@@ -79,6 +80,10 @@ export function Editor({ id, meta, onBack }: { id: string; meta: Meta; onBack: (
     }, 7000);
   }, [toast]);
   const onError = useCallback((m: string) => toast({ kind: 'error', text: m }), [toast]);
+  useEffect(() => onStale(() => toast({
+    kind: 'info', text: <><b>Nouvelle version de l’éditeur</b> — recharge pour voir tous les calques.</>,
+    action: { label: 'Recharger', run: () => location.reload() },
+  }, 600000)), [toast]);
 
   const p = useProject(id, meta.realtime, onAgent, onError);
   undoRef.current = p.undo;

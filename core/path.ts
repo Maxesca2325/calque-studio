@@ -151,6 +151,14 @@ export function parsePath(d: string): { segs: Seg[]; bounds: Bounds } {
   return res;
 }
 
+/** Path that would draw nothing: no area and no length (e.g. "M10 10 Z"). */
+export function isEmptyPath(d: string) {
+  try {
+    const { bounds: b } = parsePath(d);
+    return !(b.width > 1e-9) && !(b.height > 1e-9);
+  } catch { return true; }
+}
+
 /** Exact bounds: endpoints plus the extrema of every cubic (roots of its derivative). */
 function boundsOf(segs: Seg[]): Bounds {
   let minX = Infinity, minY = Infinity, maxX = -Infinity, maxY = -Infinity;
@@ -196,11 +204,15 @@ interface PathSink {
  * A flat path (zero width or height) is centered on that axis instead of stretched.
  */
 export function tracePath(ctx: PathSink, d: string, w: number, h: number) {
-  const { segs, bounds: b } = parsePath(d);
-  const kx = b.width > 1e-9 ? w / b.width : 1;
-  const ky = b.height > 1e-9 ? h / b.height : 1;
-  const ox = b.width > 1e-9 ? -b.x * kx : w / 2 - b.x;
-  const oy = b.height > 1e-9 ? -b.y * ky : h / 2 - b.y;
+  const { segs, bounds } = parsePath(d);
+  const fin = (v: number) => (Number.isFinite(v) ? v : 0);
+  const b = { x: fin(bounds.x), y: fin(bounds.y), width: fin(bounds.width), height: fin(bounds.height) };
+  // Flat on an axis (vertical or horizontal line, or a single point): centered on that axis, never divided by 0.
+  const flatX = !(b.width > 1e-9), flatY = !(b.height > 1e-9);
+  const kx = flatX ? 1 : w / b.width;
+  const ky = flatY ? 1 : h / b.height;
+  const ox = flatX ? w / 2 - b.x : -b.x * kx;
+  const oy = flatY ? h / 2 - b.y : -b.y * ky;
   const X = (v: number) => ox + v * kx;
   const Y = (v: number) => oy + v * ky;
   ctx.beginPath();
