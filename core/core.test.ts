@@ -168,3 +168,19 @@ test('icon layers validate their Iconify id and hex color, and live in groups', 
   const recolored = applyOps(r.doc, [{ op: 'ungroup', id: 'contact' }, { op: 'update', id: 'wa', props: { color: '#000' } }]).doc;
   assert.equal(recolored.layers.find((l) => l.id === 'wa')!.type === 'icon' && (recolored.layers[0] as { color: string }).color, '#000');
 });
+
+test('path shapes require valid SVG path data', () => {
+  const ok = applyOps(blank(), [{ op: 'add', layer: { type: 'shape', id: 'p', shape: 'path', d: 'M0 0 L100 0 L50 100 Z', x: 0, y: 0, width: 100, height: 100 } }]);
+  const p = ok.doc.layers[0];
+  assert.ok(p.type === 'shape' && p.fillRule === 'nonzero');
+  assert.throws(() => applyOps(blank(), [{ op: 'add', layer: { type: 'shape', shape: 'path', x: 0, y: 0, width: 10, height: 10 } }]), /d is required/);
+  assert.throws(() => applyOps(blank(), [{ op: 'add', layer: { type: 'shape', shape: 'path', d: 'M0 0 L<x>', x: 0, y: 0, width: 10, height: 10 } }]), /d: only SVG path/);
+  assert.throws(() => applyOps(blank(), [{ op: 'add', layer: { type: 'shape', shape: 'path', d: 'L0 0 L5 5', x: 0, y: 0, width: 10, height: 10 } }]), /not a valid SVG path/);
+  assert.throws(() => applyOps(ok.doc, [{ op: 'update', id: 'p', props: { d: undefined } }]), /d is required/);
+  assert.throws(() => applyOps(blank(), [
+    { op: 'add', layer: { type: 'shape', id: 'a', x: 0, y: 0, width: 10, height: 10 } },
+    { op: 'add', layer: { type: 'shape', id: 'b', x: 0, y: 0, width: 10, height: 10 } },
+    { op: 'group', ids: ['a', 'b'], groupId: 'g' },
+    { op: 'update', id: 'g', props: { children: [{ type: 'shape', id: 'a', shape: 'path', x: 0, y: 0, width: 5, height: 5 }] } },
+  ]), /d is required/);
+});

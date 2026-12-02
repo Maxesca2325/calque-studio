@@ -9,7 +9,7 @@ import { Icons } from './icons';
 import {
   AdjustPanel, BackgroundPanel, BandPanel, CropPanel, DEFAULT_GRID, ExportPanel, ExtrudePanel, FontPanel, GlowPanel,
   GradientTextPanel, GridPanel, GroupPanel, LayerPanel, LayersPanel, MaskPanel, OutlinePanel, PaintEditor, RadiusPanel,
-  ShadowEditor, ShapeKindPanel, SpacingPanel, StrokePanel, StylesPanel, TextPanel, swatchesFrom, type Bind, type GridSettings,
+  ShadowEditor, ShapeKindPanel, SpacingPanel, StrokePanel, StylesPanel, TextPanel, PATH_PRESETS, swatchesFrom, type Bind, type GridSettings,
 } from './panels';
 
 import { CutoutPanel, FadePanel } from './imagePanels';
@@ -119,7 +119,7 @@ export function Editor({ id, meta, onBack }: { id: string; meta: Meta; onBack: (
     setPanel('text');
   }
 
-  function addShape(shape: ShapeLayer['shape']) {
+  function addShape(shape: ShapeLayer['shape'], d?: string, fillRule?: 'evenodd') {
     if (!doc) return;
     const { width: W, height: H } = doc.canvas;
     const s = Math.round(Math.min(W, H) * 0.3);
@@ -127,6 +127,7 @@ export function Editor({ id, meta, onBack }: { id: string; meta: Meta; onBack: (
     commit([{ op: 'add', layer: {
       type: 'shape', id: lid, shape, x: Math.round(W / 2 - s / 2), y: Math.round(H / 2 - (shape === 'line' ? 6 : s / 2)),
       width: shape === 'line' ? s * 2 : s, height: shape === 'line' ? 12 : s, fill: { type: 'solid', color: '#ffd400' },
+      ...(d ? { d, fillRule: fillRule ?? 'nonzero' } : {}),
     } }]);
     setSelectedId(lid);
     setPanel('color');
@@ -281,6 +282,11 @@ export function Editor({ id, meta, onBack }: { id: string; meta: Meta; onBack: (
         {(['rect', 'ellipse', 'triangle', 'star', 'line'] as const).map((s) => (
           <button key={s} className="btn" style={{ fontSize: 22, width: 64, height: 64 }} onClick={() => addShape(s)} aria-label={s}>
             {{ rect: '▭', ellipse: '◯', triangle: '△', star: '☆', line: '—' }[s]}
+          </button>
+        ))}
+        {PATH_PRESETS.map((pp) => (
+          <button key={pp.id} className="btn path-btn" style={{ width: 64, height: 64 }} onClick={() => addShape('path', pp.d, pp.fillRule)} aria-label={pp.label} title={pp.label}>
+            <svg viewBox="0 0 100 100"><path d={pp.d} fillRule={pp.fillRule} /></svg>
           </button>
         ))}
       </div>

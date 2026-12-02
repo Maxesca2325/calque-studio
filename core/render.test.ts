@@ -48,3 +48,40 @@ test('moving an image reuses its processed composite (no filter recomputed)', ()
   alphaAt(edited, 0, 0);
   assert.equal(created, before + 1, 'a filter change rebuilds once');
 });
+
+const shapeDoc = (layers: Record<string, unknown>[]) => applyOps({
+  schemaVersion: SCHEMA_VERSION, id: 's', name: 's', preset: null, version: 0, createdAt: '', updatedAt: '',
+  canvas: { width: 200, height: 200, background: { type: 'solid', color: 'transparent' } }, layers: [],
+}, layers.map((layer) => ({ op: 'add' as const, layer: { type: 'shape' as const, ...layer } }))).doc;
+
+function px(doc: Document, x: number, y: number) {
+  const c = createCanvas(200, 200);
+  renderDocument(c.getContext('2d') as unknown as Ctx, doc, env);
+  return [...c.getContext("2d").getImageData(x, y, 1, 1).data];
+}
+
+test('path shapes fill exactly their box, whatever the coordinates of d', () => {
+  // A square drawn at 1000..1010: its real bounds are stretched onto x 20..120, y 50..150.
+  const doc = shapeDoc([{ id: 'p', shape: 'path', d: 'M1000 1000 h10 v10 h-10 Z', x: 20, y: 50, width: 100, height: 100, fill: { type: 'solid', color: '#ff0000' } }]);
+  assert.deepEqual(px(doc, 21, 51), [255, 0, 0, 255]);
+  assert.deepEqual(px(doc, 119, 149), [255, 0, 0, 255]);
+  assert.equal(px(doc, 18, 100)[3], 0);
+  assert.equal(px(doc, 122, 100)[3], 0);
+  assert.equal(px(doc, 70, 152)[3], 0);
+});
+
+test('evenodd paths have holes, strokes are not stretched, other shapes are unchanged', () => {
+  const ring = shapeDoc([{ id: 'r', shape: 'path', fillRule: 'evenodd', x: 0, y: 0, width: 200, height: 200, fill: { type: 'solid', color: '#00ff00' },
+    d: 'M0 0 H100 V100 H0 Z M25 25 H75 V75 H25 Z' }]);
+  assert.equal(px(ring, 100, 100)[3], 0, 'hole');
+  assert.deepEqual(px(ring, 20, 100), [0, 255, 0, 255]);
+  const nz = applyOps(ring, [{ op: 'update', id: 'r', props: { fillRule: 'nonzero' } }]).doc;
+  assert.deepEqual(px(nz, 100, 100), [0, 255, 0, 255], 'nonzero fills the inner square');
+  // A 10× horizontal stretch keeps a 4 px stroke 4 px wide on the vertical edges.
+  const line = shapeDoc([{ id: 'l', shape: 'path', d: 'M0 0 H10 V10 H0 Z', x: 40, y: 40, width: 120, height: 120, fill: null, stroke: { color: '#0000ff', width: 4 } }]);
+  assert.deepEqual(px(line, 40, 100), [0, 0, 255, 255]);
+  assert.equal(px(line, 44, 100)[3], 0);
+  const rect = shapeDoc([{ id: 'r', shape: 'rect', x: 10, y: 10, width: 50, height: 50, fill: { type: 'solid', color: '#123456' } }]);
+  assert.deepEqual(px(rect, 30, 30), [0x12, 0x34, 0x56, 255]);
+  assert.equal(px(rect, 65, 30)[3], 0);
+});

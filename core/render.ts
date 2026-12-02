@@ -1,5 +1,6 @@
 import type { Background, Document, GroupLayer, IconLayer, ImageLayer, Layer, Paint, ShapeLayer, TextLayer } from './schema';
 import { iconSrc } from './icons';
+import { tracePath } from './path';
 import { layoutText, fontString, transformText, type Ctx, type TextLayout } from './text';
 import { parseColor, mix } from './color';
 import { childToCanvas } from './geometry';
@@ -84,6 +85,7 @@ function shapePath(ctx: Ctx, l: ShapeLayer) {
       break;
     }
     case 'line': ctx.beginPath(); ctx.moveTo(0, h / 2); ctx.lineTo(w, h / 2); break;
+    case 'path': if (l.d) tracePath(ctx, l.d, w, h); else ctx.beginPath(); break;
   }
 }
 
@@ -115,7 +117,7 @@ function drawShape(ctx: Ctx, l: ShapeLayer, scale: number) {
   if (l.fill) {
     applyShadow(ctx, l.shadow, scale);
     ctx.fillStyle = makePaint(ctx, l.fill, { x: 0, y: 0, w: l.width, h: l.height });
-    ctx.fill();
+    ctx.fill(l.shape === 'path' ? l.fillRule : 'nonzero');
     clearShadow(ctx);
   } else if (l.shadow && l.stroke) {
     applyShadow(ctx, l.shadow, scale);

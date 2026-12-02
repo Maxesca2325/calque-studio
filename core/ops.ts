@@ -8,7 +8,7 @@ const LayerInput = z.object({ type: z.enum(['text', 'shape', 'image', 'icon']) }
 export const Operation = z.discriminatedUnion('op', [
   z.object({
     op: z.literal('add'),
-    layer: LayerInput.describe('Layer fields. id optional (pick a readable one like "title").'),
+    layer: LayerInput.describe('Layer fields. id optional (pick a readable one like "title"). shape "path" requires d (SVG path data).'),
     index: z.number().int().optional().describe('Stack position, 0 = bottom. Default: top'),
     style: z.string().optional().describe('Text style preset id applied after creation'),
   }),

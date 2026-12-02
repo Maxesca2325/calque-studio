@@ -347,3 +347,34 @@ test('stock photos and icons: search, import, add, recolor, render, export, .sta
   }
   await c.close();
 });
+
+
+test('render_preview draws a path shape inside its box with gradient, stroke and shadow', async () => {
+  const c = await client();
+  const id = JSON.parse(text(await c.callTool({ name: 'create_project', arguments: { format: 'instagram_post' } }))).projectId;
+  const r = JSON.parse(text(await c.callTool({ name: 'batch_mutate_layers', arguments: { project_id: id, operations: [
+    { op: 'set_canvas', background: { type: 'solid', color: '#ffffff' } },
+    { op: 'add', layer: { type: 'shape', id: 'coeur', shape: 'path', x: 340, y: 340, width: 400, height: 400, rotation: 10, opacity: 0.9, blendMode: 'multiply',
+      d: 'M50 88 C20 66 6 48 6 32 C6 18 17 8 30 8 C39 8 46 13 50 21 C54 13 61 8 70 8 C83 8 94 18 94 32 C94 48 80 66 50 88 Z',
+      fill: { type: 'linear', angle: 90, stops: [{ offset: 0, color: '#ff3d77' }, { offset: 1, color: '#c40000' }] },
+      stroke: { color: '#000000', width: 6 }, shadow: { color: 'rgba(0,0,0,0.4)', blur: 20, x: 0, y: 10 } } },
+  ] } })));
+  assert.deepEqual(r.created, ['coeur']);
+  const bad = await c.callTool({ name: 'batch_mutate_layers', arguments: { project_id: id, operations: [{ op: 'add', layer: { type: 'shape', shape: 'path', x: 0, y: 0, width: 9, height: 9 } }] } });
+  assert.ok(bad.isError && /d is required/.test(text(bad)));
+  const prev = await c.callTool({ name: 'render_preview', arguments: { project_id: id, size: 1080 } });
+  const im = await loadImage(Buffer.from((prev.content as { type: string; data?: string }[]).find((x) => x.type === 'image')!.data!, 'base64'));
+  const k = createCanvas(im.width, im.height); const kg = k.getContext('2d'); kg.drawImage(im, 0, 0);
+  const at = (x: number, y: number) => [...kg.getImageData(x, y, 1, 1).data.slice(0, 3)];
+  const mid = at(540, 560);
+  assert.ok(mid[0] > 120 && mid[0] > 3 * mid[1] && mid[0] > 2 * mid[2], `heart is red inside: ${mid}`);
+  if (process.env.SHOT) (await import('node:fs')).writeFileSync(process.env.SHOT, k.toBuffer('image/png'));
+  assert.deepEqual(at(540, 200), [255, 255, 255], 'outside the box stays white');
+  const stak = JSON.parse(text(await c.callTool({ name: 'export_stak', arguments: { project_id: id } })));
+  const back = JSON.parse(text(await c.callTool({ name: 'import_stak', arguments: { stak } })));
+  assert.deepEqual((await store.doc(back.projectId)).layers, (await store.doc(id)).layers);
+  stak.document.layers[0].d = 'M0 0 Lx';
+  const badStak = await c.callTool({ name: 'import_stak', arguments: { stak } });
+  assert.ok(badStak.isError);
+  await c.close();
+});

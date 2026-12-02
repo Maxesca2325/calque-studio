@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import type { Background, ChildLayer, Document, GroupLayer, ImageLayer, Layer, Paint, Shadow, ShapeLayer, TextLayer } from '../../core/schema';
 import { BLEND_MODES } from '../../core/schema';
+import { isValidPath } from '../../core/path';
 import type { Operation } from '../../core/ops';
 import { renderDocument } from '../../core/render';
 import { scaleStyle, type TextStylePreset } from '../../core/presets';
@@ -291,10 +292,45 @@ export function SpacingPanel({ b }: { b: Bind<TextLayer> }) {
 
 // ------------------------------------------------------------------ shape / image
 
+/** Ready-made paths on a 0 0 100 100 grid. */
+export const PATH_PRESETS: { id: string; label: string; d: string; fillRule?: 'evenodd' }[] = [
+  { id: 'heart', label: 'Cœur', d: 'M50 88 C20 66 6 48 6 32 C6 18 17 8 30 8 C39 8 46 13 50 21 C54 13 61 8 70 8 C83 8 94 18 94 32 C94 48 80 66 50 88 Z' },
+  { id: 'arrow', label: 'Flèche', d: 'M4 38 H58 V16 L96 50 L58 84 V62 H4 Z' },
+  { id: 'bubble', label: 'Bulle', d: 'M14 8 H86 Q96 8 96 18 V60 Q96 70 86 70 H40 L20 92 L24 70 H14 Q4 70 4 60 V18 Q4 8 14 8 Z' },
+  { id: 'bolt', label: 'Éclair', d: 'M58 2 L14 56 H46 L38 98 L86 40 H54 Z' },
+  { id: 'badge', label: 'Badge', d: 'M50 2 L61 14 L77 10 L80 26 L95 33 L88 48 L96 62 L81 69 L79 86 L62 83 L50 96 L38 83 L21 86 L19 69 L4 62 L12 48 L5 33 L20 26 L23 10 L39 14 Z' },
+  { id: 'ring', label: 'Anneau', fillRule: 'evenodd', d: 'M50 2 A48 48 0 1 1 49.99 2 Z M50 26 A24 24 0 1 0 50.01 26 Z' },
+];
+
 export function ShapeKindPanel({ b }: { b: Bind<ShapeLayer> }) {
+  const l = b.layer;
+  const [draft, setDraft] = useState(l.d ?? '');
+  useEffect(() => setDraft(l.d ?? ''), [l.d]);
+  const valid = isValidPath(draft);
   return (
-    <Seg value={b.layer.shape} onChange={(v) => b.commit({ shape: v })}
-      options={[{ value: 'rect', label: '▭' }, { value: 'ellipse', label: '◯' }, { value: 'triangle', label: '△' }, { value: 'star', label: '☆' }, { value: 'line', label: '—' }]} />
+    <>
+      <Seg value={l.shape} onChange={(v) => b.commit(v === 'path' ? { shape: v, d: l.d ?? PATH_PRESETS[0].d } : { shape: v })}
+        options={[{ value: 'rect', label: '▭' }, { value: 'ellipse', label: '◯' }, { value: 'triangle', label: '△' }, { value: 'star', label: '☆' }, { value: 'line', label: '—' }, { value: 'path', label: '✎', title: 'Tracé' }]} />
+      <div className="field-label" style={{ marginTop: 14 }}><span>Formes tracées</span></div>
+      <div className="row">
+        {PATH_PRESETS.map((p) => (
+          <button key={p.id} className={`btn path-btn ${l.shape === 'path' && l.d === p.d ? 'on' : ''}`} title={p.label} aria-label={p.label}
+            onClick={() => b.commit({ shape: 'path', d: p.d, fillRule: p.fillRule ?? 'nonzero' })}>
+            <svg viewBox="0 0 100 100"><path d={p.d} fillRule={p.fillRule} /></svg>
+          </button>
+        ))}
+      </div>
+      {l.shape === 'path' && (
+        <div className="field">
+          <label htmlFor="path-d">Tracé SVG (d) — grille conseillée 0 0 100 100</label>
+          <textarea id="path-d" rows={3} spellCheck={false} value={draft} style={{ fontFamily: 'ui-monospace, monospace', fontSize: 13 }}
+            onChange={(e) => setDraft(e.target.value)}
+            onBlur={() => { if (valid && draft !== l.d) b.commit({ d: draft }); }} />
+          {!valid && <p className="hint" style={{ color: 'var(--danger)' }}>Tracé invalide : commence par M, puis des commandes M L H V C S Q T A Z suivies de leurs nombres.</p>}
+          <Switch label="Trous (pair-impair)" on={l.fillRule === 'evenodd'} onChange={(on) => b.commit({ fillRule: on ? 'evenodd' : 'nonzero' })} />
+        </div>
+      )}
+    </>
   );
 }
 

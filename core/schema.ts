@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { isValidPath, PATH_CHARS } from './path';
 
 export const SCHEMA_VERSION = 1;
 
@@ -101,7 +102,11 @@ export type TextLayer = z.infer<typeof TextLayer>;
 export const ShapeLayer = z.object({
   ...base,
   type: z.literal('shape'),
-  shape: z.enum(['rect', 'ellipse', 'triangle', 'star', 'line']).default('rect'),
+  shape: z.enum(['rect', 'ellipse', 'triangle', 'star', 'line', 'path']).default('rect'),
+  d: z.string().max(20000).regex(PATH_CHARS, 'd: only SVG path commands (MLHVCSQTAZ, lower or upper case) and numbers')
+    .refine(isValidPath, 'd: not a valid SVG path (must start with M, each command needs its numbers)').optional()
+    .describe('SVG path data, required when shape is "path". Drawn stretched so its real bounds fill the layer box'),
+  fillRule: z.enum(['nonzero', 'evenodd']).default('nonzero').describe('evenodd makes inner sub-paths holes'),
   fill: Paint.nullable().default({ type: 'solid', color: '#ffffff' }),
   stroke: z.object({ color: Color, width: z.number().min(0).max(200) }).nullable().default(null),
   radius: z.number().min(0).max(5000).default(0).describe('Corner radius for rect'),
@@ -152,7 +157,14 @@ export const IconLayer = z.object({
 });
 export type IconLayer = z.infer<typeof IconLayer>;
 
-const ChildLayer = z.discriminatedUnion('type', [TextLayer, ShapeLayer, ImageLayer, IconLayer]);
+/** shape "path" needs its d (zod can't refine inside a discriminated union member). */
+const pathNeedsD = (l: { type: string; shape?: string; d?: string }, ctx: z.RefinementCtx) => {
+  if (l.type === 'shape' && l.shape === 'path' && !l.d) {
+    ctx.addIssue({ code: z.ZodIssueCode.custom, path: ['d'], message: 'd is required when shape is "path" (SVG path data, e.g. "M0 0 L100 0 L50 100 Z")' });
+  }
+};
+
+const ChildLayer = z.discriminatedUnion('type', [TextLayer, ShapeLayer, ImageLayer, IconLayer]).superRefine(pathNeedsD);
 export type ChildLayer = z.infer<typeof ChildLayer>;
 
 export const GroupLayer = z.object({
@@ -162,7 +174,7 @@ export const GroupLayer = z.object({
 });
 export type GroupLayer = z.infer<typeof GroupLayer>;
 
-export const Layer = z.discriminatedUnion('type', [TextLayer, ShapeLayer, ImageLayer, IconLayer, GroupLayer]);
+export const Layer = z.discriminatedUnion('type', [TextLayer, ShapeLayer, ImageLayer, IconLayer, GroupLayer]).superRefine(pathNeedsD);
 export type Layer = z.infer<typeof Layer>;
 export type LayerType = Layer['type'];
 

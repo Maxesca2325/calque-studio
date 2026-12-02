@@ -19,6 +19,12 @@ Before placing text, get_safe_zones gives the exact rectangles hidden by platfor
   originalSrc; restore=true undoes it). Then give the cut-out a soft shadow, or a gradientFade to melt it into the background.
 - Light effects: shapes with radial gradients in blendMode "screen" (glows, light leaks); "multiply" for textures/shadows.
 
+## Custom shapes
+- Anything beyond rect/ellipse/triangle/star/line: {type:"shape", shape:"path", d:"…"}. Write d on a 0 0 100 100 grid
+  (M L H V C S Q T A Z, absolute or relative); the studio stretches the path's real bounds to the layer's width/height,
+  so a 100×100 grid shape in a 300×150 box is stretched 3×1.5 — give the box the shape's own ratio unless you want that.
+- fillRule "evenodd" punches holes (ring, cut-out letter). Fill accepts solid/linear/radial paints, plus stroke and shadow.
+
 ## Files
 - export_stak gives the whole editable project as .stak JSON; import_stak recreates it (also from a URL).
 
