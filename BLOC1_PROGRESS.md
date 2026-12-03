@@ -24,7 +24,18 @@ donc `.stak` et le serveur MCP sont inchangés. Les calques verrouillés sont ex
 
 ## Étape 2 — Zoom et navigation du canevas
 
-En attente de « GO Étape 2 ».
+Statut : **terminée** — en attente de « GO Étape 3 ».
+
+- [x] Caméra (zoom + translation) dans `Stage` : `cam {scale,tx,ty}` ; `null` = ajusté à l'écran (comportement d'avant)
+- [x] Pincement à deux doigts = zoom + déplacement du canevas (centré sur les doigts). Le pincement ne redimensionne
+      plus le calque sélectionné (on garde les poignées de coin pour ça)
+- [x] Molette : Ctrl/⌘ + molette (ou pincement trackpad) zoome vers le curseur ; molette simple fait défiler le canevas
+- [x] Boutons à l'écran : −, pourcentage/« Ajuster » (clic = réajuster), + ; bornes 50 %–1000 % du zoom d'ajustement
+- [x] Le canevas se re-rend net au niveau de zoom (bitmap plafonné à 4096 px) ; translation bornée (canevas jamais perdu)
+- [x] Réajuste automatiquement quand le format du canevas change
+- [x] Déplacement d'un calque correct en zoomé (mapping écran→canevas), vérifié au pixel
+- [x] Typecheck + build OK, 35 tests OK, test navigateur zoom (boutons, molette, déplacement en zoomé, ajuster),
+      non-régression sélection simple + multiple / poignées / groupes OK
 
 ## Étape 3 — Copier / coller + raccourcis
 

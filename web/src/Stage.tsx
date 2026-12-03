@@ -56,7 +56,7 @@ type Gesture =
   | { kind: 'move-many'; starts: Layer[]; px: number; py: number; moved: boolean }
   | { kind: 'resize'; id: string; start: Layer; sx: number; sy: number; ax: number; ay: number; keep: boolean }
   | { kind: 'rotate'; id: string; start: Layer }
-  | { kind: 'pinch'; id: string; start: Layer; d0: number; a0: number; c0: { x: number; y: number } }
+  | { kind: 'camera'; startScale: number; startD: number; cpx: number; cpy: number }
   | { kind: 'marquee'; x0: number; y0: number; add: boolean; base: string[] };
 
 interface Props {
@@ -97,12 +97,53 @@ export function Stage({ doc, selectedId, selectedIds, onSelect, onToggle, onSele
   /** Screen→canvas mapping frozen for the whole gesture, so a layout change mid-drag can't skew it. */
   const view = useRef<{ ox: number; oy: number; ds: number } | null>(null);
 
+  // Camera: null = fit the canvas to the stage. Once the user zooms or pans, it holds screen = canvas*scale + (tx,ty).
+  const [cam, setCam] = useState<{ scale: number; tx: number; ty: number } | null>(null);
+
   const W = doc.canvas.width;
   const H = doc.canvas.height;
-  const ds = size.w ? Math.min((size.w - 32) / W, (size.h - 32) / H) : 0;
-  const ox = (size.w - W * ds) / 2;
-  const oy = (size.h - H * ds) / 2;
+  const fitScale = size.w ? Math.min((size.w - 32) / W, (size.h - 32) / H) : 0;
+  const fitOx = (size.w - W * fitScale) / 2;
+  const fitOy = (size.h - H * fitScale) / 2;
+  // Effective view (keeps the names ds/ox/oy used everywhere else).
+  const ds = cam ? cam.scale : fitScale;
+  const ox = cam ? cam.tx : fitOx;
+  const oy = cam ? cam.ty : fitOy;
   const preset = getCanvasPreset(doc.preset) ?? genericPreset(W, H);
+
+  const clampCam = (c: { scale: number; tx: number; ty: number }) => {
+    const scale = Math.max(fitScale * 0.5, Math.min(fitScale * 10, c.scale));
+    const cw = W * scale;
+    const ch = H * scale;
+    // Keep the canvas centre reachable anywhere on the stage, so it can never fly fully off-screen.
+    const cx = Math.max(0, Math.min(size.w, c.tx + cw / 2));
+    const cy = Math.max(0, Math.min(size.h, c.ty + ch / 2));
+    return { scale, tx: cx - cw / 2, ty: cy - ch / 2 };
+  };
+  const zoomBy = (factor: number, fx = size.w / 2, fy = size.h / 2) => {
+    const scale = Math.max(fitScale * 0.5, Math.min(fitScale * 10, ds * factor));
+    const cpx = (fx - ox) / ds;
+    const cpy = (fy - oy) / ds;
+    setCam(clampCam({ scale, tx: fx - cpx * scale, ty: fy - cpy * scale }));
+  };
+  const zoomPct = Math.round((ds / (fitScale || 1)) * 100);
+
+  // Refit when the canvas format changes.
+  useEffect(() => { setCam(null); }, [W, H]);
+
+  // Non-passive wheel: pinch-zoom (ctrl/⌘) zooms toward the cursor, plain wheel pans.
+  useEffect(() => {
+    const el = stageRef.current;
+    if (!el) return;
+    const onWheel = (e: WheelEvent) => {
+      e.preventDefault();
+      const r = el.getBoundingClientRect();
+      if (e.ctrlKey || e.metaKey) zoomBy(Math.exp(-e.deltaY / 300), e.clientX - r.left, e.clientY - r.top);
+      else setCam(clampCam({ scale: ds, tx: ox - e.deltaX, ty: oy - e.deltaY }));
+    };
+    el.addEventListener('wheel', onWheel, { passive: false });
+    return () => el.removeEventListener('wheel', onWheel);
+  });
 
   useLayoutEffect(() => {
     const el = stageRef.current!;
@@ -118,7 +159,8 @@ export function Stage({ doc, selectedId, selectedIds, onSelect, onToggle, onSele
     if (!c || !ds) return;
     prepare(doc);
     const dpr = Math.min(window.devicePixelRatio || 1, 3);
-    const k = ds * dpr;
+    // Cap the bitmap so a deep zoom never allocates a huge canvas.
+    const k = Math.min(ds * dpr, 4096 / W, 4096 / H);
     const raf = requestAnimationFrame(() => {
       c.width = Math.round(W * k);
       c.height = Math.round(H * k);
@@ -206,13 +248,16 @@ export function Stage({ doc, selectedId, selectedIds, onSelect, onToggle, onSele
     pointers.current.set(e.pointerId, { x: e.clientX, y: e.clientY });
     const p = toCanvas(e.clientX, e.clientY);
 
-    if (pointers.current.size === 2 && selected && !selected.locked && !multi) {
+    if (pointers.current.size === 2) {
       const [a, b] = [...pointers.current.values()];
-      gesture.current = {
-        kind: 'pinch', id: selected.id, start: selected,
-        d0: Math.hypot(b.x - a.x, b.y - a.y), a0: Math.atan2(b.y - a.y, b.x - a.x),
-        c0: { x: selected.x + selected.width / 2, y: selected.y + selected.height / 2 },
-      };
+      const r = stageRef.current!.getBoundingClientRect();
+      const mx = (a.x + b.x) / 2 - r.left;
+      const my = (a.y + b.y) / 2 - r.top;
+      gesture.current = { kind: 'camera', startScale: ds, startD: Math.max(1, Math.hypot(b.x - a.x, b.y - a.y)), cpx: (mx - ox) / ds, cpy: (my - oy) / ds };
+      onTransient(null);
+      latest.current = null;
+      setActive(false);
+      setMarquee(null);
       return;
     }
     if (pointers.current.size > 1) return;
@@ -268,6 +313,19 @@ export function Stage({ doc, selectedId, selectedIds, onSelect, onToggle, onSele
     pointers.current.set(e.pointerId, { x: e.clientX, y: e.clientY });
     const g = gesture.current;
     if (!g) return;
+
+    if (g.kind === 'camera') {
+      if (pointers.current.size < 2) return;
+      const [a, b] = [...pointers.current.values()];
+      const r = stageRef.current!.getBoundingClientRect();
+      const mx = (a.x + b.x) / 2 - r.left;
+      const my = (a.y + b.y) / 2 - r.top;
+      const dist = Math.max(1, Math.hypot(b.x - a.x, b.y - a.y));
+      const scale = Math.max(fitScale * 0.5, Math.min(fitScale * 10, g.startScale * (dist / g.startD)));
+      setCam(clampCam({ scale, tx: mx - g.cpx * scale, ty: my - g.cpy * scale }));
+      return;
+    }
+
     const p = toCanvas(e.clientX, e.clientY);
 
     if (g.kind === 'marquee') {
@@ -319,27 +377,19 @@ export function Stage({ doc, selectedId, selectedIds, onSelect, onToggle, onSele
       const props: Partial<Layer> = { x: Math.round(cx - w / 2), y: Math.round(cy - h / 2), width: Math.round(w), height: Math.round(h) };
       if (g.keep && s.type === 'text') Object.assign(props, scaleText(s, k));
       emit(g.id, props);
-    } else if (g.kind === 'pinch' && pointers.current.size >= 2) {
-      const [a, b] = [...pointers.current.values()];
-      const k = Math.max(0.05, Math.hypot(b.x - a.x, b.y - a.y) / g.d0);
-      const dRot = ((Math.atan2(b.y - a.y, b.x - a.x) - g.a0) * 180) / Math.PI;
-      const s = g.start;
-      const w = s.width * k;
-      const h = s.height * k;
-      const props: Partial<Layer> = {
-        width: Math.round(w), height: Math.round(h), x: Math.round(g.c0.x - w / 2), y: Math.round(g.c0.y - h / 2),
-        rotation: Math.round((s.rotation + dRot) * 10) / 10,
-      };
-      if (s.type === 'text') Object.assign(props, scaleText(s, k));
-      setActive(true);
-      emit(g.id, props);
     }
   }
 
   function onUp(e: RPointerEvent) {
     pointers.current.delete(e.pointerId);
     const g = gesture.current;
-    if (pointers.current.size > 0 && g?.kind !== 'pinch') return;
+    if (g?.kind === 'camera') {
+      gesture.current = null;
+      setGuides({ v: [], h: [] });
+      setActive(false);
+      if (pointers.current.size === 0) view.current = null;
+      return;
+    }
     if (pointers.current.size > 0) return;
     const end = toCanvas(e.clientX, e.clientY);
     const scale = view.current?.ds ?? ds;
@@ -373,7 +423,7 @@ export function Stage({ doc, selectedId, selectedIds, onSelect, onToggle, onSele
   });
 
   const g = gesture.current;
-  const sizeBadge = active && selected && g && (g.kind === 'resize' || g.kind === 'pinch')
+  const sizeBadge = active && selected && g && g.kind === 'resize'
     ? `${selected.width}×${selected.height}${selected.type === 'text' ? ` · ${Math.round(selected.fontSize)}px` : ''}` : null;
 
   return (
@@ -464,6 +514,12 @@ export function Stage({ doc, selectedId, selectedIds, onSelect, onToggle, onSele
         </div>
       )}
       {!doc.layers.length && <p className="empty-hint">Ajoute un texte, une image ou une forme — ou demande à ton IA de le faire.</p>}
+
+      <div className="zoom-ctl" onPointerDown={(e) => e.stopPropagation()}>
+        <button className="btn ghost icon" aria-label="Dézoomer" onClick={() => zoomBy(1 / 1.25)}>−</button>
+        <button className="btn ghost" aria-label="Ajuster à l’écran" title="Ajuster" onClick={() => setCam(null)}>{cam ? `${zoomPct}%` : 'Ajuster'}</button>
+        <button className="btn ghost icon" aria-label="Zoomer" onClick={() => zoomBy(1.25)}>+</button>
+      </div>
     </div>
   );
 }
