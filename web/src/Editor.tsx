@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react';
 import type { Background, IconLayer, ImageLayer, Layer, ShapeLayer, TextLayer } from '../../core/schema';
 import type { Operation } from '../../core/ops';
+import { layerBounds } from '../../core/geometry';
 import { api, type Commit, type Meta } from './api';
 import { useProject } from './useProject';
 import { Stage } from './Stage';
@@ -32,6 +33,7 @@ const TITLES: Record<string, string> = {
   layers: 'Calques et activité', export: 'Exporter', 'add-shape': 'Ajouter une forme',
   'add-image': 'Ajouter une image', 'add-icon': 'Icônes', 'icon-color': 'Couleur de l’icône',
   mask: 'Masque', crop: 'Recadrer', cutout: 'Détourage', fade: 'Fondu progressif', gradient: 'Dégradé du texte', group: 'Groupe', grid: 'Grille et guides',
+  align: 'Aligner',
 };
 
 const newId = (p: string) => `${p}-${Date.now().toString(36).slice(-5)}${Math.random().toString(36).slice(2, 4)}`;
@@ -49,7 +51,10 @@ function useIsDesktop() {
 }
 
 export function Editor({ id, meta, onBack }: { id: string; meta: Meta; onBack: () => void }) {
-  const [selectedId, setSelectedId] = useState<string | null>(null);
+  const [selectedIds, setSelectedIds] = useState<string[]>([]);
+  const selectedId = selectedIds.length === 1 ? selectedIds[0] : null;
+  const setSelectedId = (sid: string | null) => setSelectedIds(sid ? [sid] : []);
+  const toggleSelect = (sid: string) => setSelectedIds((ids) => (ids.includes(sid) ? ids.filter((x) => x !== sid) : [...ids, sid]));
   const [panel, setPanel] = useState<string | null>(null);
   const [toasts, setToasts] = useState<Toast[]>([]);
   const [aiFlash, setAiFlash] = useState<{ ids: string[]; key: number }>({ ids: [], key: 0 });
@@ -89,10 +94,18 @@ export function Editor({ id, meta, onBack }: { id: string; meta: Meta; onBack: (
   undoRef.current = p.undo;
   const doc = p.doc;
   const selected = doc?.layers.find((l) => l.id === selectedId) ?? null;
+  const selectedLayers = doc ? selectedIds.map((sid) => doc.layers.find((l) => l.id === sid)).filter((l): l is Layer => !!l) : [];
+  const multi = selectedLayers.length >= 2;
 
+  // Drop ids whose layer no longer exists (deleted here or by the agent).
   useEffect(() => {
-    if (doc && selectedId && !selected) { setSelectedId(null); setPanel((x) => (x === 'layers' || x === 'export' || x === 'background' ? x : null)); }
-  }, [doc, selectedId, selected]);
+    if (!doc) return;
+    const present = selectedIds.filter((sid) => doc.layers.some((l) => l.id === sid));
+    if (present.length !== selectedIds.length) {
+      setSelectedIds(present);
+      if (!present.length) setPanel((x) => (x === 'layers' || x === 'export' || x === 'background' ? x : null));
+    }
+  }, [doc, selectedIds]);
 
   // Keep the open tool when switching between layers of the same type (PixelLab behaviour).
   const select = (sid: string | null) => {
@@ -102,6 +115,12 @@ export function Editor({ id, meta, onBack }: { id: string; meta: Meta; onBack: (
     setSelectedId(sid);
     setPanel((x) => (x === 'layers' || x === 'export' || (sid && before === after) ? x : null));
   };
+
+  // Close panels that do not match the current selection count.
+  useEffect(() => {
+    if (multi && panel && !['align', 'layers', 'export', 'grid', 'background'].includes(panel)) setPanel(null);
+    if (!multi && panel === 'align') setPanel(null);
+  }, [multi, panel]);
 
   const commit = p.commit;
   const bind = <T extends Layer>(l: T): Bind<T> => ({
@@ -183,6 +202,39 @@ export function Editor({ id, meta, onBack }: { id: string; meta: Meta; onBack: (
 
   const pickFile = (mode: typeof uploadMode.current) => { uploadMode.current = mode; fileInput.current?.click(); };
 
+  // ------------------------------------------------ multi-selection actions
+  function alignSelected(axis: 'left' | 'center' | 'right' | 'top' | 'middle' | 'bottom') {
+    if (selectedLayers.length < 2) return;
+    const bs = selectedLayers.map((l) => ({ l, b: layerBounds(l) }));
+    const minX = Math.min(...bs.map(({ b }) => b.x));
+    const maxX = Math.max(...bs.map(({ b }) => b.x + b.width));
+    const minY = Math.min(...bs.map(({ b }) => b.y));
+    const maxY = Math.max(...bs.map(({ b }) => b.y + b.height));
+    const ops = bs.filter(({ l }) => !l.locked).map(({ l, b }) => {
+      let dx = 0;
+      let dy = 0;
+      if (axis === 'left') dx = minX - b.x;
+      if (axis === 'center') dx = (minX + maxX) / 2 - (b.x + b.width / 2);
+      if (axis === 'right') dx = maxX - (b.x + b.width);
+      if (axis === 'top') dy = minY - b.y;
+      if (axis === 'middle') dy = (minY + maxY) / 2 - (b.y + b.height / 2);
+      if (axis === 'bottom') dy = maxY - (b.y + b.height);
+      return { op: 'update' as const, id: l.id, props: { x: Math.round(l.x + dx), y: Math.round(l.y + dy) } };
+    });
+    if (ops.length) commit(ops);
+  }
+
+  function groupSelected() {
+    if (selectedLayers.length < 2 || selectedLayers.some((l) => l.type === 'group')) return;
+    const gid = newId('groupe');
+    commit([{ op: 'group', ids: selectedIds, groupId: gid }]);
+    setSelectedId(gid);
+    setPanel(null);
+  }
+  const deleteSelected = () => { if (selectedIds.length) { commit(selectedIds.map((sid) => ({ op: 'remove' as const, id: sid }))); } };
+  const duplicateSelected = () => { if (selectedIds.length) commit(selectedIds.map((sid) => ({ op: 'duplicate' as const, id: sid, dx: 24, dy: 24 }))); };
+  const nudge = (dx: number, dy: number) => commit(selectedLayers.filter((l) => !l.locked).map((l) => ({ op: 'update' as const, id: l.id, props: { x: l.x + dx, y: l.y + dy } })));
+
   // ------------------------------------------------ keyboard + paste (desktop)
   useEffect(() => {
     const typing = (t: EventTarget | null) => t instanceof HTMLElement && (t.isContentEditable || ['INPUT', 'TEXTAREA', 'SELECT'].includes(t.tagName));
@@ -193,6 +245,23 @@ export function Editor({ id, meta, onBack }: { id: string; meta: Meta; onBack: (
       if (mod && e.key.toLowerCase() === 'y') { e.preventDefault(); void p.redo(); return; }
       if (e.key === 'Escape') { select(null); setPanel(null); return; }
       if (mod && e.key === "'") { e.preventDefault(); setGrid({ ...grid, show: !grid.show }); return; }
+      if (mod && e.key.toLowerCase() === 'a' && doc) {
+        e.preventDefault();
+        setSelectedIds(doc.layers.filter((l) => l.visible && !l.locked).map((l) => l.id));
+        setPanel((x) => (x === 'layers' || x === 'export' ? x : null));
+        return;
+      }
+      if (multi) {
+        if (e.key === 'Delete' || e.key === 'Backspace') { e.preventDefault(); deleteSelected(); }
+        else if (mod && e.key.toLowerCase() === 'd') { e.preventDefault(); duplicateSelected(); }
+        else if (mod && e.key.toLowerCase() === 'g') { e.preventDefault(); groupSelected(); }
+        else if (e.key.startsWith('Arrow')) {
+          e.preventDefault();
+          const s = e.shiftKey ? 10 : 1;
+          nudge(e.key === 'ArrowLeft' ? -s : e.key === 'ArrowRight' ? s : 0, e.key === 'ArrowUp' ? -s : e.key === 'ArrowDown' ? s : 0);
+        }
+        return;
+      }
       if (!selected) return;
       if (mod && e.shiftKey && e.key.toLowerCase() === 'g' && selected.type === 'group') { e.preventDefault(); commit([{ op: 'ungroup', id: selected.id }]); return; }
       if (e.key === 'Delete' || e.key === 'Backspace') { e.preventDefault(); commit([{ op: 'remove', id: selected.id }]); }
@@ -221,7 +290,15 @@ export function Editor({ id, meta, onBack }: { id: string; meta: Meta; onBack: (
   const open = (pid: string) => () => setPanel((x) => (x === pid ? null : pid));
   const t = (id: string, label: string, icon: ReactNode, action?: () => void, danger?: boolean): Tool => ({ id, label, icon, action, danger });
   let tools: Tool[];
-  if (!selected) {
+  if (multi) {
+    tools = [
+      t('align', 'Aligner', Icons.alignC),
+      ...(selectedLayers.some((l) => l.type === 'group') ? [] : [t('group-multi', 'Grouper', Icons.group, groupSelected)]),
+      t('dup-multi', 'Dupliquer', Icons.copy, duplicateSelected),
+      t('deselect', 'Désélectionner', Icons.close, () => setSelectedIds([])),
+      t('delete-multi', 'Supprimer', Icons.trash, deleteSelected, true),
+    ];
+  } else if (!selected) {
     tools = [
       t('add-text', 'Texte', Icons.text, addText), t('add-image', 'Image', Icons.image),
       t('add-icon', 'Icônes', Icons.iconLayer), t('add-shape', 'Forme', Icons.shape), t('background', 'Fond', Icons.background),
@@ -297,6 +374,23 @@ export function Editor({ id, meta, onBack }: { id: string; meta: Meta; onBack: (
       </div>
     );
     if (panel === 'grid') return <GridPanel grid={grid} onChange={setGrid} />;
+    if (panel === 'align' && multi) return (
+      <>
+        <p className="hint">{selectedLayers.length} calques sélectionnés — alignés les uns par rapport aux autres.</p>
+        <div className="field-label"><span>Horizontalement</span></div>
+        <div className="row">
+          <button className="btn" onClick={() => alignSelected('left')}>Gauche</button>
+          <button className="btn" onClick={() => alignSelected('center')}>Centre</button>
+          <button className="btn" onClick={() => alignSelected('right')}>Droite</button>
+        </div>
+        <div className="field-label" style={{ marginTop: 14 }}><span>Verticalement</span></div>
+        <div className="row">
+          <button className="btn" onClick={() => alignSelected('top')}>Haut</button>
+          <button className="btn" onClick={() => alignSelected('middle')}>Milieu</button>
+          <button className="btn" onClick={() => alignSelected('bottom')}>Bas</button>
+        </div>
+      </>
+    );
     if (!selected) return null;
     if (selected.type === 'group' && panel === 'group') return <GroupPanel group={selected} onOps={commit} />;
     if (panel === 'layer') return <LayerPanel layer={selected} onOps={commit} onUpdate={(pr) => p.update(selected.id, pr)} onPreview={(pr) => p.setTransient({ id: selected.id, props: pr as Record<string, unknown> })} />;
@@ -383,7 +477,9 @@ export function Editor({ id, meta, onBack }: { id: string; meta: Meta; onBack: (
         <button className="btn primary" onClick={() => { select(null); setPanel('export'); }}>{Icons.export}<span>Exporter</span></button>
       </header>
 
-      <Stage doc={doc} selectedId={selectedId} onSelect={select} onTransient={p.setTransient} onCommit={commit}
+      <Stage doc={doc} selectedId={selectedId} selectedIds={selectedIds} onSelect={select} onToggle={toggleSelect}
+        onSelectMany={(ids) => { setSelectedIds(ids); if (ids.length !== 1) setPanel((x) => (x === 'layers' || x === 'export' ? x : null)); }}
+        onTransient={p.setTransient} onCommit={commit}
         onEditText={(lid) => { setSelectedId(lid); setPanel('text'); }} aiFlash={aiFlash} grid={grid} />
 
       {desktop && <aside className="side">{sheet ?? issuesHint}</aside>}

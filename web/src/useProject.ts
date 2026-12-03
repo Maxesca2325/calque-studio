@@ -7,6 +7,7 @@ import { checkVersion, registerPending } from './version';
 interface Pending { ops: Operation[]; version?: number }
 
 export interface Transient { id: string; props: Record<string, unknown> }
+export type TransientInput = Transient | Transient[] | null;
 
 /**
  * The displayed document = latest server document + this client's ops not yet echoed
@@ -15,7 +16,10 @@ export interface Transient { id: string; props: Record<string, unknown> }
 export function useProject(id: string, realtime: Realtime, onAgentCommit: (c: Commit) => void, onError: (m: string) => void) {
   const [server, setServer] = useState<DocEvent | null>(null);
   const [pending, setPending] = useState<Pending[]>([]);
-  const [transient, setTransient] = useState<Transient | null>(null);
+  const [transient, setTransientState] = useState<Transient[] | null>(null);
+  const setTransient = useCallback((t: TransientInput) => {
+    setTransientState(t == null ? null : Array.isArray(t) ? (t.length ? t : null) : [t]);
+  }, []);
   const [online, setOnline] = useState(true);
   const serverVersion = useRef(-1);
   const agentRef = useRef(onAgentCommit);
@@ -38,15 +42,17 @@ export function useProject(id: string, realtime: Realtime, onAgentCommit: (c: Co
   }, [server, pending]);
 
   const doc: Document | null = useMemo(() => {
-    if (!base || !transient) return base;
-    // Groups go through the real op so their children follow a resize while dragging.
-    if (base.layers.some((l) => l.id === transient.id && l.type === 'group')) {
-      try { return applyOps(base, [{ op: 'update', id: transient.id, props: transient.props }]).doc; } catch { return base; }
+    if (!base || !transient || !transient.length) return base;
+    // Groups go through the real op so their children follow a resize while dragging; others are merged in place.
+    const groupIds = new Set(base.layers.filter((l) => l.type === 'group').map((l) => l.id));
+    const groupEdits = transient.filter((e) => groupIds.has(e.id));
+    let d = base;
+    if (groupEdits.length) {
+      try { d = applyOps(base, groupEdits.map((e) => ({ op: 'update' as const, id: e.id, props: e.props }))).doc; } catch { d = base; }
     }
-    return {
-      ...base,
-      layers: base.layers.map((l) => (l.id === transient.id ? ({ ...l, ...transient.props } as Layer) : l)),
-    };
+    const merges = new Map(transient.filter((e) => !groupIds.has(e.id)).map((e) => [e.id, e.props]));
+    if (!merges.size) return d;
+    return { ...d, layers: d.layers.map((l) => (merges.has(l.id) ? ({ ...l, ...merges.get(l.id) } as Layer) : l)) };
   }, [base, transient]);
 
   const pendingRef = useRef(0);
@@ -68,7 +74,7 @@ export function useProject(id: string, realtime: Realtime, onAgentCommit: (c: Co
     }
     const item: Pending = { ops };
     setPending((p) => [...p, item]);
-    setTransient(null);
+    setTransientState(null);
     api.ops(id, ops).then(
       (r) => {
         item.version = r.version;

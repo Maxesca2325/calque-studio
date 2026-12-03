@@ -1,0 +1,31 @@
+# Bloc 1 — Confort de travail (type Photoshop lite)
+
+Une étape à la fois ; l'étape suivante ne démarre qu'après « GO Étape X ».
+Tout est côté éditeur web (pas de changement du schéma ni du serveur), donc les projets `.stak` restent compatibles.
+
+## Étape 1 — Sélection multiple
+
+Statut : **terminée** — en attente de « GO Étape 2 ».
+
+- [x] Modèle de sélection `selectedIds: string[]` ; `selectedId` dérivé (0 ou 1 calque = comportement inchangé)
+- [x] Rectangle de sélection (marquee) : glisser depuis une zone vide sélectionne les calques touchés (non verrouillés),
+      sur mobile comme sur desktop ; un simple tap dans le vide désélectionne
+- [x] Desktop : Maj/Ctrl/Cmd + clic ajoute ou retire un calque ; Ctrl/Cmd+A sélectionne tout (visibles, non verrouillés)
+- [x] À ≥ 2 calques : cadre combiné pointillé + contour de chaque calque, déplacement de tous en direct (aimanté aux
+      guides et aux autres calques), barre d'outils multi (Aligner, Grouper, Dupliquer, Désélectionner, Supprimer)
+- [x] Alignement les uns par rapport aux autres (gauche/centre/droite/haut/milieu/bas) dans le cadre commun
+- [x] Clavier multi : Suppr/Retour, flèches (±1, ±10 avec Maj), Ctrl/Cmd+D (dupliquer), Ctrl/Cmd+G (grouper)
+- [x] Aperçu transitoire multi-calques dans `useProject` (`setTransient` accepte un tableau)
+- [x] Typecheck + build OK, 35 tests OK, test navigateur multi (marquee → déplacement → alignement → groupe),
+      non-régression sélection simple / poignées / groupes / masques / tracés OK
+
+Détails : purement éditeur (Stage, Editor, useProject, panels, styles). Aucun changement de schéma ni de serveur,
+donc `.stak` et le serveur MCP sont inchangés. Les calques verrouillés sont exclus du marquee et du déplacement multiple.
+
+## Étape 2 — Zoom et navigation du canevas
+
+En attente de « GO Étape 2 ».
+
+## Étape 3 — Copier / coller + raccourcis
+
+En attente de « GO Étape 3 ».

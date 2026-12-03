@@ -2,7 +2,7 @@ import { useEffect, useLayoutEffect, useRef, useState, type PointerEvent as RPoi
 import type { Document, Layer, TextLayer } from '../../core/schema';
 import type { Operation } from '../../core/ops';
 import { renderDocument } from '../../core/render';
-import { hitTest, layerBounds } from '../../core/geometry';
+import { hitTest, intersects, layerBounds } from '../../core/geometry';
 import { getCanvasPreset, genericPreset } from '../../core/presets';
 import { browserEnv, onAssetsReady, prepare } from './browserEnv';
 import type { GridSettings } from './panels';
@@ -50,25 +50,38 @@ export function measureGaps(b: Box, others: Box[], W: number, H: number): Gap[] 
   return out;
 }
 
+type Edit = { id: string; props: Partial<Layer> };
 type Gesture =
   | { kind: 'move'; id: string; start: Layer; px: number; py: number; moved: boolean }
+  | { kind: 'move-many'; starts: Layer[]; px: number; py: number; moved: boolean }
   | { kind: 'resize'; id: string; start: Layer; sx: number; sy: number; ax: number; ay: number; keep: boolean }
   | { kind: 'rotate'; id: string; start: Layer }
   | { kind: 'pinch'; id: string; start: Layer; d0: number; a0: number; c0: { x: number; y: number } }
-  | { kind: 'tap-empty' };
+  | { kind: 'marquee'; x0: number; y0: number; add: boolean; base: string[] };
 
 interface Props {
   doc: Document;
   selectedId: string | null;
+  selectedIds: string[];
   onSelect: (id: string | null) => void;
-  onTransient: (t: { id: string; props: Record<string, unknown> } | null) => void;
+  onToggle: (id: string) => void;
+  onSelectMany: (ids: string[]) => void;
+  onTransient: (t: Edit | Edit[] | null) => void;
   onCommit: (ops: Operation[]) => void;
   onEditText: (id: string) => void;
   aiFlash: { ids: string[]; key: number };
   grid: GridSettings;
 }
 
-export function Stage({ doc, selectedId, onSelect, onTransient, onCommit, onEditText, aiFlash, grid }: Props) {
+/** Union bounding box of several layers (axis-aligned, rotation included). */
+function unionBounds(layers: Layer[]): Box {
+  const bs = layers.map(layerBounds);
+  const x = Math.min(...bs.map((b) => b.x));
+  const y = Math.min(...bs.map((b) => b.y));
+  return { x, y, width: Math.max(...bs.map((b) => b.x + b.width)) - x, height: Math.max(...bs.map((b) => b.y + b.height)) - y };
+}
+
+export function Stage({ doc, selectedId, selectedIds, onSelect, onToggle, onSelectMany, onTransient, onCommit, onEditText, aiFlash, grid }: Props) {
   const stageRef = useRef<HTMLDivElement>(null);
   const canvasRef = useRef<HTMLCanvasElement>(null);
   const [size, setSize] = useState({ w: 0, h: 0 });
@@ -76,10 +89,11 @@ export function Stage({ doc, selectedId, onSelect, onTransient, onCommit, onEdit
   const [guides, setGuides] = useState<{ v: number[]; h: number[] }>({ v: [], h: [] });
   const [dists, setDists] = useState<Gap[]>([]);
   const [active, setActive] = useState(false);
+  const [marquee, setMarquee] = useState<Box | null>(null);
   const gesture = useRef<Gesture | null>(null);
   const pointers = useRef(new Map<number, { x: number; y: number }>());
   const lastTap = useRef({ id: '', t: 0 });
-  const latest = useRef<Partial<Layer> | null>(null);
+  const latest = useRef<Edit[] | null>(null);
   /** Screen→canvas mapping frozen for the whole gesture, so a layout change mid-drag can't skew it. */
   const view = useRef<{ ox: number; oy: number; ds: number } | null>(null);
 
@@ -120,11 +134,37 @@ export function Stage({ doc, selectedId, onSelect, onTransient, onCommit, onEdit
   };
 
   const selected = doc.layers.find((l) => l.id === selectedId) ?? null;
+  const selectedLayers = selectedIds.map((id) => doc.layers.find((l) => l.id === id)).filter((l): l is Layer => !!l);
+  const multi = selectedLayers.length >= 2;
 
-  const emit = (id: string, props: Partial<Layer>) => {
-    latest.current = props;
-    onTransient({ id, props: props as Record<string, unknown> });
+  const emit = (id: string, props: Partial<Layer>) => emitMany([{ id, props }]);
+  const emitMany = (edits: Edit[]) => {
+    latest.current = edits;
+    onTransient(edits);
   };
+
+  /** Snap the union box of several moving layers to canvas lines and to layers outside the selection. */
+  function snapMany(starts: Layer[], dx: number, dy: number) {
+    const union = unionBounds(starts.map((l) => ({ ...l, x: l.x + dx, y: l.y + dy })));
+    const th = 8 / (view.current?.ds ?? ds);
+    const m = preset.margin;
+    const moving = new Set(starts.map((l) => l.id));
+    const others = doc.layers.filter((l) => !moving.has(l.id) && l.visible).map((l) => layerBounds(l));
+    const xs = [0, m, W / 2, W - m, W];
+    const ys = [0, m, H / 2, H - m, H];
+    if (grid.smart) for (const o of others) { xs.push(o.x, o.x + o.width / 2, o.x + o.width); ys.push(o.y, o.y + o.height / 2, o.y + o.height); }
+    const axis = (targets: number[], pos: number, len: number) => {
+      let best = th; let d = 0; let line: number | null = null;
+      for (const t of targets) for (const edge of [pos, pos + len / 2, pos + len]) {
+        if (Math.abs(t - edge) < best) { best = Math.abs(t - edge); d = t - edge; line = t; }
+      }
+      return { d, line };
+    };
+    const sx = axis(xs, union.x, union.width);
+    const sy = axis(ys, union.y, union.height);
+    setGuides({ v: sx.line === null ? [] : [sx.line], h: sy.line === null ? [] : [sy.line] });
+    return { sdx: sx.d, sdy: sy.d };
+  }
 
   function snapMove(start: Layer, dx: number, dy: number) {
     const b = layerBounds({ ...start, x: start.x + dx, y: start.y + dy });
@@ -166,7 +206,7 @@ export function Stage({ doc, selectedId, onSelect, onTransient, onCommit, onEdit
     pointers.current.set(e.pointerId, { x: e.clientX, y: e.clientY });
     const p = toCanvas(e.clientX, e.clientY);
 
-    if (pointers.current.size === 2 && selected && !selected.locked) {
+    if (pointers.current.size === 2 && selected && !selected.locked && !multi) {
       const [a, b] = [...pointers.current.values()];
       gesture.current = {
         kind: 'pinch', id: selected.id, start: selected,
@@ -177,17 +217,28 @@ export function Stage({ doc, selectedId, onSelect, onTransient, onCommit, onEdit
     }
     if (pointers.current.size > 1) return;
 
+    const additive = e.shiftKey || e.metaKey || e.ctrlKey;
     // A selected layer stays grabbable even if another one is on top at that point.
-    const inSelected = selected && !selected.locked && hitTest({ ...doc, layers: [selected] }, p.x, p.y);
-    const hit = inSelected ? selected : hitTest(doc, p.x, p.y);
-    if (!hit) { gesture.current = { kind: 'tap-empty' }; return; }
+    const underSel = !additive ? [...selectedLayers].reverse().find((l) => !l.locked && hitTest({ ...doc, layers: [l] }, p.x, p.y)) : undefined;
+    const hit = underSel ?? hitTest(doc, p.x, p.y);
+    if (!hit) {
+      gesture.current = { kind: 'marquee', x0: p.x, y0: p.y, add: additive, base: additive ? selectedIds : [] };
+      setMarquee({ x: p.x, y: p.y, width: 0, height: 0 });
+      return;
+    }
     const now = performance.now();
-    if (hit.type === 'text' && lastTap.current.id === hit.id && now - lastTap.current.t < 320) {
+    if (additive) { onToggle(hit.id); gesture.current = null; return; }
+    if (hit.type === 'text' && !multi && lastTap.current.id === hit.id && now - lastTap.current.t < 320) {
       onEditText(hit.id);
       lastTap.current = { id: '', t: 0 };
       return;
     }
     lastTap.current = { id: hit.id, t: now };
+    if (multi && selectedIds.includes(hit.id)) {
+      const starts = selectedLayers.filter((l) => !l.locked);
+      gesture.current = { kind: 'move-many', starts, px: p.x, py: p.y, moved: false };
+      return;
+    }
     onSelect(hit.id);
     gesture.current = { kind: 'move', id: hit.id, start: hit, px: p.x, py: p.y, moved: false };
   }
@@ -216,10 +267,12 @@ export function Stage({ doc, selectedId, onSelect, onTransient, onCommit, onEdit
     if (!pointers.current.has(e.pointerId)) return;
     pointers.current.set(e.pointerId, { x: e.clientX, y: e.clientY });
     const g = gesture.current;
-    if (!g || g.kind === 'tap-empty') return;
+    if (!g) return;
     const p = toCanvas(e.clientX, e.clientY);
 
-    if (g.kind === 'move') {
+    if (g.kind === 'marquee') {
+      setMarquee({ x: Math.min(g.x0, p.x), y: Math.min(g.y0, p.y), width: Math.abs(p.x - g.x0), height: Math.abs(p.y - g.y0) });
+    } else if (g.kind === 'move') {
       const dx = p.x - g.px;
       const dy = p.y - g.py;
       if (!g.moved && Math.hypot(dx, dy) * (view.current?.ds ?? ds) < 4) return;
@@ -227,6 +280,14 @@ export function Stage({ doc, selectedId, onSelect, onTransient, onCommit, onEdit
       g.moved = true;
       setActive(true);
       emit(g.id, snapMove(g.start, dx, dy));
+    } else if (g.kind === 'move-many') {
+      const dx = p.x - g.px;
+      const dy = p.y - g.py;
+      if (!g.moved && Math.hypot(dx, dy) * (view.current?.ds ?? ds) < 4) return;
+      g.moved = true;
+      setActive(true);
+      const { sdx, sdy } = snapMany(g.starts, dx, dy);
+      emitMany(g.starts.map((l) => ({ id: l.id, props: { x: Math.round(l.x + dx + sdx), y: Math.round(l.y + dy + sdy) } })));
     } else if (g.kind === 'rotate') {
       const s = g.start;
       const cx = s.x + s.width / 2;
@@ -280,16 +341,29 @@ export function Stage({ doc, selectedId, onSelect, onTransient, onCommit, onEdit
     const g = gesture.current;
     if (pointers.current.size > 0 && g?.kind !== 'pinch') return;
     if (pointers.current.size > 0) return;
+    const end = toCanvas(e.clientX, e.clientY);
+    const scale = view.current?.ds ?? ds;
     gesture.current = null;
     view.current = null;
     setGuides({ v: [], h: [] });
     setDists([]);
     setActive(false);
+    setMarquee(null);
     if (!g) return;
-    if (g.kind === 'tap-empty') { onSelect(null); return; }
-    const props = latest.current;
+    if (g.kind === 'marquee') {
+      const r = { x: Math.min(g.x0, end.x), y: Math.min(g.y0, end.y), width: Math.abs(end.x - g.x0), height: Math.abs(end.y - g.y0) };
+      if (r.width * scale < 4 && r.height * scale < 4) {
+        if (!g.add) onSelect(null);
+        return;
+      }
+      const inside = doc.layers.filter((l) => l.visible && !l.locked && intersects(layerBounds(l), r)).map((l) => l.id);
+      onSelectMany([...new Set([...g.base, ...inside])]);
+      return;
+    }
+    const edits = latest.current;
     latest.current = null;
-    if (props && (g.kind !== 'move' || g.moved)) onCommit([{ op: 'update', id: g.id, props: props as Record<string, unknown> }]);
+    const moved = g.kind === 'move' || g.kind === 'move-many' ? g.moved : true;
+    if (edits && moved) onCommit(edits.map((e) => ({ op: 'update', id: e.id, props: e.props as Record<string, unknown> })));
     else onTransient(null);
   }
 
@@ -340,6 +414,25 @@ export function Stage({ doc, selectedId, onSelect, onTransient, onCommit, onEdit
           <div key={`${id}-${aiFlash.key}`} className="sel-box ai" style={box(l)}><span className="ai-tag">IA</span></div>
         ) : null;
       })}
+
+      {marquee && (
+        <div className="marquee" style={{ left: ox + marquee.x * ds, top: oy + marquee.y * ds, width: marquee.width * ds, height: marquee.height * ds }} />
+      )}
+
+      {multi && (() => {
+        const u = unionBounds(selectedLayers);
+        return (
+          <div className="sel-box multi" style={{ left: ox + u.x * ds, top: oy + u.y * ds, width: u.width * ds, height: u.height * ds }}>
+            {selectedLayers.map((l) => (
+              <div key={l.id} className="child-box" style={{
+                left: (layerBounds(l).x - u.x) * ds, top: (layerBounds(l).y - u.y) * ds,
+                width: layerBounds(l).width * ds, height: layerBounds(l).height * ds,
+              }} />
+            ))}
+            <span className="badge-size" style={{ left: '50%', top: '100%' }}>{selectedLayers.length} calques</span>
+          </div>
+        );
+      })()}
 
       {selected && selected.visible && (
         <div className={`sel-box ${selected.locked ? 'locked' : ''} ${selected.type === 'group' ? 'group' : ''}`} style={box(selected)}>
