@@ -540,3 +540,55 @@ test('duplicate_project copies everything; delete_project removes it', async () 
   assert.ok(gone.isError);
   await c.close();
 });
+
+test('render_preview collision detector reports text_over_subject, text_on_border and clipped', async () => {
+  const c = await client();
+  const id = JSON.parse(text(await c.callTool({ name: 'create_project', arguments: { format: 'instagram_post' } }))).projectId;
+  // An opaque subject marked as a cut-out (originalSrc set).
+  const sub = createCanvas(300, 300); const sg = sub.getContext('2d'); sg.fillStyle = '#c83232'; sg.fillRect(0, 0, 300, 300);
+  const subj = await rt.assets.save(await sub.encode('png'));
+  const r = JSON.parse(text(await c.callTool({ name: 'batch_mutate_layers', arguments: { project_id: id, operations: [
+    // subject, then a title ON TOP of it → text_over_subject
+    { op: 'add', layer: { type: 'image', id: 'subject', src: subj.src, originalSrc: subj.src, x: 390, y: 390, width: 300, height: 300 } },
+    { op: 'add', layer: { type: 'text', id: 'onface', text: 'HERO', x: 410, y: 470, width: 260, height: 140, fontSize: 110, fill: { type: 'solid', color: '#ffffff' } } },
+    // a frame (stroke, no fill) with a title straddling its left edge → text_on_border
+    { op: 'add', layer: { type: 'shape', id: 'frame', shape: 'rect', fill: null, stroke: { color: '#000000', width: 20 }, x: 120, y: 80, width: 840, height: 240 } },
+    { op: 'add', layer: { type: 'text', id: 'onborder', text: 'AB', x: 40, y: 150, width: 240, height: 110, fontSize: 90, align: 'left', fill: { type: 'solid', color: '#000000' } } },
+    // a shape running off the canvas → clipped
+    { op: 'add', layer: { type: 'shape', id: 'off', shape: 'rect', fill: { type: 'solid', color: '#2277ff' }, x: -60, y: 860, width: 200, height: 160 } },
+  ] } })));
+  const codes = r.issues.map((i: { code: string }) => i.code);
+  assert.ok(codes.includes('text_over_subject'), codes.join());
+  assert.ok(codes.includes('text_on_border'), codes.join());
+  assert.ok(codes.includes('clipped'), codes.join());
+  await c.close();
+});
+
+test('extract_palette returns dominant colours and a WCAG-safe text colour', async () => {
+  const c = await client();
+  const cv = createCanvas(200, 200); const g = cv.getContext('2d');
+  g.fillStyle = '#1a3a8f'; g.fillRect(0, 0, 200, 200); // deep blue dominant
+  g.fillStyle = '#ffcc00'; g.fillRect(0, 0, 60, 60);   // yellow accent
+  const a = await rt.assets.save(await cv.encode('png'));
+  const p = JSON.parse(text(await c.callTool({ name: 'extract_palette', arguments: { src: a.src } })));
+  assert.ok(Array.isArray(p.colors) && p.colors.length >= 2 && p.colors.length <= 5, JSON.stringify(p));
+  assert.ok(p.colors.every((h: string) => /^#[0-9a-f]{6}$/.test(h)), JSON.stringify(p.colors));
+  assert.equal(p.textColor, '#ffffff'); // white reads on deep blue
+  assert.ok(p.textColorContrast >= 4.5, `contrast ${p.textColorContrast}`);
+  await c.close();
+});
+
+test('analyze_image finds the busy region and a calm band', async () => {
+  const c = await client();
+  // Busy detail crammed into the top; the bottom half is empty.
+  const cv = createCanvas(200, 200); const g = cv.getContext('2d');
+  g.fillStyle = '#ffffff'; g.fillRect(0, 0, 200, 200);
+  g.fillStyle = '#000000'; for (let x = 0; x < 200; x += 8) g.fillRect(x, 10, 4, 70);
+  const a = await rt.assets.save(await cv.encode('png'));
+  const r = JSON.parse(text(await c.callTool({ name: 'analyze_image', arguments: { src: a.src } })));
+  assert.equal(r.width, 200); assert.equal(r.height, 200);
+  assert.ok(r.regionOfInterest.y < 0.5, JSON.stringify(r.regionOfInterest)); // ROI is up top
+  assert.ok(r.calmZones.bottom > r.calmZones.top, JSON.stringify(r.calmZones)); // bottom is calmer
+  assert.ok(['top', 'bottom', 'left', 'right', 'center'].includes(r.calmest));
+  await c.close();
+});

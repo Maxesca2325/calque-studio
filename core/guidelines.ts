@@ -9,6 +9,9 @@ export const DESIGN_GUIDELINES = `# Calque — how to produce professional desig
 Give layers readable ids ("title", "subtitle", "photo", "badge") so later edits are easy.
 Shortcut: list_templates + create_from_template starts from a finished showcase design; then edit its texts/images.
 Before placing text, get_safe_zones gives the exact rectangles hidden by platform UI for this project.
+Use the "eyes": extract_palette(src) builds your colours from the brand logo/photo (dominant colours + a WCAG-safe
+text colour); analyze_image(src) tells you where the subject is and which band is calm — place titles there, never on
+the face/product. render_preview also reports collisions automatically (see below): trust those numbers over the thumbnail.
 
 ## Photos and icons (fully autonomous, no upload needed)
 - No photo from the user? search_stock_photos (short English keywords) → import_image(url) → image layer → optional
@@ -62,7 +65,10 @@ Before placing text, get_safe_zones gives the exact rectangles hidden by platfor
 - Rule of thirds: put the focal point near 33% / 67% lines, not dead-center, unless the design is symmetric on purpose.
 - Respect the preset margin on every side. Use the spacing scale 8/16/24/32/48/64/96 px between elements.
 - Group related items (small gaps), separate groups (big gaps). Left-align multi-line text unless it is a short centered headline.
-- Palette: 60% dominant, 30% secondary, 10% accent. list_palettes gives tested combinations.
+- Palette: 60% dominant, 30% secondary, 10% accent. list_palettes gives tested combinations. From a logo, use extract_palette.
+- render_preview checks collisions on the real ink boxes: text_over_subject (title on a cut-out face/product → move it to a
+  calm zone from analyze_image), text_on_border (text straddles a frame's stroke → inside or outside, not on the line),
+  text_overlap (two texts touch), clipped (a layer runs off the canvas). Fix these like any other issue.
 
 ## Coordinates
 - Pixels, origin top-left of the canvas, x/y = top-left of the layer box, rotation in degrees around the box center.

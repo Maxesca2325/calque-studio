@@ -18,6 +18,7 @@ import { StakError, StakFile, toStak } from '../core/stak';
 import { clearImageMask, invertImageMask, MaskError, maskImageFromLayer, maskImageFromPath } from './mask';
 import { createFromTemplate, duplicateProject, importStak, listTemplates } from './stak';
 import { publicUrl as checkPublicUrl } from './assets';
+import { analyzeImage, extractPalette } from './imageanalysis';
 import { searchStockPhotos, STOCK_PROVIDERS, StockError } from './stock';
 import { IconError, iconSvg, searchIcons } from './icons';
 
@@ -364,6 +365,45 @@ ${LAYER_REFERENCE}`,
     }
     const r = await store.mutate(project_id, [{ op: 'update', id: layer_id, props }], 'agent');
     return json({ version: r.doc.version, src: cut.src, originalSrc: layer.originalSrc ?? layer.src, width: cut.width, height: cut.height, trimmed: cut.trimmed });
+  }));
+
+  // Resolve an image reference (a stored /assets/... src, or an http(s) URL which is imported first) to its bytes.
+  const srcBuffer = async (src: string): Promise<{ src: string; buf: Buffer }> => {
+    if (src.startsWith('/assets/')) {
+      const buf = await assets.getBuffer(src);
+      if (!buf) throw new Error(`Image not found: ${src}. Import it with import_image first.`);
+      return { src, buf };
+    }
+    const a = await assets.importFromUrl(src);
+    const buf = await assets.getBuffer(a.src);
+    if (!buf) throw new Error(`Could not read ${src}`);
+    return { src: a.src, buf };
+  };
+
+  server.registerTool('extract_palette', {
+    title: 'Extract palette',
+    description: 'Reads a logo/photo and returns its 4–5 dominant colours (hex), plus a text colour (black or white) that is legible over the dominant colour with its WCAG contrast ratio (aim ≥ 4.5:1). Use it to build a design whose colours come from the brand logo instead of guessing. Pass an image already in the studio (/assets/...) or an http(s) URL (it is imported automatically).',
+    annotations: { readOnlyHint: true },
+    inputSchema: {
+      src: z.string().min(1).describe('Image src (/assets/... from import_image) or an http(s) image URL'),
+    },
+  }, async ({ src }) => guard(async () => {
+    const { src: resolved, buf } = await srcBuffer(src);
+    const p = await extractPalette(buf);
+    return json({ src: resolved, ...p });
+  }));
+
+  server.registerTool('analyze_image', {
+    title: 'Analyze image',
+    description: 'Reads a photo and returns where its subject is and where it is calm, so a title never lands on a face/product. Returns: regionOfInterest/subject (the busy area to keep clear — for a cut-out it is the opaque subject box), calmZones (a 0–1 score per band top/bottom/left/right/center, higher = freer), calmest (the best band for text) and recommendedTextColor over the subject. All boxes are fractions 0–1 of the image — multiply by the image layer\'s width/height to get pixels. Pass an image already in the studio (/assets/...) or an http(s) URL.',
+    annotations: { readOnlyHint: true },
+    inputSchema: {
+      src: z.string().min(1).describe('Image src (/assets/... from import_image) or an http(s) image URL'),
+    },
+  }, async ({ src }) => guard(async () => {
+    const { src: resolved, buf } = await srcBuffer(src);
+    const a = await analyzeImage(buf);
+    return json({ src: resolved, ...a });
   }));
 
   server.registerTool('list_templates', {

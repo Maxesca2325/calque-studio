@@ -24,7 +24,14 @@ export interface LintDeps {
   knownFonts: Map<string, number[]>;
   /** How many pixels the layer changes over what is stacked below it (low resolution). Optional: skipped if absent. */
   drawnPixels?(id: string): number;
+  /** Tight bounding box of the opaque pixels a layer actually paints (canvas coords), or null. Optional. */
+  inkBox?(id: string): Rect | null;
 }
+
+const rectContains = (outer: Rect, inner: Rect) =>
+  inner.x >= outer.x - 0.5 && inner.y >= outer.y - 0.5 &&
+  inner.x + inner.width <= outer.x + outer.width + 0.5 && inner.y + inner.height <= outer.y + outer.height + 0.5;
+const area = (r: Rect) => Math.max(0, r.width) * Math.max(0, r.height);
 
 const invisiblePaint = (p: Paint | null) => !p || paintColors(p).every((c) => c.a <= 0.01);
 const inkless = (color: string) => parseColor(color).a <= 0.01;
@@ -166,6 +173,59 @@ export function lintDocument(doc: Document, deps: LintDeps): Issue[] {
     const sizes = texts.map((t) => deps.layouts.get(t.id)?.fontSize ?? t.fontSize).sort((a, b) => b - a);
     if (sizes[0] < sizes[1] * 1.4) issues.push({ severity: 'hint', code: 'weak_hierarchy',
       message: `Hiérarchie faible : le texte principal (${sizes[0]}px) devrait être nettement plus grand que le suivant (${sizes[1]}px), idéalement ≥ 2×.` });
+  }
+
+  // Collision detector (the AI's "eyes"): real ink boxes of the visible layers, so the AI can move things
+  // mathematically instead of eyeballing a preview. Text/text is handled above (text_overlap).
+
+  // Text over a cut-out subject (face / product): the title must sit in a free zone, not on the subject.
+  const subjects = flat.filter((l): l is Extract<FlatLayer, { type: 'image' }> => l.type === 'image' && l.visible && !!l.originalSrc);
+  for (const img of subjects) {
+    const subj = deps.inkBox?.(img.id) ?? layerBounds(img);
+    if (!subj || area(subj) <= 0) continue;
+    const imgIdx = flat.indexOf(img);
+    for (const t of texts) {
+      if (flat.indexOf(t) < imgIdx) continue; // only text drawn ON TOP of the subject
+      const r = rects.get(t.id);
+      if (!r) continue;
+      const o = intersection(r, subj);
+      if (o && area(o) > 0.12 * area(r)) {
+        issues.push({ severity: 'warning', code: 'text_over_subject', layerId: t.id,
+          message: `Le texte recouvre le sujet détouré « ${img.id} » (visage/produit). Place-le dans une zone libre (analyze_image donne les zones calmes).` });
+      }
+    }
+  }
+
+  // Text crossing the border of a frame (a shape with a visible stroke and no visible fill): it should sit
+  // inside the frame or outside it, not straddling the line.
+  const frames = flat.filter((l): l is Extract<FlatLayer, { type: 'shape' }> =>
+    l.type === 'shape' && l.visible && l.shape !== 'line' && !!l.stroke && l.stroke.width > 0 && !inkless(l.stroke.color) && invisiblePaint(l.fill));
+  for (const f of frames) {
+    const b = layerBounds(f);
+    const sw = f.stroke!.width;
+    const inset: Rect = { x: b.x + sw, y: b.y + sw, width: Math.max(0, b.width - 2 * sw), height: Math.max(0, b.height - 2 * sw) };
+    for (const t of texts) {
+      const r = rects.get(t.id);
+      if (!r) continue;
+      const o = intersection(r, b);
+      if (o && area(o) > 0.02 * area(r) && !rectContains(inset, r)) {
+        issues.push({ severity: 'warning', code: 'text_on_border', layerId: t.id,
+          message: `Le texte chevauche la bordure du cadre « ${f.id} ». Rentre-le dans le cadre (marge ≥ ${Math.ceil(sw)}px) ou sors-le complètement.` });
+      }
+    }
+  }
+
+  // Elements unintentionally cut off by the canvas edge (partly in, partly out). Text has its own out_of_canvas.
+  for (const l of flat) {
+    if (!l.visible || l.type === 'text') continue;
+    const b = layerBounds(l); // the drawn box, not the canvas-clamped ink box
+    if (area(b) <= 0) continue;
+    const fullyIn = b.x >= -0.5 && b.y >= -0.5 && b.x + b.width <= W + 0.5 && b.y + b.height <= H + 0.5;
+    const fullyOut = b.x + b.width <= 0 || b.y + b.height <= 0 || b.x >= W || b.y >= H;
+    if (!fullyIn && !fullyOut) {
+      issues.push({ severity: 'warning', code: 'clipped', layerId: l.id,
+        message: `« ${l.id} » dépasse du canevas : une partie sera rognée. Repositionne-le ou réduis sa taille.` });
+    }
   }
 
   // Invisible layers, group children included. A clip group's first child with no fill and no stroke is a

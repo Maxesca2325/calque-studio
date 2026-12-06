@@ -97,8 +97,42 @@ function makeDrawnCounter(doc: Document) {
   };
 }
 
+/** Tight bounding box (canvas coords) of the opaque pixels a layer paints over everything below it, or null. */
+function makeInkBox(doc: Document) {
+  const flat = flattenLayers(doc.layers);
+  const W = doc.canvas.width;
+  const H = doc.canvas.height;
+  let budget = 40;
+  return (id: string): Rect | null => {
+    const idx = flat.findIndex((l) => l.id === id);
+    if (idx < 0 || budget-- <= 0) return null;
+    const b = layerBounds(flat[idx]);
+    const x0 = Math.max(0, Math.floor(b.x)), y0 = Math.max(0, Math.floor(b.y)), x1 = Math.min(W, Math.ceil(b.x + b.width)), y1 = Math.min(H, Math.ceil(b.y + b.height));
+    if (x1 <= x0 || y1 <= y0) return null;
+    const k = Math.min(1, Math.max(360 / Math.max(W, H), 24 / Math.max(1, Math.min(x1 - x0, y1 - y0))));
+    const rw = Math.max(1, Math.ceil((x1 - x0) * k)), rh = Math.max(1, Math.ceil((y1 - y0) * k));
+    const shot = (layers: typeof flat) => {
+      const c = createCanvas(Math.ceil(W * k), Math.ceil(H * k));
+      const ctx = c.getContext('2d');
+      renderDocument(ctx as unknown as Ctx, { ...doc, layers }, env, { scale: k });
+      return ctx.getImageData(Math.floor(x0 * k), Math.floor(y0 * k), rw, rh).data;
+    };
+    const before = shot(flat.slice(0, idx));
+    const after = shot(flat.slice(0, idx + 1));
+    let minX = rw, minY = rh, maxX = -1, maxY = -1;
+    for (let y = 0; y < rh; y++) for (let x = 0; x < rw; x++) {
+      const i = (y * rw + x) * 4;
+      if (Math.abs(after[i] - before[i]) + Math.abs(after[i + 1] - before[i + 1]) + Math.abs(after[i + 2] - before[i + 2]) + Math.abs(after[i + 3] - before[i + 3]) > 12) {
+        if (x < minX) minX = x; if (x > maxX) maxX = x; if (y < minY) minY = y; if (y > maxY) maxY = y;
+      }
+    }
+    if (maxX < 0) return null;
+    return { x: x0 + minX / k, y: y0 + minY / k, width: (maxX - minX + 1) / k, height: (maxY - minY + 1) / k };
+  };
+}
+
 export function lint(doc: Document, result: RenderResult): Issue[] {
-  const issues = lintDocument(doc, { layouts: result.text, sampleBehind: makeSampler(doc), knownFonts: KNOWN_FONTS, drawnPixels: makeDrawnCounter(doc) });
+  const issues = lintDocument(doc, { layouts: result.text, sampleBehind: makeSampler(doc), knownFonts: KNOWN_FONTS, drawnPixels: makeDrawnCounter(doc), inkBox: makeInkBox(doc) });
   for (const src of new Set(result.missingImages)) {
     issues.push({ severity: 'error', code: 'missing_image', message: `Image introuvable : ${src}. Utilise import_image.` });
   }
