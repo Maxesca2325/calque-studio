@@ -49,6 +49,10 @@ the face/product. render_preview also reports collisions automatically (see belo
 - Contrast: ≥ 3:1 for large text, ≥ 4.5:1 below 24 px. The linter measures the real pixels behind the text.
 - Mixed colours/weights in one line (a coloured word, a bold number, a price with a small currency): use "spans"
   on ONE text layer, not several stacked layers. Keep "text" as the plain fallback; spans drive what is drawn.
+- Photoshop-grade text effects (all optional, clipped inside the letters, combine with strokes/shadow/glow/extrude):
+  textureFill (an image texture in the glyphs — brushed metal, marble, foil), bevel (chrome/metal/bombed-leather relief
+  with a lit edge + inner shadow), innerStroke (a line inset inside the letters; dash:[8,5] = stitched/leather seam),
+  and extrude.gradient + extrude.shading for a shaded 3D depth. Ready-made: chrome_3d, leather_patch, arcade_3d (list_text_styles).
 
 ## Auto-layout (no manual X/Y)
 - A group with layout="row" or "column" places its children automatically from gap / padding / align / justify, so

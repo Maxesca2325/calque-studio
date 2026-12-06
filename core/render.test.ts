@@ -241,3 +241,44 @@ test('rich text spans paint each run in its own colour', () => {
   assert.ok(red > 0, 'first span painted red');
   assert.ok(blue > 0, 'second span painted blue');
 });
+
+function renderText(props: Record<string, unknown>) {
+  const doc = applyOps({
+    schemaVersion: SCHEMA_VERSION, id: 't', name: 't', preset: null, version: 0, createdAt: '', updatedAt: '',
+    canvas: { width: 200, height: 200, background: { type: 'solid', color: 'transparent' } }, layers: [],
+  }, [{ op: 'add', layer: { type: 'text', id: 't', x: 0, y: 0, width: 200, height: 200, align: 'center', verticalAlign: 'middle', ...props } }]).doc;
+  const c = createCanvas(200, 200);
+  renderDocument(c.getContext('2d') as unknown as Ctx, doc, env);
+  return c.getContext('2d').getImageData(0, 0, 200, 200).data;
+}
+const count = (d: Uint8ClampedArray, ok: (r: number, g: number, b: number, a: number) => boolean) => {
+  let n = 0; for (let i = 0; i < d.length; i += 4) if (ok(d[i], d[i + 1], d[i + 2], d[i + 3])) n++; return n;
+};
+
+test('textureFill paints an image inside the glyphs (env photo is red)', () => {
+  // Base fill is blue; the red texture must replace it inside the letters.
+  const d = renderText({ text: 'A', fontSize: 150, fontWeight: 900, fill: { type: 'solid', color: '#0000ff' }, textureFill: { src: '/assets/tex.png' } });
+  assert.ok(count(d, (r, g, b, a) => a > 60 && r > 150 && b < 80) > 0, 'red texture visible in glyphs');
+});
+
+test('bevel adds a bright rim and an inner shadow inside the glyphs', () => {
+  // The fill is mid-grey (lum 128); bevel must introduce clearly lighter and clearly darker pixels.
+  const d = renderText({ text: 'A', fontSize: 150, fontWeight: 900, fill: { type: 'solid', color: '#808080' },
+    bevel: { depth: 8, angle: 135, highlightColor: '#ffffff', shadowColor: '#000000', softness: 1, style: 'inner' } });
+  const lum = (r: number, g: number, b: number) => (r + g + b) / 3;
+  assert.ok(count(d, (r, g, b, a) => a > 120 && lum(r, g, b) > 200) > 0, 'highlight rim brighter than fill');
+  assert.ok(count(d, (r, g, b, a) => a > 120 && lum(r, g, b) < 80) > 0, 'inner shadow darker than fill');
+});
+
+test('innerStroke draws a coloured contour inside the glyphs', () => {
+  const d = renderText({ text: 'B', fontSize: 180, fontWeight: 900, fill: { type: 'solid', color: '#ffffff' },
+    innerStroke: { color: '#ff0000', width: 6, inset: 4 } });
+  assert.ok(count(d, (r, g, b, a) => a > 120 && r > 180 && g < 70 && b < 70) > 0, 'red inner stroke visible');
+});
+
+test('extrude gradient shades the 3D depth from front colour to back colour', () => {
+  const d = renderText({ text: 'A', fontSize: 110, fontWeight: 900, fill: { type: 'solid', color: '#ffffff' },
+    extrude: { depth: 24, angle: 90, color: '#000000', gradient: { startColor: '#ff0000', endColor: '#0000ff' } } });
+  assert.ok(count(d, (r, g, b, a) => a > 120 && r > 150 && g < 90 && b < 90) > 0, 'red (front) slices');
+  assert.ok(count(d, (r, g, b, a) => a > 120 && b > 150 && r < 90 && g < 90) > 0, 'blue (back) slices');
+});

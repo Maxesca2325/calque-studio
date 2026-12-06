@@ -372,11 +372,126 @@ const CACHE_MAX = 96;
 /** Must be called when fonts finish loading (cached text was drawn with fallback fonts). */
 export function clearRenderCache() { cache.clear(); imageCache.clear(); }
 
+// ---- Studio text effects (texture, bevel, inner stroke): all clipped to the glyph silhouette ----
+
+/** The glyph silhouette, solid, on its own device-space canvas (same scale/translate as the composite). */
+function glyphMask(env: RenderEnv, W: number, H: number, scale: number, pad: number, l: TextLayer, lines: PlacedLine[], size: number): AnyCanvas {
+  const m = env.createCanvas(W, H);
+  const c = ctxOf(m);
+  c.scale(scale, scale);
+  c.translate(pad, pad);
+  c.font = fontString(l.fontWeight, size, l.fontFamily);
+  c.textBaseline = 'middle';
+  c.textAlign = 'left';
+  c.lineJoin = 'round';
+  c.fillStyle = '#000';
+  for (const ln of lines) drawGlyphs(c, l, size, ln, 'fill');
+  return m;
+}
+
+/** The glyph silhouette shrunk inward by `r` px (destination-out of a thick outline stroke). */
+function erodeMask(env: RenderEnv, W: number, H: number, scale: number, pad: number, l: TextLayer, lines: PlacedLine[], size: number, r: number): AnyCanvas {
+  const m = glyphMask(env, W, H, scale, pad, l, lines, size);
+  if (r <= 0) return m;
+  const c = ctxOf(m);
+  c.globalCompositeOperation = 'destination-out';
+  c.lineWidth = r * 2;
+  c.lineJoin = 'round';
+  c.strokeStyle = '#000';
+  for (const ln of lines) drawGlyphs(c, l, size, ln, 'stroke');
+  c.globalCompositeOperation = 'source-over';
+  return m;
+}
+
+/** A soft coloured crescent on one edge of the silhouette (bevel highlight or inner shadow), kept inside the glyphs. */
+function bevelBand(env: RenderEnv, W: number, H: number, scale: number, mask: AnyCanvas, tx: number, ty: number, color: string, soft: number): AnyCanvas {
+  const s = env.createCanvas(W, H);
+  const c = ctxOf(s);
+  c.drawImage(mask as unknown as CanvasImageSource, 0, 0);
+  c.globalCompositeOperation = 'destination-out';
+  c.drawImage(mask as unknown as CanvasImageSource, tx * scale, ty * scale); // crescent on the edge opposite the shift
+  c.globalCompositeOperation = 'source-in';
+  c.fillStyle = color;
+  c.fillRect(0, 0, W, H);
+  const b = env.createCanvas(W, H);
+  const bc = ctxOf(b);
+  if (soft > 0) bc.filter = `blur(${soft * scale}px)`;
+  bc.drawImage(s as unknown as CanvasImageSource, 0, 0);
+  bc.filter = 'none';
+  bc.globalCompositeOperation = 'destination-in'; // reclip the blur to the silhouette
+  bc.drawImage(mask as unknown as CanvasImageSource, 0, 0);
+  return b;
+}
+
+/** An image texture tiled to cover the text and clipped to the glyph silhouette. */
+function textureInGlyphs(env: RenderEnv, W: number, H: number, scale: number, pad: number, mask: AnyCanvas, tf: NonNullable<TextLayer['textureFill']>, ink: { x: number; y: number; w: number; h: number }): AnyCanvas | null {
+  const img = env.getImage(tf.src);
+  if (!img) return null;
+  const iw = (img as { width: number }).width;
+  const ih = (img as { height: number }).height;
+  if (!iw || !ih) return null;
+  const s = env.createCanvas(W, H);
+  const c = ctxOf(s);
+  c.scale(scale, scale);
+  c.translate(pad, pad);
+  const cover = Math.max(ink.w / iw, ink.h / ih) * (tf.scale ?? 1);
+  const tw = Math.max(1, iw * cover);
+  const th = Math.max(1, ih * cover);
+  const ox = tf.offsetX ?? 0;
+  const oy = tf.offsetY ?? 0;
+  const startX = ink.x + ((((ox % tw) + tw) % tw)) - tw;
+  const startY = ink.y + ((((oy % th) + th) % th)) - th;
+  for (let y = startY; y < ink.y + ink.h + th; y += th)
+    for (let x = startX; x < ink.x + ink.w + tw; x += tw) c.drawImage(img, x, y, tw, th);
+  c.setTransform(1, 0, 0, 1, 0, 0);
+  c.globalCompositeOperation = 'destination-in';
+  c.drawImage(mask as unknown as CanvasImageSource, 0, 0);
+  return s;
+}
+
+/** A contour inset from the glyph edge, optionally dashed (stitched/leather seams). */
+function innerStrokeCanvas(env: RenderEnv, W: number, H: number, scale: number, pad: number, l: TextLayer, lines: PlacedLine[], size: number, is: NonNullable<TextLayer['innerStroke']>): AnyCanvas {
+  const inset = is.inset ?? 4;
+  const Eo = erodeMask(env, W, H, scale, pad, l, lines, size, inset);
+  const Ei = erodeMask(env, W, H, scale, pad, l, lines, size, inset + is.width);
+  const ring = env.createCanvas(W, H);
+  const rc = ctxOf(ring);
+  rc.drawImage(Eo as unknown as CanvasImageSource, 0, 0);
+  rc.globalCompositeOperation = 'destination-out';
+  rc.drawImage(Ei as unknown as CanvasImageSource, 0, 0); // ring = Eo − Ei, width ≈ is.width at distance inset
+  rc.globalCompositeOperation = 'source-over';
+  if (is.dash && is.dash.length) {
+    const dash = env.createCanvas(W, H);
+    const dc = ctxOf(dash);
+    dc.scale(scale, scale);
+    dc.translate(pad, pad);
+    dc.font = fontString(l.fontWeight, size, l.fontFamily);
+    dc.textBaseline = 'middle';
+    dc.textAlign = 'left';
+    dc.lineWidth = (is.width + inset) * 2 + 4;
+    dc.strokeStyle = '#000';
+    dc.setLineDash(is.dash.map((d) => d * 1));
+    for (const ln of lines) drawGlyphs(dc, l, size, ln, 'stroke');
+    dc.setLineDash([]);
+    rc.globalCompositeOperation = 'destination-in';
+    rc.setTransform(1, 0, 0, 1, 0, 0);
+    rc.drawImage(dash as unknown as CanvasImageSource, 0, 0);
+    rc.globalCompositeOperation = 'source-over';
+  }
+  const col = env.createCanvas(W, H);
+  const cc = ctxOf(col);
+  cc.drawImage(ring as unknown as CanvasImageSource, 0, 0);
+  cc.globalCompositeOperation = 'source-in';
+  cc.fillStyle = is.color;
+  cc.fillRect(0, 0, W, H);
+  return col;
+}
+
 function renderTextComposite(l: TextLayer, lay: TextLayout, env: RenderEnv, scale: number) {
   const pad = textPad(l, lay.fontSize);
   const key = JSON.stringify([l.text, l.fontFamily, l.fontWeight, lay.fontSize, l.lineHeight, l.letterSpacing,
     l.align, l.verticalAlign, l.textTransform, l.fill, l.strokes, l.shadow, l.glow, l.extrude, l.curve,
-    l.background, l.gradientFill, l.width, l.height, scale]);
+    l.background, l.gradientFill, l.textureFill, l.bevel, l.innerStroke, l.width, l.height, scale]);
   const hit = cache.get(key);
   if (hit) return { canvas: hit, pad };
 
@@ -415,10 +530,16 @@ function renderTextComposite(l: TextLayer, lay: TextLayout, env: RenderEnv, scal
     const dy = Math.sin(rad(e.angle));
     const base = parseColor(e.color);
     const black = { r: 0, g: 0, b: 0, a: base.a };
+    const gFront = e.gradient ? parseColor(e.gradient.startColor) : null;
+    const gBack = e.gradient ? parseColor(e.gradient.endColor) : null;
+    const shade = e.shading ?? 0;
     const steps = Math.ceil(e.depth * Math.min(scale, 2));
     for (let i = steps; i >= 1; i--) {
       const d = (i / steps) * e.depth;
-      const c = mix(base, black, 0.35 * (i / steps));
+      // tFront: 1 at the slice nearest the face (i=1), 0 at the back (i=steps).
+      const tFront = steps > 1 ? (steps - i) / (steps - 1) : 1;
+      let c = gFront && gBack ? mix(gBack, gFront, tFront) : mix(base, black, 0.35 * (i / steps));
+      if (shade > 0) { const k = 1 - shade * (i / steps); c = { r: c.r * k, g: c.g * k, b: c.b * k, a: c.a }; }
       const col = `rgba(${c.r | 0},${c.g | 0},${c.b | 0},${c.a})`;
       g.save();
       g.translate(dx * d, dy * d);
@@ -460,6 +581,32 @@ function renderTextComposite(l: TextLayer, lay: TextLayout, env: RenderEnv, scal
   } else {
     g.fillStyle = makePaint(g, l.fill, inkBox);
     for (const ln of lines) drawGlyphs(g, l, size, ln, 'fill');
+  }
+
+  // Studio effects inside the glyph silhouette, over the fill, before the shadow/glow is cast from `glyphs`.
+  if (l.textureFill || l.bevel || l.innerStroke) {
+    const mask = glyphMask(env, W, H, scale, pad, l, lines, size);
+    const stamp = (c: AnyCanvas | null, blend?: string, alpha = 1) => {
+      if (!c) return;
+      g.save();
+      g.setTransform(1, 0, 0, 1, 0, 0);
+      if (blend) g.globalCompositeOperation = blend as GlobalCompositeOperation;
+      g.globalAlpha = alpha;
+      g.drawImage(c as unknown as CanvasImageSource, 0, 0);
+      g.restore();
+    };
+    if (l.textureFill) stamp(textureInGlyphs(env, W, H, scale, pad, mask, l.textureFill, inkBox), l.textureFill.blendMode, l.textureFill.opacity ?? 1);
+    if (l.bevel) {
+      const bv = l.bevel;
+      const a = rad(bv.angle ?? 135);
+      const dx = Math.cos(a);
+      const dy = -Math.sin(a);
+      const emb = bv.style === 'emboss' ? 1.4 : 1;
+      const d = bv.depth * emb;
+      stamp(bevelBand(env, W, H, scale, mask, dx * d, dy * d, bv.shadowColor ?? 'rgba(0,0,0,0.65)', bv.softness ?? 4));
+      stamp(bevelBand(env, W, H, scale, mask, -dx * d, -dy * d, bv.highlightColor ?? 'rgba(255,255,255,0.75)', bv.softness ?? 4));
+    }
+    if (l.innerStroke) stamp(innerStrokeCanvas(env, W, H, scale, pad, l, lines, size, l.innerStroke), undefined, l.innerStroke.opacity ?? 1);
   }
 
   let out = glyphs;
@@ -760,6 +907,7 @@ export function imageSources(doc: Document): string[] {
   if (doc.canvas.background.type === 'image') out.add(doc.canvas.background.src);
   for (const l of flattenLayers(doc.layers)) {
     if (l.type === 'image') { out.add(l.src); if (l.paintMask) out.add(l.paintMask); }
+    if (l.type === 'text' && l.textureFill) out.add(l.textureFill.src);
     if (l.type === 'icon') out.add(iconSrc(l));
   }
   return [...out];

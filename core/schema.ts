@@ -85,6 +85,10 @@ export const TextLayer = z.object({
     depth: z.number().min(1).max(80),
     angle: z.number().describe('Degrees, direction the 3D depth goes. 45 = down-right'),
     color: Color,
+    gradient: z.object({ startColor: Color, endColor: Color }).nullable().optional()
+      .describe('Shade the 3D depth from startColor (front, nearest the face) to endColor (back) instead of a flat colour'),
+    shading: z.number().min(0).max(1).optional()
+      .describe('Extra darkening of the extrusion from front (0) to back (this amount), for a rounder metallic/arcade 3D'),
   }).nullable().default(null),
   curve: z.number().min(-100).max(100).default(0).describe('Arc bend. >0 arches up, <0 down'),
   background: z.object({
@@ -107,6 +111,29 @@ export const TextLayer = z.object({
     italic: z.boolean().optional(),
     underline: z.boolean().optional(),
   })).max(100).optional().describe('Rich text: several styles in one block. When set, the layer text is the spans joined; each span overrides color/weight/size/family/italic/underline. No effect with curve/extrude'),
+  textureFill: z.object({
+    src: z.string().min(1).describe('Asset path (/assets/...) of the texture image'),
+    scale: z.number().min(0.1).max(5).default(1).describe('Zoom of the texture tile (1 = cover the text)'),
+    offsetX: z.number().default(0),
+    offsetY: z.number().default(0),
+    opacity: z.number().min(0).max(1).default(1),
+    blendMode: z.enum(BLEND_MODES).optional().describe('How the texture blends over fill/gradientFill (e.g. "overlay", "screen")'),
+  }).nullable().default(null).describe('Image texture clipped inside the glyphs (brushed metal, marble, foil, carbon), painted over fill/gradientFill. Keeps strokes, shadow, glow, extrude and curve'),
+  bevel: z.object({
+    depth: z.number().min(1).max(30),
+    angle: z.number().min(0).max(360).default(135).describe('Light direction in degrees (135 = top-left)'),
+    highlightColor: Color.default('rgba(255,255,255,0.75)'),
+    shadowColor: Color.default('rgba(0,0,0,0.65)'),
+    softness: z.number().min(0).max(20).default(4),
+    style: z.enum(['inner', 'emboss']).default('inner').describe('inner: bevel the inside edges; emboss: raise the whole glyph'),
+  }).nullable().default(null).describe('Bevel & emboss inside the glyphs: a lit rim on the light edge and an inner shadow opposite (chrome, metal, bombed leather)'),
+  innerStroke: z.object({
+    color: Color,
+    width: z.number().min(0.5).max(20),
+    inset: z.number().min(0).max(40).default(4).describe('How far inside the glyph edge the line sits, px'),
+    dash: z.array(z.number().min(0).max(200)).max(8).optional().describe('Dash pattern, e.g. [8,5] for a stitched/leather seam'),
+    opacity: z.number().min(0).max(1).default(1),
+  }).nullable().default(null).describe('A contour drawn inside the glyphs, inset from the edge; dash makes stitched/patch seams'),
 });
 export type TextLayer = z.infer<typeof TextLayer>;
 export type TextSpan = NonNullable<TextLayer['spans']>[number];

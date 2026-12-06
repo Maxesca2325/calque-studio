@@ -244,6 +244,7 @@ export function GlowPanel({ b, swatches }: { b: Bind<TextLayer>; swatches: strin
 export function ExtrudePanel({ b, swatches }: { b: Bind<TextLayer>; swatches: string[] }) {
   const e = b.layer.extrude ?? { depth: Math.round(b.layer.fontSize * 0.1), angle: 45, color: '#000000' };
   const set = (p: Partial<typeof e>, fn: (x: Partial<TextLayer>) => void) => fn({ extrude: { ...e, ...p } });
+  const grad = e.gradient ?? { startColor: '#ff6ec7', endColor: '#5a0030' };
   return (
     <>
       <Switch label="Effet 3D" on={!!b.layer.extrude} onChange={(on) => b.commit({ extrude: on ? e : null })} />
@@ -252,6 +253,53 @@ export function ExtrudePanel({ b, swatches }: { b: Bind<TextLayer>; swatches: st
           <Slider label="Profondeur" value={e.depth} min={1} max={Math.min(80, Math.max(20, Math.round(b.layer.fontSize * 0.4)))} unit="px" onPreview={(v) => set({ depth: v }, b.preview)} onCommit={(v) => set({ depth: v }, b.commit)} />
           <Slider label="Direction" value={e.angle} min={0} max={360} unit="°" onPreview={(v) => set({ angle: v }, b.preview)} onCommit={(v) => set({ angle: v }, b.commit)} />
           <ColorField label="Couleur du relief" value={e.color} swatches={swatches} onPreview={(c) => set({ color: c }, b.preview)} onCommit={(c) => set({ color: c }, b.commit)} />
+          <Switch label="Dégradé sur le relief" on={!!e.gradient} onChange={(on) => set({ gradient: on ? grad : null }, b.commit)} />
+          {e.gradient && (
+            <>
+              <ColorField label="Avant (face)" value={grad.startColor} swatches={swatches} onPreview={(c) => set({ gradient: { ...grad, startColor: c } }, b.preview)} onCommit={(c) => set({ gradient: { ...grad, startColor: c } }, b.commit)} />
+              <ColorField label="Arrière (fond)" value={grad.endColor} swatches={swatches} onPreview={(c) => set({ gradient: { ...grad, endColor: c } }, b.preview)} onCommit={(c) => set({ gradient: { ...grad, endColor: c } }, b.commit)} />
+            </>
+          )}
+          <Slider label="Ombrage" value={e.shading ?? 0} min={0} max={1} step={0.05} onPreview={(v) => set({ shading: v }, b.preview)} onCommit={(v) => set({ shading: v }, b.commit)} />
+        </>
+      )}
+    </>
+  );
+}
+
+export function BevelPanel({ b, swatches }: { b: Bind<TextLayer>; swatches: string[] }) {
+  const bv = b.layer.bevel ?? { depth: Math.max(1, Math.round(b.layer.fontSize * 0.08)), angle: 135, highlightColor: 'rgba(255,255,255,0.85)', shadowColor: 'rgba(0,0,0,0.6)', softness: Math.max(1, Math.round(b.layer.fontSize * 0.05)), style: 'inner' as const };
+  const set = (p: Partial<typeof bv>, fn: (x: Partial<TextLayer>) => void) => fn({ bevel: { ...bv, ...p } });
+  return (
+    <>
+      <Switch label="Biseau / chrome" on={!!b.layer.bevel} onChange={(on) => b.commit({ bevel: on ? bv : null })} />
+      {b.layer.bevel && (
+        <>
+          <Seg label="Style" value={bv.style ?? 'inner'} onChange={(v) => set({ style: v }, b.commit)} options={[{ value: 'inner', label: 'Intérieur' }, { value: 'emboss', label: 'Estampé' }]} />
+          <Slider label="Profondeur" value={bv.depth} min={1} max={30} unit="px" onPreview={(v) => set({ depth: v }, b.preview)} onCommit={(v) => set({ depth: v }, b.commit)} />
+          <Slider label="Direction lumière" value={bv.angle ?? 135} min={0} max={360} unit="°" onPreview={(v) => set({ angle: v }, b.preview)} onCommit={(v) => set({ angle: v }, b.commit)} />
+          <Slider label="Adoucissement" value={bv.softness ?? 4} min={0} max={20} unit="px" onPreview={(v) => set({ softness: v }, b.preview)} onCommit={(v) => set({ softness: v }, b.commit)} />
+          <ColorField label="Lumière" value={bv.highlightColor ?? 'rgba(255,255,255,0.85)'} swatches={swatches} onPreview={(c) => set({ highlightColor: c }, b.preview)} onCommit={(c) => set({ highlightColor: c }, b.commit)} />
+          <ColorField label="Ombre" value={bv.shadowColor ?? 'rgba(0,0,0,0.6)'} swatches={swatches} onPreview={(c) => set({ shadowColor: c }, b.preview)} onCommit={(c) => set({ shadowColor: c }, b.commit)} />
+        </>
+      )}
+    </>
+  );
+}
+
+export function InnerStrokePanel({ b, swatches }: { b: Bind<TextLayer>; swatches: string[] }) {
+  const is = b.layer.innerStroke ?? { color: '#ffffff', width: Math.max(0.5, Math.round(b.layer.fontSize * 0.02)), inset: Math.max(1, Math.round(b.layer.fontSize * 0.06)), dash: undefined as number[] | undefined, opacity: 1 };
+  const set = (p: Partial<typeof is>, fn: (x: Partial<TextLayer>) => void) => fn({ innerStroke: { ...is, ...p } });
+  const stitch = is.dash && is.dash.length ? is.dash : [8, 5];
+  return (
+    <>
+      <Switch label="Contour intérieur" on={!!b.layer.innerStroke} onChange={(on) => b.commit({ innerStroke: on ? is : null })} />
+      {b.layer.innerStroke && (
+        <>
+          <ColorField value={is.color} swatches={swatches} onPreview={(c) => set({ color: c }, b.preview)} onCommit={(c) => set({ color: c }, b.commit)} />
+          <Slider label="Épaisseur" value={is.width} min={0.5} max={20} step={0.5} unit="px" onPreview={(v) => set({ width: v }, b.preview)} onCommit={(v) => set({ width: v }, b.commit)} />
+          <Slider label="Décalage intérieur" value={is.inset ?? 4} min={0} max={40} unit="px" onPreview={(v) => set({ inset: v }, b.preview)} onCommit={(v) => set({ inset: v }, b.commit)} />
+          <Switch label="Couture (pointillés)" on={!!(is.dash && is.dash.length)} onChange={(on) => set({ dash: on ? stitch : undefined }, b.commit)} />
         </>
       )}
     </>

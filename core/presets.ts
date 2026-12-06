@@ -120,7 +120,8 @@ export function genericPreset(width: number, height: number): CanvasPreset {
 
 export type TextStyle = Partial<Pick<TextLayer,
   'fontFamily' | 'fontWeight' | 'fill' | 'strokes' | 'shadow' | 'glow' | 'extrude' |
-  'background' | 'letterSpacing' | 'lineHeight' | 'textTransform'>>;
+  'background' | 'letterSpacing' | 'lineHeight' | 'textTransform' |
+  'bevel' | 'innerStroke' | 'textureFill' | 'curve'>>;
 
 export interface TextStylePreset {
   id: string;
@@ -276,6 +277,35 @@ export const TEXT_STYLE_PRESETS: TextStylePreset[] = [
       shadow: null, glow: null, extrude: null, background: null,
     },
   },
+  {
+    id: 'chrome_3d', label: 'Chrome 3D', use: 'Métal/chrome, titres premium, gaming, sport',
+    style: {
+      fontFamily: 'Archivo Black', fontWeight: 400, textTransform: 'uppercase', letterSpacing: 0.01, lineHeight: 1.0,
+      fill: linear(90, '#ffffff', '#9aa6b2', '#f0f4f8', '#6b7785'), strokes: [{ color: '#121a28', width: 3 }],
+      bevel: { depth: 8, angle: 120, highlightColor: 'rgba(255,255,255,0.9)', shadowColor: 'rgba(12,18,32,0.6)', softness: 5, style: 'inner' },
+      extrude: { depth: 12, angle: 90, color: '#7a0f0f', gradient: { startColor: '#ff4b4b', endColor: '#4a0000' }, shading: 0.45 },
+      shadow: { color: 'rgba(0,0,0,0.5)', blur: 16, x: 0, y: 10 }, glow: null, background: null,
+    },
+  },
+  {
+    id: 'leather_patch', label: 'Patch cuir cousu', use: 'Badge, écusson, mode, outdoor, vintage',
+    style: {
+      fontFamily: 'Lilita One', fontWeight: 400, textTransform: 'uppercase', letterSpacing: 0.01, lineHeight: 1.02,
+      fill: linear(90, '#9a6433', '#6b3f17'), strokes: [{ color: '#2e1a06', width: 4 }],
+      bevel: { depth: 7, angle: 135, highlightColor: 'rgba(255,228,180,0.5)', shadowColor: 'rgba(38,20,2,0.6)', softness: 6, style: 'emboss' },
+      innerStroke: { color: '#f3e3c0', width: 2, inset: 7, dash: [8, 6], opacity: 0.9 },
+      shadow: { color: 'rgba(0,0,0,0.4)', blur: 10, x: 0, y: 5 }, glow: null, extrude: null, background: null,
+    },
+  },
+  {
+    id: 'arcade_3d', label: 'Arcade 3D', use: 'Rétro gaming, années 80, événements fun',
+    style: {
+      fontFamily: 'Bungee', fontWeight: 400, textTransform: 'uppercase', letterSpacing: 0.02, lineHeight: 1.05,
+      fill: linear(90, '#fff7d6', '#ffc15e'), strokes: [{ color: '#1a0f2e', width: 3 }, { color: '#00e5ff', width: 3 }],
+      extrude: { depth: 14, angle: 90, color: '#ff2e88', gradient: { startColor: '#ff6ec7', endColor: '#5a0030' }, shading: 0.5 },
+      curve: 12, shadow: { color: 'rgba(0,0,0,0.45)', blur: 0, x: 0, y: 8 }, glow: null, background: null,
+    },
+  },
 ];
 
 export const getTextStylePreset = (id: string) => TEXT_STYLE_PRESETS.find((p) => p.id === id);
@@ -290,6 +320,18 @@ export function scaleStyle(style: TextStyle, fontSize: number): TextStyle {
     shadow: style.shadow && { ...style.shadow, blur: r(style.shadow.blur), x: r(style.shadow.x), y: r(style.shadow.y) },
     glow: style.glow && { ...style.glow, blur: Math.max(1, r(style.glow.blur)) },
     extrude: style.extrude && { ...style.extrude, depth: Math.max(1, r(style.extrude.depth)) },
+    bevel: style.bevel && { ...style.bevel, depth: Math.max(1, r(style.bevel.depth)), softness: r(style.bevel.softness) },
+    innerStroke: style.innerStroke && {
+      ...style.innerStroke,
+      width: Math.max(0.5, r(style.innerStroke.width)),
+      inset: r(style.innerStroke.inset),
+      dash: style.innerStroke.dash?.map((d) => r(d)),
+    },
+    textureFill: style.textureFill && {
+      ...style.textureFill,
+      offsetX: r(style.textureFill.offsetX),
+      offsetY: r(style.textureFill.offsetY),
+    },
     background: style.background && {
       ...style.background,
       paddingX: r(style.background.paddingX),

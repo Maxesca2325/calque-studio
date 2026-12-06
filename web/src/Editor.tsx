@@ -9,8 +9,8 @@ import { Stage } from './Stage';
 import { Sheet } from './controls';
 import { Icons } from './icons';
 import {
-  AdjustPanel, BackgroundPanel, BandPanel, CropPanel, DEFAULT_GRID, ExportPanel, ExtrudePanel, FontPanel, GlowPanel,
-  GradientTextPanel, GridPanel, GroupPanel, LayerPanel, LayersPanel, MaskPanel, OutlinePanel, PaintEditor, RadiusPanel,
+  AdjustPanel, BackgroundPanel, BandPanel, BevelPanel, CropPanel, DEFAULT_GRID, ExportPanel, ExtrudePanel, FontPanel, GlowPanel,
+  GradientTextPanel, GridPanel, GroupPanel, InnerStrokePanel, LayerPanel, LayersPanel, MaskPanel, OutlinePanel, PaintEditor, RadiusPanel,
   ShadowEditor, ShapeKindPanel, SpacingPanel, StrokePanel, StylesPanel, TextPanel, PATH_PRESETS, swatchesFrom, type Bind, type GridSettings,
 } from './panels';
 
@@ -29,7 +29,7 @@ type Tool = { id: string; label: string; icon: ReactNode; action?: () => void; d
 
 const TITLES: Record<string, string> = {
   styles: 'Styles', text: 'Modifier le texte', font: 'Police', color: 'Couleur', outline: 'Contour', shadow: 'Ombre',
-  glow: 'Lueur', extrude: '3D', curve: 'Courbe', band: 'Bandeau', spacing: 'Espacement', layer: 'Calque',
+  glow: 'Lueur', extrude: '3D', bevel: 'Biseau / chrome', stitch: 'Contour intérieur', curve: 'Courbe', band: 'Bandeau', spacing: 'Espacement', layer: 'Calque',
   kind: 'Forme', stroke: 'Contour', radius: 'Coins', adjust: 'Ajuster', background: 'Arrière-plan',
   layers: 'Calques et activité', export: 'Exporter', 'add-shape': 'Ajouter une forme', paste: 'Coller',
   'add-image': 'Ajouter une image', 'add-icon': 'Icônes', 'icon-color': 'Couleur de l’icône',
@@ -354,7 +354,7 @@ export function Editor({ id, meta, onBack }: { id: string; meta: Meta; onBack: (
     tools = [
       t('styles', 'Styles', Icons.style), t('text', 'Modifier', Icons.edit), t('font', 'Police', Icons.font),
       t('color', 'Couleur', Icons.color), t('gradient', 'Dégradé', Icons.gradient), t('outline', 'Contour', Icons.outline), t('shadow', 'Ombre', Icons.shadow),
-      t('glow', 'Lueur', Icons.glow), t('extrude', '3D', Icons.cube), t('curve', 'Courbe', Icons.curve),
+      t('glow', 'Lueur', Icons.glow), t('extrude', '3D', Icons.cube), t('bevel', 'Biseau', Icons.sliders), t('stitch', 'Contour int.', Icons.outline), t('curve', 'Courbe', Icons.curve),
       t('band', 'Bandeau', Icons.band), t('spacing', 'Espacement', Icons.spacing), t('layer', 'Calque', Icons.layer),
     ];
   } else if (selected.type === 'icon') {
@@ -448,6 +448,8 @@ export function Editor({ id, meta, onBack }: { id: string; meta: Meta; onBack: (
           onPreview={(s) => b.preview({ shadow: s })} onCommit={(s) => b.commit({ shadow: s })} />;
         case 'glow': return <GlowPanel b={b} swatches={swatches} />;
         case 'extrude': return <ExtrudePanel b={b} swatches={swatches} />;
+        case 'bevel': return <BevelPanel b={b} swatches={swatches} />;
+        case 'stitch': return <InnerStrokePanel b={b} swatches={swatches} />;
         case 'curve': return (
           <>
             <input type="range" min={-100} max={100} value={b.layer.curve} aria-label="Courbure"
