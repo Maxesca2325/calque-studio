@@ -205,3 +205,20 @@ test('a strictly vertical (or horizontal, or single-point) path draws without Na
   const dot = shapeDoc([{ id: 'd', shape: 'path', d: 'M 10 10 Z', x: 20, y: 20, width: 50, height: 50, fill: { type: 'solid', color: '#ff0000' } }]);
   assert.doesNotThrow(() => px(dot, 45, 45));
 });
+
+test('layer blur spreads past the box; background and backdrop blur render; no blur key persists', () => {
+  const sharp = shapeDoc([{ id: 'r', shape: 'rect', x: 80, y: 80, width: 40, height: 40, fill: { type: 'solid', color: '#ff0000' } }]);
+  assert.equal(px(sharp, 72, 100)[3], 0, 'no blur: 8px left of the box is empty');
+  const soft = shapeDoc([{ id: 'r', shape: 'rect', x: 80, y: 80, width: 40, height: 40, fill: { type: 'solid', color: '#ff0000' }, blur: 8 }]);
+  assert.ok(px(soft, 72, 100)[3] > 0, 'blur spreads ink outside the box');
+  assert.ok(!('blur' in sharp.layers[0]) && !('backdropBlur' in sharp.layers[0]), 'no key written when unused');
+
+  const bd = applyOps(shapeDoc([{ id: 'bg', shape: 'rect', x: 0, y: 0, width: 200, height: 200, fill: { type: 'solid', color: '#ff0000' } }]),
+    [{ op: 'add', layer: { type: 'shape', id: 'g', shape: 'rect', x: 50, y: 50, width: 100, height: 100, fill: null, backdropBlur: 10 } }]).doc;
+  assert.deepEqual(px(bd, 100, 100), [255, 0, 0, 255], 'backdrop blur keeps the region (red over red) and does not crash');
+
+  const bgDoc: Document = { ...shapeDoc([]), canvas: { width: 200, height: 200, background: { type: 'image', src: '/x.png', dim: 0, blur: 12 } } };
+  const c = createCanvas(200, 200);
+  renderDocument(c.getContext('2d') as unknown as Ctx, bgDoc, env);
+  assert.ok(c.getContext('2d').getImageData(100, 100, 1, 1).data[0] > 150, 'blurred background image is drawn');
+});

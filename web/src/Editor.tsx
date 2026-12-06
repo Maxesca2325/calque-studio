@@ -164,7 +164,7 @@ export function Editor({ id, meta, onBack }: { id: string; meta: Meta; onBack: (
       const a = await api.upload(file);
       const { width: W, height: H } = doc.canvas;
       if (uploadMode.current === 'background') {
-        commit([{ op: 'set_canvas', background: { type: 'image', src: a.src, dim: 0 } }]);
+        commit([{ op: 'set_canvas', background: { type: 'image', src: a.src, dim: 0, blur: 0 } }]);
       } else if (uploadMode.current === 'replace' && selected?.type === 'image') {
         p.update(selected.id, { src: a.src, height: Math.round(selected.width * (a.height / a.width)) });
       } else {

@@ -50,6 +50,8 @@ const base = {
   visible: z.boolean().default(true),
   locked: z.boolean().default(false),
   blendMode: z.enum(BLEND_MODES).default('normal'),
+  blur: z.number().min(0).max(200).optional().describe('Gaussian blur of the whole layer, px'),
+  backdropBlur: z.number().min(0).max(200).optional().describe('Frosted glass: blurs what is behind the layer, within its shape, px'),
 };
 
 export const TextStroke = z.object({
@@ -188,7 +190,7 @@ export type LayerType = Layer['type'];
 
 export const Background = z.union([
   Paint,
-  z.object({ type: z.literal('image'), src: z.string().min(1), dim: z.number().min(0).max(1).default(0) }),
+  z.object({ type: z.literal('image'), src: z.string().min(1), dim: z.number().min(0).max(1).default(0), blur: z.number().min(0).max(200).default(0) }),
 ]);
 export type Background = z.infer<typeof Background>;
 

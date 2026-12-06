@@ -491,8 +491,21 @@ function drawText(ctx: Ctx, l: TextLayer, env: RenderEnv, scale: number, results
 function drawBackground(ctx: Ctx, bg: Background, w: number, h: number, env: RenderEnv, missing: string[]) {
   if (bg.type === 'image') {
     const img = env.getImage(bg.src);
-    if (img) drawImageFit(ctx, img, 'cover', w, h);
-    else { missing.push(bg.src); ctx.fillStyle = '#222'; ctx.fillRect(0, 0, w, h); }
+    if (img) {
+      if (bg.blur > 0) {
+        // Oversize + clip so the blur doesn't leak transparent edges into the canvas border.
+        ctx.save();
+        ctx.beginPath(); ctx.rect(0, 0, w, h); ctx.clip();
+        ctx.filter = `blur(${bg.blur}px)`;
+        const o = bg.blur * 2;
+        ctx.translate(-o, -o);
+        drawImageFit(ctx, img, 'cover', w + o * 2, h + o * 2);
+        ctx.filter = 'none';
+        ctx.restore();
+      } else {
+        drawImageFit(ctx, img, 'cover', w, h);
+      }
+    } else { missing.push(bg.src); ctx.fillStyle = '#222'; ctx.fillRect(0, 0, w, h); }
     if (bg.dim > 0) { ctx.fillStyle = `rgba(0,0,0,${bg.dim})`; ctx.fillRect(0, 0, w, h); }
     return;
   }
@@ -582,10 +595,52 @@ export function renderDocument(ctx: Ctx, doc: Document, env: RenderEnv, opts: Re
   if (opts.drawBackground !== false) drawBackground(ctx, doc.canvas.background, doc.canvas.width, doc.canvas.height, env, results.missingImages);
   for (const layer of doc.layers) {
     if (!layer.visible || opts.skip?.has(layer.id)) continue;
-    renderLayer(ctx, layer, env, scale, results);
+    paintLayer(ctx, layer, env, scale, results, doc.canvas.width, doc.canvas.height);
   }
   ctx.restore();
   return results;
+}
+
+/** Renders a top-level layer, applying its backdrop blur (frosted glass) and whole-layer blur. */
+function paintLayer(ctx: Ctx, layer: Layer, env: RenderEnv, scale: number, results: RenderResult, W: number, H: number) {
+  if (layer.backdropBlur && layer.backdropBlur > 0) drawBackdropBlur(ctx, layer, env, scale);
+  const blur = layer.blur ?? 0;
+  if (blur <= 0) { renderLayer(ctx, layer, env, scale, results); return; }
+  // Render the layer alone on a full-size buffer, then composite it back blurred (device space, so the radius is exact).
+  const off = env.createCanvas(Math.max(1, Math.ceil(W * scale)), Math.max(1, Math.ceil(H * scale)));
+  const octx = ctxOf(off);
+  octx.scale(scale, scale);
+  renderLayer(octx, layer, env, scale, results);
+  ctx.save();
+  ctx.setTransform(1, 0, 0, 1, 0, 0);
+  ctx.filter = `blur(${blur * scale}px)`;
+  ctx.drawImage(off as unknown as CanvasImageSource, 0, 0);
+  ctx.filter = 'none';
+  ctx.restore();
+}
+
+/** Clips to a layer's silhouette in its own (already translated/rotated) frame. */
+function clipLayerRegion(ctx: Ctx, l: Layer) {
+  if (l.type === 'shape') { shapePath(ctx, l); ctx.clip(l.shape === 'path' ? l.fillRule : 'nonzero'); return; }
+  if (l.type === 'image') { if (l.mask !== 'none') maskPath(ctx, l.mask, l.width, l.height); else roundRectPath(ctx, 0, 0, l.width, l.height, l.radius); ctx.clip(); return; }
+  ctx.beginPath(); ctx.rect(0, 0, l.width, l.height); ctx.clip();
+}
+
+/** Frosted glass: blur what has been drawn so far, shown only inside the layer's shape. */
+function drawBackdropBlur(ctx: Ctx, layer: Layer, env: RenderEnv, scale: number) {
+  const cnv = ctx.canvas as unknown as AnyCanvas;
+  const snap = env.createCanvas(cnv.width, cnv.height);
+  ctxOf(snap).drawImage(cnv as unknown as CanvasImageSource, 0, 0);
+  ctx.save();
+  ctx.translate(layer.x + layer.width / 2, layer.y + layer.height / 2);
+  if (layer.rotation) ctx.rotate(rad(layer.rotation));
+  ctx.translate(-layer.width / 2, -layer.height / 2);
+  clipLayerRegion(ctx, layer);
+  ctx.setTransform(1, 0, 0, 1, 0, 0);
+  ctx.filter = `blur(${(layer.backdropBlur ?? 0) * scale}px)`;
+  ctx.drawImage(snap as unknown as CanvasImageSource, 0, 0);
+  ctx.filter = 'none';
+  ctx.restore();
 }
 
 /** Every image src the document needs, so environments can preload them. */

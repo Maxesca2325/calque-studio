@@ -441,3 +441,26 @@ test('render_preview reports invisible_layer, also inside groups, but never on a
   assert.deepEqual(found.map((i) => i.layerId).sort(), ['clear_fill', 'empty_path', 'far_away', 'ghost', 'inner_bad', 'same_as_bg']);
   await c.close();
 });
+
+
+test('blur, backdrop blur and background blur go through render_preview, export and .stak', async () => {
+  const c = await client();
+  const id = JSON.parse(text(await c.callTool({ name: 'create_project', arguments: { format: 'instagram_post' } }))).projectId;
+  const r = JSON.parse(text(await c.callTool({ name: 'batch_mutate_layers', arguments: { project_id: id, operations: [
+    { op: 'set_canvas', background: { type: 'solid', color: '#222222' } },
+    { op: 'add', layer: { type: 'shape', id: 'glow', shape: 'ellipse', x: 300, y: 300, width: 400, height: 400, fill: { type: 'solid', color: '#ffcc00' }, blur: 40 } },
+    { op: 'add', layer: { type: 'shape', id: 'bar', shape: 'rect', x: 120, y: 760, width: 840, height: 200, radius: 30, fill: { type: 'solid', color: 'rgba(255,255,255,0.2)' }, backdropBlur: 24 } },
+    { op: 'add', layer: { type: 'text', id: 't', text: 'Lisible', x: 140, y: 800, width: 800, height: 120, fontSize: 90, fill: { type: 'solid', color: '#ffffff' } } },
+  ] } })));
+  assert.deepEqual(r.created, ['glow', 'bar', 't']);
+  const prev = await c.callTool({ name: 'render_preview', arguments: { project_id: id, size: 512 } });
+  assert.ok((prev.content as { type: string }[]).some((x) => x.type === 'image'));
+  const exp = JSON.parse(text(await c.callTool({ name: 'export_design', arguments: { project_id: id, format: 'png' } })));
+  assert.ok(exp.url);
+  const stak = JSON.parse(text(await c.callTool({ name: 'export_stak', arguments: { project_id: id } })));
+  const back = JSON.parse(text(await c.callTool({ name: 'import_stak', arguments: { stak } })));
+  assert.deepEqual((await store.doc(back.projectId)).layers, (await store.doc(id)).layers);
+  const glow = (await store.doc(id)).layers.find((l) => l.id === 'glow');
+  assert.equal(glow && glow.blur, 40);
+  await c.close();
+});

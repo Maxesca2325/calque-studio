@@ -18,6 +18,8 @@ Before placing text, get_safe_zones gives the exact rectangles hidden by platfor
 - Subjects (person, product) look pro cut out: import_image → add the layer → remove_background (original kept in
   originalSrc; restore=true undoes it). Then give the cut-out a soft shadow, or a gradientFade to melt it into the background.
 - Light effects: shapes with radial gradients in blendMode "screen" (glows, light leaks); "multiply" for textures/shadows.
+- Depth of field: put the photo as an image layer (not the background) and blur it, or blur the background image, then a
+  sharp cut-out subject on top. Frosted glass: a shape with a semi-transparent fill + backdropBlur over a busy photo makes text readable.
 
 ## Custom shapes
 - Anything beyond rect/ellipse/triangle/star/line: {type:"shape", shape:"path", d:"…"}. Write d on a 0 0 100 100 grid

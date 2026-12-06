@@ -529,6 +529,10 @@ export function LayerPanel({ layer, onOps, onUpdate, onPreview, onCopy }: {
       </div>
       <Slider label="Rotation" value={layer.rotation} min={-180} max={180} unit="°"
         onPreview={(v) => onPreview({ rotation: v })} onCommit={(v) => onUpdate({ rotation: v })} />
+      <Slider label="Flou du calque" value={layer.blur ?? 0} min={0} max={60} unit="px"
+        onPreview={(v) => onPreview({ blur: v })} onCommit={(v) => onUpdate({ blur: v })} />
+      <Slider label="Verre dépoli (flou de l’arrière-plan)" value={layer.backdropBlur ?? 0} min={0} max={60} unit="px"
+        onPreview={(v) => onPreview({ backdropBlur: v })} onCommit={(v) => onUpdate({ backdropBlur: v })} />
       <div className="field">
         <div className="field-label"><span>Ordre</span></div>
         <div className="row">
@@ -567,6 +571,8 @@ export function BackgroundPanel({ doc, swatches, onCommit, onPreview, onUpload }
         <>
           <Slider label="Assombrir" value={bg.dim} min={0} max={0.9} step={0.01} format={(v) => `${Math.round(v * 100)} %`}
             onPreview={(v) => onPreview({ ...bg, dim: v })} onCommit={(v) => onCommit({ ...bg, dim: v })} />
+          <Slider label="Flou" value={bg.blur} min={0} max={80} unit="px"
+            onPreview={(v) => onPreview({ ...bg, blur: v })} onCommit={(v) => onCommit({ ...bg, blur: v })} />
           <button className="btn" onClick={onUpload}>{Icons.image}Changer la photo</button>
         </>
       ) : (
