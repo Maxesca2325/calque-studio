@@ -301,19 +301,39 @@ export const TEXT_STYLE_PRESETS: TextStylePreset[] = [
     id: 'leather_patch', label: 'Patch cuir cousu', use: 'Badge, écusson, mode, outdoor, vintage',
     style: {
       fontFamily: 'Lilita One', fontWeight: 400, textTransform: 'uppercase', letterSpacing: 0.01, lineHeight: 1.02,
-      fill: linear(90, '#9a6433', '#6b3f17'), strokes: [{ color: '#2e1a06', width: 4 }],
-      bevel: { depth: 7, angle: 135, highlightColor: 'rgba(255,228,180,0.5)', shadowColor: 'rgba(38,20,2,0.6)', softness: 6, style: 'emboss' },
-      innerStroke: { color: '#f3e3c0', width: 2, inset: 7, dash: [8, 6], opacity: 0.9 },
-      shadow: { color: 'rgba(0,0,0,0.4)', blur: 10, x: 0, y: 5 }, glow: null, extrude: null, background: null,
+      // Tooled-leather surface: a warm top sheen fading to a deep worn bottom, clipped into the letters.
+      fill: solid('#7a4a1f'),
+      gradientFill: { type: 'linear', angle: 90, stops: [
+        { offset: 0, color: '#c08a4e' }, { offset: 0.35, color: '#8a5a2b' }, { offset: 0.72, color: '#5e3818' }, { offset: 1, color: '#3f2410' },
+      ] },
+      // The cut edge of the patch (dark, slightly uneven look via a mid stroke).
+      strokes: [{ color: '#241405', width: 3 }],
+      // Puffy/bombed leather: deep soft emboss with a warm highlight.
+      bevel: { depth: 9, angle: 120, highlightColor: 'rgba(255,221,170,0.6)', shadowColor: 'rgba(26,12,2,0.72)', softness: 8, style: 'emboss' },
+      // Cream topstitch set well inside the edge.
+      innerStroke: { color: '#efdcb0', width: 2, inset: 9, dash: [7, 6], opacity: 0.95 },
+      // Soft shadow of the patch sitting on fabric.
+      shadow: { color: 'rgba(0,0,0,0.42)', blur: 12, x: 0, y: 7 }, glow: null, extrude: null, background: null,
     },
   },
   {
     id: 'arcade_3d', label: 'Arcade 3D', use: 'Rétro gaming, années 80, événements fun',
     style: {
       fontFamily: 'Bungee', fontWeight: 400, textTransform: 'uppercase', letterSpacing: 0.02, lineHeight: 1.05,
-      fill: linear(90, '#fff7d6', '#ffc15e'), strokes: [{ color: '#1a0f2e', width: 3 }, { color: '#00e5ff', width: 3 }],
-      extrude: { depth: 14, angle: 90, color: '#ff2e88', gradient: { startColor: '#ff6ec7', endColor: '#5a0030' }, shading: 0.5 },
-      curve: 12, shadow: { color: 'rgba(0,0,0,0.45)', blur: 0, x: 0, y: 8 }, glow: null, background: null,
+      // Glossy plastic face: a bright top sheen to a saturated gold bottom.
+      fill: solid('#ffcf5c'),
+      gradientFill: { type: 'linear', angle: 90, stops: [
+        { offset: 0, color: '#ffffff' }, { offset: 0.3, color: '#ffe9a0' }, { offset: 0.6, color: '#ffc04a' }, { offset: 1, color: '#ff8f1f' },
+      ] },
+      // Double contour: dark keyline + cyan neon rim.
+      strokes: [{ color: '#1a0f2e', width: 2.5 }, { color: '#19e3ff', width: 3 }],
+      // Rounded glossy plastic.
+      bevel: { depth: 6, angle: 120, highlightColor: 'rgba(255,255,255,0.95)', shadowColor: 'rgba(60,20,10,0.5)', softness: 3, style: 'inner' },
+      // Deep magenta 3D body as back relief.
+      extrude: { depth: 16, angle: 90, color: '#7a0040', gradient: { startColor: '#ff5fbf', endColor: '#3a0030' }, shading: 0.55 },
+      // Subtle cyan halo + contact shadow.
+      glow: { color: 'rgba(25,227,255,0.55)', blur: 16, strength: 1 },
+      curve: 10, shadow: { color: 'rgba(0,0,0,0.5)', blur: 6, x: 0, y: 6 }, background: null,
     },
   },
 ];
