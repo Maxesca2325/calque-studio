@@ -16,7 +16,7 @@ import { renderToBuffer, lint, layerMetrics, analyze, drawGuides } from './rende
 import { FONT_CATALOGUE } from './fonts';
 import { StakError, StakFile, toStak } from '../core/stak';
 import { clearImageMask, invertImageMask, MaskError, maskImageFromLayer, maskImageFromPath } from './mask';
-import { createFromTemplate, importStak, listTemplates } from './stak';
+import { createFromTemplate, duplicateProject, importStak, listTemplates } from './stak';
 import { publicUrl as checkPublicUrl } from './assets';
 import { searchStockPhotos, STOCK_PROVIDERS, StockError } from './stock';
 import { IconError, iconSvg, searchIcons } from './icons';
@@ -116,6 +116,26 @@ export function buildMcpServer({ store, publicUrl, assets, files }: Runtime) {
       margin: preset?.margin, unsafeZones: preset?.unsafe ?? [], tips: preset?.tips ?? [],
       next: 'Build the first draft in one batch_mutate_layers call, then render_preview.',
     });
+  }));
+
+  server.registerTool('duplicate_project', {
+    title: 'Duplicate project',
+    description: 'Copies a whole project (all layers and settings) into a new one. Returns the new project id and editor URL. Handy before trying a risky variation.',
+    inputSchema: { project_id: z.string(), name: z.string().max(120).optional() },
+  }, async ({ project_id, name }) => guard(async () => {
+    const doc = await duplicateProject(project_id, store, 'agent');
+    if (name) await store.mutate(doc.id, [{ op: 'set_canvas', name }], 'agent');
+    return json({ projectId: doc.id, editorUrl: editorUrl(doc.id) });
+  }));
+
+  server.registerTool('delete_project', {
+    title: 'Delete project',
+    description: 'Permanently deletes a project. This cannot be undone — only use it when the user clearly asked to delete that project.',
+    inputSchema: { project_id: z.string() },
+  }, async ({ project_id }) => guard(async () => {
+    await store.doc(project_id);
+    await store.remove(project_id);
+    return json({ deleted: project_id });
   }));
 
   server.registerTool('get_project', {

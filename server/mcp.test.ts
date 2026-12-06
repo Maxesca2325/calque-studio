@@ -514,3 +514,22 @@ test('mask_image: mask an image by a path / a layer, invert, clear (pixel-checke
   assert.deepEqual((await store.doc(back.projectId)).layers, (await store.doc(id)).layers);
   await c.close();
 });
+
+
+test('duplicate_project copies everything; delete_project removes it', async () => {
+  const c = await client();
+  const id = JSON.parse(text(await c.callTool({ name: 'create_project', arguments: { format: 'instagram_post', name: 'Orig' } }))).projectId;
+  await c.callTool({ name: 'batch_mutate_layers', arguments: { project_id: id, operations: [
+    { op: 'add', layer: { type: 'text', id: 'h', text: 'Hi', x: 40, y: 40, width: 400, height: 120, fontSize: 80 } },
+  ] } });
+  const dup = JSON.parse(text(await c.callTool({ name: 'duplicate_project', arguments: { project_id: id, name: 'Copie' } })));
+  assert.ok(dup.projectId && dup.projectId !== id);
+  const copy = await store.doc(dup.projectId);
+  assert.equal(copy.name, 'Copie');
+  assert.deepEqual(copy.layers, (await store.doc(id)).layers);
+  const del = JSON.parse(text(await c.callTool({ name: 'delete_project', arguments: { project_id: dup.projectId } })));
+  assert.equal(del.deleted, dup.projectId);
+  const gone = await c.callTool({ name: 'get_project', arguments: { project_id: dup.projectId } });
+  assert.ok(gone.isError);
+  await c.close();
+});
