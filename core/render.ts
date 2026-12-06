@@ -1,9 +1,9 @@
 import type { Background, Document, GroupLayer, IconLayer, ImageLayer, Layer, Paint, ShapeLayer, TextLayer } from './schema';
 import { iconSrc } from './icons';
 import { tracePath } from './path';
-import { layoutText, fontString, transformText, type Ctx, type TextLayout } from './text';
+import { layoutText, spanLayout, fontString, transformText, charFont, type Ctx, type TextLayout, type StyledLine } from './text';
 import { parseColor, mix } from './color';
-import { childToCanvas } from './geometry';
+import { childToCanvas, laidOutChildren } from './geometry';
 
 type AnyCanvas = { width: number; height: number; getContext(type: '2d'): unknown };
 
@@ -486,7 +486,109 @@ function renderTextComposite(l: TextLayer, lay: TextLayout, env: RenderEnv, scal
   return { canvas: out, pad };
 }
 
+interface PlacedStyledLine { line: StyledLine; x: number; cy: number }
+function placeStyledLines(l: TextLayer, sl: StyledLine[]): PlacedStyledLine[] {
+  const total = sl.reduce((h, ln) => h + ln.size * l.lineHeight, 0);
+  const top = l.verticalAlign === 'top' ? 0 : l.verticalAlign === 'bottom' ? l.height - total : (l.height - total) / 2;
+  let cum = 0;
+  return sl.map((line) => {
+    const lh = line.size * l.lineHeight;
+    const cy = top + cum + lh / 2;
+    cum += lh;
+    const x = l.align === 'left' ? 0 : l.align === 'right' ? l.width - line.width : (l.width - line.width) / 2;
+    return { line, x, cy };
+  });
+}
+
+function drawStyledLine(g: Ctx, pl: PlacedStyledLine, ls: number, mode: GlyphMode, fill: string | CanvasGradient) {
+  let x = pl.x;
+  for (const c of pl.line.chars) {
+    g.font = charFont(c);
+    const adv = g.measureText(c.ch).width + ls * c.size;
+    if (mode === 'fill') { g.fillStyle = c.color ?? fill; g.fillText(c.ch, x, pl.cy); }
+    else g.strokeText(c.ch, x, pl.cy);
+    x += adv;
+  }
+}
+
+function renderSpanComposite(l: TextLayer, sl: StyledLine[], lay: TextLayout, env: RenderEnv, scale: number) {
+  const maxSize = Math.max(l.fontSize, ...sl.map((s) => s.size));
+  const pad = textPad(l, maxSize);
+  const key = JSON.stringify(['spans', l.spans, l.fontFamily, l.fontWeight, l.fontSize, l.lineHeight, l.letterSpacing,
+    l.align, l.verticalAlign, l.textTransform, l.fill, l.strokes, l.shadow, l.glow, l.background, l.width, l.height, scale]);
+  const hit = cache.get(key);
+  if (hit) return { canvas: hit, pad };
+
+  const W = Math.max(1, Math.ceil((l.width + pad * 2) * scale));
+  const H = Math.max(1, Math.ceil((l.height + pad * 2) * scale));
+  const glyphs = env.createCanvas(W, H);
+  const g = ctxOf(glyphs);
+  g.scale(scale, scale);
+  g.translate(pad, pad);
+  g.textBaseline = 'middle';
+  g.textAlign = 'left';
+  g.lineJoin = 'round';
+  g.miterLimit = 2;
+  const placed = placeStyledLines(l, sl);
+  const ls = l.letterSpacing;
+
+  if (l.background) {
+    const b = l.background;
+    g.fillStyle = b.color;
+    for (const p of placed) {
+      roundRectPath(g, p.x - b.paddingX, p.cy - p.line.size * 0.55 - b.paddingY, p.line.width + b.paddingX * 2, p.line.size * 1.1 + b.paddingY * 2, b.radius);
+      g.fill();
+    }
+  }
+  const radii: number[] = [];
+  l.strokes.reduce((acc, s) => { radii.push(acc + s.width); return acc + s.width; }, 0);
+  for (let i = radii.length - 1; i >= 0; i--) {
+    g.lineWidth = radii[i] * 2;
+    g.strokeStyle = l.strokes[i].color;
+    for (const p of placed) drawStyledLine(g, p, ls, 'stroke', '#000');
+  }
+  const inkBox = { x: 0, y: 0, w: lay.contentWidth || l.width, h: lay.contentHeight || l.height };
+  const fill = makePaint(g, l.fill, inkBox);
+  for (const p of placed) drawStyledLine(g, p, ls, 'fill', fill);
+  // Underlines, per underlined char.
+  for (const p of placed) {
+    let x = p.x;
+    for (const c of p.line.chars) {
+      g.font = charFont(c);
+      const adv = g.measureText(c.ch).width + ls * c.size;
+      if (c.underline && c.ch.trim()) { g.fillStyle = c.color ?? (typeof fill === 'string' ? fill : '#fff'); g.fillRect(x, p.cy + c.size * 0.34, adv, Math.max(1, c.size * 0.06)); }
+      x += adv;
+    }
+  }
+
+  let out = glyphs;
+  if (l.glow || l.shadow) {
+    out = env.createCanvas(W, H);
+    const c = ctxOf(out);
+    const far = W + 1000;
+    const cast = (color: string, blur: number, ox: number, oy: number) => {
+      c.save(); c.shadowColor = color; c.shadowBlur = blur * scale; c.shadowOffsetX = ox * scale + far; c.shadowOffsetY = oy * scale;
+      c.drawImage(glyphs as unknown as CanvasImageSource, -far, 0); c.restore();
+    };
+    if (l.glow) for (let i = 0; i < l.glow.strength; i++) cast(l.glow.color, l.glow.blur, 0, 0);
+    if (l.shadow) cast(l.shadow.color, l.shadow.blur, l.shadow.x, l.shadow.y);
+    c.drawImage(glyphs as unknown as CanvasImageSource, 0, 0);
+  }
+  if (cache.size >= CACHE_MAX) cache.delete(cache.keys().next().value as string);
+  cache.set(key, out);
+  return { canvas: out, pad };
+}
+
 function drawText(ctx: Ctx, l: TextLayer, env: RenderEnv, scale: number, results: RenderResult) {
+  // Rich text: a different layout/draw path (several styles in one block), but not with curve/extrude.
+  if (l.spans && l.spans.length && !l.curve && !l.extrude) {
+    const { lay, lines } = spanLayout(ctx, l);
+    results.text.set(l.id, lay);
+    if (!lines.some((ln) => ln.text.trim())) return;
+    const { canvas, pad } = renderSpanComposite(l, lines, lay, env, scale);
+    ctx.drawImage(canvas as unknown as CanvasImageSource, -pad, -pad, l.width + pad * 2, l.height + pad * 2);
+    return;
+  }
   const lay = layoutText(ctx, l);
   results.text.set(l.id, lay);
   if (!transformText(l.text, l.textTransform).trim()) return;
@@ -548,12 +650,13 @@ function drawIcon(ctx: Ctx, l: IconLayer, env: RenderEnv, scale: number, missing
 }
 
 function drawGroup(ctx: Ctx, g: GroupLayer, env: RenderEnv, scale: number, results: RenderResult) {
-  const mask = g.children[0];
-  if (g.clip && g.children.length >= 2 && mask.type === 'shape' && mask.shape !== 'line') {
-    drawClippedGroup(ctx, g, mask, env, scale, results);
+  const kids = laidOutChildren(g);
+  const mask = kids[0];
+  if (g.clip && kids.length >= 2 && mask.type === 'shape' && mask.shape !== 'line') {
+    drawClippedGroup(ctx, g, mask, kids, env, scale, results);
     return;
   }
-  for (const child of g.children) {
+  for (const child of kids) {
     if (child.visible) renderLayer(ctx, child, env, scale, results);
   }
 }
@@ -562,7 +665,7 @@ function drawGroup(ctx: Ctx, g: GroupLayer, env: RenderEnv, scale: number, resul
  * clip: the first child is drawn (fill + shadow), its silhouette clips the other children, then its stroke is
  * drawn on top so the frame stays crisp. Without fill and stroke it is an invisible mask.
  */
-function drawClippedGroup(ctx: Ctx, g: GroupLayer, mask: ShapeLayer, env: RenderEnv, scale: number, results: RenderResult) {
+function drawClippedGroup(ctx: Ctx, g: GroupLayer, mask: ShapeLayer, kids: GroupLayer['children'], env: RenderEnv, scale: number, results: RenderResult) {
   if (mask.visible && mask.fill) renderLayer(ctx, { ...mask, stroke: null }, env, scale, results);
   ctx.save();
   // The path is built in the mask's own frame; the clip region is fixed when clip() runs, so the transform
@@ -574,7 +677,7 @@ function drawClippedGroup(ctx: Ctx, g: GroupLayer, mask: ShapeLayer, env: Render
   shapePath(ctx, mask);
   ctx.restore();
   ctx.clip(mask.shape === 'path' ? mask.fillRule : 'nonzero');
-  for (const child of g.children.slice(1)) {
+  for (const child of kids.slice(1)) {
     if (child.visible) renderLayer(ctx, child, env, scale, results);
   }
   ctx.restore();
@@ -589,7 +692,7 @@ export function flattenLayers(layers: Layer[]): Exclude<Layer, GroupLayer>[] {
   for (const l of layers) {
     if (l.type !== 'group') { out.push(l); continue; }
     if (!l.visible) continue;
-    for (const c of l.children) out.push({ ...c, ...childToCanvas(l, c) });
+    for (const c of laidOutChildren(l)) out.push({ ...c, ...childToCanvas(l, c) });
   }
   return out;
 }

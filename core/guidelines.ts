@@ -44,6 +44,14 @@ Before placing text, get_safe_zones gives the exact rectangles hidden by platfor
 - Large display text: lineHeight 0.95–1.1, letterSpacing -0.02–0. Small labels: +0.04–0.1 em, uppercase.
 - Readability on busy photos: outline (strokes), shadow, a background band (background), or a dark gradient shape behind.
 - Contrast: ≥ 3:1 for large text, ≥ 4.5:1 below 24 px. The linter measures the real pixels behind the text.
+- Mixed colours/weights in one line (a coloured word, a bold number, a price with a small currency): use "spans"
+  on ONE text layer, not several stacked layers. Keep "text" as the plain fallback; spans drive what is drawn.
+
+## Auto-layout (no manual X/Y)
+- A group with layout="row" or "column" places its children automatically from gap / padding / align / justify, so
+  you never compute child x/y. Use it for badges, phone/contact pills, service or feature lists, button rows, bottom docks.
+- Set the group box to the space the strip may use; align="center" + justify="center" or "space-between" handles the rest.
+  align="stretch" makes children share the cross size (equal-width columns, full-height row items). Children's x/y are ignored.
 
 ## Thumbnails (youtube_thumbnail)
 - Seen ~168 px wide on phones: ≤ 4 words, fontSize ≥ 90 for the main text, one focal subject (face/object) ≥ 40% of the frame.

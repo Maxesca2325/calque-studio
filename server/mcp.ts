@@ -43,11 +43,12 @@ const summarizeIssues = (issues: { severity: string }[]) => ({
 const LAYER_REFERENCE = `Layer fields (pixels, origin top-left):
 common: id, name, x, y, width, height, rotation(deg), opacity(0-1), visible, locked, blendMode(normal|multiply|screen|overlay|soft-light|hard-light|darken|lighten|color-dodge|color-burn|difference|exclusion|hue|saturation|color|luminosity — screen lightens (light leaks, glows on dark), multiply darkens (textures, shadows), overlay/soft-light add contrast)
 common blur: blur (px, Gaussian blur of the whole layer — soft glows, out-of-focus elements), backdropBlur (px, frosted glass: blurs whatever is behind the layer within its shape — put a semi-transparent fill on top for a readable bar/card)
-text: text ("\\n" = new line), fontFamily (list_fonts), fontWeight, fontSize, lineHeight(1.1), letterSpacing(em), align(left|center|right), verticalAlign(top|middle|bottom), textTransform(none|uppercase|lowercase), fit(shrink|none), minFontSize, fill(Paint), gradientFill({type:linear|radial,angle,stops}|null — gradient inside the letters, overrides fill, keeps outlines/shadow/3D), strokes([{color,width}] inner→outer), shadow({color,blur,x,y}|null), glow({color,blur,strength 1-5}|null), extrude({depth,angle,color}|null), curve(-100..100), background({color,paddingX,paddingY,radius}|null)
+text: text ("\\n" = new line), fontFamily (list_fonts), fontWeight, fontSize, lineHeight(1.1), letterSpacing(em), align(left|center|right), verticalAlign(top|middle|bottom), textTransform(none|uppercase|lowercase), fit(shrink|none), minFontSize, fill(Paint), gradientFill({type:linear|radial,angle,stops}|null — gradient inside the letters, overrides fill, keeps outlines/shadow/3D), strokes([{color,width}] inner→outer), shadow({color,blur,x,y}|null), glow({color,blur,strength 1-5}|null), extrude({depth,angle,color}|null), curve(-100..100), background({color,paddingX,paddingY,radius}|null), spans([{text, color?, fontWeight?, fontSize?, fontFamily?, italic?, underline?}] — rich text: mix colours/weights/sizes in ONE text layer instead of stacking layers; concatenated spans replace "text" for rendering (keep "text" as the plain fallback); per-span fields fall back to the layer's; no effect with curve or extrude)
 shape: shape(rect|ellipse|triangle|star|line|path), fill(Paint|null), stroke({color,width,lineCap?:butt|round|square,lineJoin?:miter|round|bevel}|null — round caps/joins for open paths: waves, monograms, app-icon glyphs; use fill:null for an open path), radius, shadow; for shape "path": d (required SVG path data, commands MLHVCSQTAZ + numbers, best drawn on a 0 0 100 100 grid, e.g. heart "M50 88 C20 66 6 48 6 32 C6 18 17 8 30 8 C39 8 46 13 50 21 C54 13 61 8 70 8 C83 8 94 18 94 32 C94 48 80 66 50 88 Z") and fillRule(nonzero|evenodd — evenodd turns inner sub-paths into holes). The path is stretched so its real bounds fill x/y/width/height (keep width:height = the path's ratio to avoid distortion); stroke width is not stretched
 image: src (from import_image), fit(cover|contain|fill), radius, flipX, stroke, shadow, filters({brightness,contrast,saturation 0-3, blur px, grayscale 0-1, sepia 0-1, hueRotate 0-360}), mask(none|circle|rounded|diamond|hexagon|star — follows the layer box, use a square box for a perfect circle), crop({x,y,width,height} fractions 0-1 of the source image|null), gradientFade({direction:bottom|top|left|right, start 0-100 (% where the fade begins, from the opposite edge), intensity 0-100 (% transparent at the edge)}|null — melts a portrait/product into the background, e.g. {direction:"bottom",start:65,intensity:100}), originalSrc (set by remove_background; null otherwise)
 icon: iconName (Iconify id from search_icons, e.g. "mdi:whatsapp"), color (#rrggbb), shadow — vector, sharp at any size, drawn centered ("contain") in its box; add with add_icon or {op:"add", layer:{type:"icon",…}}
 group: created by op "group" (not "add"); clip (bool) — see Clipping above; children = text/shape/image layers with x/y relative to the group's top-left. Moving, rotating, hiding, locking or resizing the group applies to all children (resize scales them). Edit a child by ungrouping, or by updating the group's "children" array.
+group auto-layout: layout(none|row|column — row=left→right, column=top→bottom), gap(px between children), padding(px inside the group box), align(start|center|end|stretch — cross axis; stretch makes children fill the group's width in a column / height in a row), justify(start|center|end|space-between — main axis). With a layout the engine computes every child's x/y (and, with align:stretch, the cross size) from the group box; children's stored x/y are ignored. Use it for badges, phone pills, service lists, bottom docks, button rows — set the group box + layout once instead of positioning each child by hand.
 Paint: {type:"solid",color} | {type:"linear",angle,stops:[{offset,color}]} | {type:"radial",stops}
 Background image: {type:"image", src, dim(0-1 darken), blur(px)} — blur it to drop a photo behind readable text.
 Colors: "#rrggbb", "#rrggbbaa", "rgba(r,g,b,a)".`;
@@ -320,7 +321,7 @@ ${LAYER_REFERENCE}`,
 
   server.registerTool('remove_background', {
     title: 'Remove background',
-    description: 'Cuts the subject (person, product, animal…) out of an image layer: the background becomes transparent. Non-destructive: the previous image is kept in the layer\'s originalSrc, and restore=true puts it back. Takes a few seconds (longer on the first call while the model loads). Then render_preview: a cut-out usually wants a shadow or a gradientFade to sit in the design.',
+    description: 'Cuts the subject (person, product, animal…) out of an image layer: the background becomes transparent. Non-destructive: the previous image is kept in the layer\'s originalSrc, and restore=true puts it back. Takes a few seconds (longer on the first call while the model loads). The transparent margins are auto-cropped and the layer box is moved/resized so the subject stays exactly where it was (centred/aligned at the pixel — "trimmed":true in the result when this happened; fit becomes "fill"). Then render_preview: a cut-out usually wants a shadow or a gradientFade to sit in the design.',
     inputSchema: {
       project_id: z.string(),
       layer_id: z.string().describe('Id of an image layer (top-level, not inside a group)'),
@@ -336,8 +337,33 @@ ${LAYER_REFERENCE}`,
       return json({ version: r.doc.version, src: layer.originalSrc, restored: true });
     }
     const cut = await assets.removeBackground(layer.src);
-    const r = await store.mutate(project_id, [{ op: 'update', id: layer_id, props: { src: cut.src, originalSrc: layer.originalSrc ?? layer.src } }], 'agent');
-    return json({ version: r.doc.version, src: cut.src, originalSrc: layer.originalSrc ?? layer.src, width: cut.width, height: cut.height });
+    const props: Record<string, unknown> = { src: cut.src, originalSrc: layer.originalSrc ?? layer.src };
+    // Transparent margins were cropped: move/resize the layer box so the subject stays exactly where it was on
+    // the canvas (centre/align at the pixel), whatever the fit mode or rotation. fit becomes "fill": the box now
+    // matches the subject's aspect, so fill == cover == contain with no distortion.
+    if (cut.trimmed) {
+      const { x, y, width: bw, height: bh, rotation, fit } = layer;
+      const uW = cut.width / cut.frac.width;
+      const uH = cut.height / cut.frac.height;
+      const k = fit === 'cover' ? Math.max(bw / uW, bh / uH) : fit === 'contain' ? Math.min(bw / uW, bh / uH) : 0;
+      const dispW = fit === 'fill' ? bw : uW * k;
+      const dispH = fit === 'fill' ? bh : uH * k;
+      const sw = cut.frac.width * dispW;
+      const sh = cut.frac.height * dispH;
+      const dx = (bw - dispW) / 2 + cut.frac.x * dispW + sw / 2 - bw / 2;
+      const dy = (bh - dispH) / 2 + cut.frac.y * dispH + sh / 2 - bh / 2;
+      const a = (rotation * Math.PI) / 180;
+      const ncx = x + bw / 2 + dx * Math.cos(a) - dy * Math.sin(a);
+      const ncy = y + bh / 2 + dx * Math.sin(a) + dy * Math.cos(a);
+      const round = (n: number) => Math.round(n * 100) / 100;
+      props.x = round(ncx - sw / 2);
+      props.y = round(ncy - sh / 2);
+      props.width = round(sw);
+      props.height = round(sh);
+      props.fit = 'fill';
+    }
+    const r = await store.mutate(project_id, [{ op: 'update', id: layer_id, props }], 'agent');
+    return json({ version: r.doc.version, src: cut.src, originalSrc: layer.originalSrc ?? layer.src, width: cut.width, height: cut.height, trimmed: cut.trimmed });
   }));
 
   server.registerTool('list_templates', {

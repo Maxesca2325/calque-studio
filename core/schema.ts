@@ -98,8 +98,18 @@ export const TextLayer = z.object({
     angle: z.number().min(0).max(360).default(90),
     stops: z.array(Stop).min(2),
   }).nullable().default(null).describe('Gradient applied as a clip mask on the text glyphs, overrides fill visually'),
+  spans: z.array(z.object({
+    text: z.string(),
+    color: Color.optional(),
+    fontWeight: z.number().int().min(100).max(900).optional(),
+    fontSize: z.number().min(4).max(2000).optional(),
+    fontFamily: z.string().optional(),
+    italic: z.boolean().optional(),
+    underline: z.boolean().optional(),
+  })).max(100).optional().describe('Rich text: several styles in one block. When set, the layer text is the spans joined; each span overrides color/weight/size/family/italic/underline. No effect with curve/extrude'),
 });
 export type TextLayer = z.infer<typeof TextLayer>;
+export type TextSpan = NonNullable<TextLayer['spans']>[number];
 
 export const ShapeLayer = z.object({
   ...base,
@@ -182,6 +192,11 @@ export const GroupLayer = z.object({
   type: z.literal('group'),
   children: z.array(ChildLayer).min(1).max(50).describe('Child layers with positions relative to the group top-left'),
   clip: z.boolean().optional().describe('true: the first child (bottom-most, a shape other than "line") clips the other children to its silhouette'),
+  layout: z.enum(['none', 'row', 'column']).optional().describe('Auto-layout: "row"/"column" place the children in order; their x/y are computed from gap/padding/align/justify (no manual X/Y)'),
+  gap: z.number().min(0).max(2000).optional().describe('Auto-layout: space between children, px'),
+  padding: z.number().min(0).max(2000).optional().describe('Auto-layout: inner padding of the group box, px'),
+  align: z.enum(['start', 'center', 'end', 'stretch']).optional().describe('Auto-layout: cross-axis alignment of the children'),
+  justify: z.enum(['start', 'center', 'end', 'space-between']).optional().describe('Auto-layout: main-axis distribution of the children'),
 });
 export type GroupLayer = z.infer<typeof GroupLayer>;
 

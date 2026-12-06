@@ -1,6 +1,103 @@
-import type { TextLayer } from './schema';
+import type { TextLayer, TextSpan } from './schema';
 
 export type Ctx = CanvasRenderingContext2D;
+
+// ---------------------------------------------------------------- rich text (spans)
+
+export interface StyledChar { ch: string; size: number; weight: number; family: string; italic: boolean; underline: boolean; color?: string }
+export interface StyledLine { chars: StyledChar[]; text: string; width: number; size: number }
+
+export const charFont = (c: StyledChar) => `${c.italic ? 'italic ' : ''}${c.weight} ${c.size}px "${c.family}"`;
+
+function styledChars(layer: TextLayer, spans: TextSpan[], k: number): StyledChar[] {
+  const out: StyledChar[] = [];
+  for (const sp of spans) {
+    const text = transformText(sp.text, layer.textTransform);
+    const style = {
+      size: (sp.fontSize ?? layer.fontSize) * k,
+      weight: sp.fontWeight ?? layer.fontWeight,
+      family: sp.fontFamily ?? layer.fontFamily,
+      italic: sp.italic ?? false,
+      underline: sp.underline ?? false,
+      color: sp.color,
+    };
+    for (const ch of Array.from(text)) out.push({ ch, ...style });
+  }
+  return out;
+}
+
+const charWidth = (ctx: Ctx, c: StyledChar, ls: number) => { ctx.font = charFont(c); return ctx.measureText(c.ch).width + ls * c.size; };
+
+function wrapStyled(ctx: Ctx, chars: StyledChar[], maxWidth: number, ls: number): StyledLine[] {
+  const lines: StyledLine[] = [];
+  const mk = (cs: StyledChar[]): StyledLine => {
+    while (cs.length && /\s/.test(cs[cs.length - 1].ch) && cs[cs.length - 1].ch !== ' ') cs.pop();
+    return { chars: cs, text: cs.map((c) => c.ch).join(''), width: cs.reduce((w, c) => w + charWidth(ctx, c, ls), 0), size: Math.max(0, ...cs.map((c) => c.size)) };
+  };
+  for (const para of splitKeep(chars, (c) => c.ch === '\n')) {
+    let line: StyledChar[] = [];
+    let lineW = 0;
+    for (const word of words(para)) {
+      const ww = word.reduce((w, c) => w + charWidth(ctx, c, ls), 0);
+      const isSpace = word.every((c) => /\s/.test(c.ch) && c.ch !== ' ');
+      if (line.length && lineW + ww > maxWidth + 0.5 && !isSpace) {
+        lines.push(mk(line)); line = []; lineW = 0;
+        if (ww > maxWidth) { for (const c of word) { const cw = charWidth(ctx, c, ls); if (line.length && lineW + cw > maxWidth) { lines.push(mk(line)); line = []; lineW = 0; } line.push(c); lineW += cw; } continue; }
+      }
+      line.push(...word); lineW += ww;
+    }
+    lines.push(mk(line));
+  }
+  return lines;
+}
+
+/** Splits into paragraphs on a predicate char (the char is dropped). */
+function splitKeep(chars: StyledChar[], isBreak: (c: StyledChar) => boolean): StyledChar[][] {
+  const out: StyledChar[][] = [[]];
+  for (const c of chars) { if (isBreak(c)) out.push([]); else out[out.length - 1].push(c); }
+  return out;
+}
+/** Groups chars into words and whitespace runs (no-break spaces stay inside words). */
+function words(chars: StyledChar[]): StyledChar[][] {
+  const out: StyledChar[][] = [];
+  let cur: StyledChar[] = [];
+  let sp = false;
+  for (const c of chars) {
+    const s = /\s/.test(c.ch) && c.ch !== ' ' && c.ch !== ' ';
+    if (!cur.length || s === sp) { cur.push(c); sp = s; } else { out.push(cur); cur = [c]; sp = s; }
+  }
+  if (cur.length) out.push(cur);
+  return out;
+}
+
+export interface SpanLayout { lay: TextLayout; lines: StyledLine[] }
+
+export function spanLayout(ctx: Ctx, layer: TextLayer): SpanLayout {
+  const spans = layer.spans!;
+  const ls = layer.letterSpacing;
+  const at = (k: number) => {
+    const lines = wrapStyled(ctx, styledChars(layer, spans, k), layer.width, ls);
+    const contentWidth = Math.max(0, ...lines.map((l) => l.width));
+    const contentHeight = lines.reduce((h, l) => h + l.size * layer.lineHeight, 0);
+    return { lines, contentWidth, contentHeight, fits: contentWidth <= layer.width + 0.5 && contentHeight <= layer.height + 0.5 };
+  };
+  let k = 1;
+  let res = at(1);
+  let shrunk = false;
+  if (!res.fits && layer.fit === 'shrink') {
+    let lo = Math.min(layer.minFontSize / layer.fontSize, 1);
+    let hi = 1;
+    if (at(lo).fits) { for (let i = 0; i < 14 && hi - lo > 0.01; i++) { const mid = (lo + hi) / 2; if (at(mid).fits) lo = mid; else hi = mid; } }
+    k = lo; res = at(lo); shrunk = true;
+  }
+  const size = layer.fontSize * k;
+  const lay: TextLayout = {
+    fontSize: size, lines: res.lines.map((l) => ({ text: l.text, width: l.width })),
+    lineHeightPx: size * layer.lineHeight, contentWidth: res.contentWidth, contentHeight: res.contentHeight,
+    overflows: !res.fits, shrunk,
+  };
+  return { lay, lines: res.lines };
+}
 
 /** Breaking whitespace: every space except no-break spaces (French « NON ! » must stay together). */
 const BREAK = /([^\S\u00a0\u202f]+)/;

@@ -89,12 +89,18 @@ export class Assets {
     return src.startsWith('/assets/') && !!(await this.files.get('asset', src.slice('/assets/'.length)));
   }
 
-  /** Cuts the subject out of a stored image and stores the result as a new PNG asset. */
-  async removeBackground(src: string): Promise<StoredAsset> {
+  /**
+   * Cuts the subject out of a stored image and stores the result as a new PNG asset, auto-cropping the
+   * fully-transparent margins so the subject is tight in the frame. `frac` gives the subject's opaque bounds
+   * as fractions of the untrimmed cut-out, so a caller can keep the subject where it was on the canvas.
+   */
+  async removeBackground(src: string): Promise<StoredAsset & { trimmed: boolean; frac: { x: number; y: number; width: number; height: number } }> {
     if (!src.startsWith('/assets/')) throw new Error('Only images imported into the studio can be cut out');
     const f = await this.files.get('asset', src.slice('/assets/'.length));
     if (!f) throw new Error(`Image not found: ${src}`);
     const { removeBackground } = await import('./matting');
-    return this.save(await removeBackground(f.data));
+    const cut = await removeBackground(f.data);
+    const asset = await this.save(cut.buffer);
+    return { ...asset, trimmed: cut.trimmed, frac: cut.frac };
   }
 }

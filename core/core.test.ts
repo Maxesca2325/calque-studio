@@ -3,7 +3,8 @@ import assert from 'node:assert/strict';
 import { applyOps, OpError } from './ops';
 import { SCHEMA_VERSION, type Document } from './schema';
 import { contrastRatio, parseColor } from './color';
-import { hitTest, layerBounds } from './geometry';
+import { hitTest, laidOutChildren, layerBounds } from './geometry';
+import { GroupLayer } from './schema';
 
 const blank = (): Document => ({
   schemaVersion: SCHEMA_VERSION, id: 'p', name: 'p', preset: 'youtube_thumbnail',
@@ -194,4 +195,37 @@ test('existing .stak templates gain no clip/lineCap/lineJoin keys and round-trip
     assert.doesNotMatch(parsed, /"(clip|lineCap|lineJoin)"/, `${f}: no new key written`);
     assert.equal(JSON.stringify(parseStak(JSON.parse(JSON.stringify(parseStak(raw)))).document.layers), parsed, `${f}: stable round trip`);
   }
+});
+
+const group = (props: Record<string, unknown>, kids: Record<string, unknown>[]) =>
+  GroupLayer.parse({
+    type: 'group', id: 'g', x: 0, y: 0, width: 300, height: 100, ...props,
+    // stored x/y are deliberately wrong: a layout must ignore them
+    children: kids.map((k, i) => ({ type: 'shape', id: `c${i}`, x: 999, y: 999, width: 50, height: 30, ...k })),
+  });
+
+test('auto-layout row: gap, padding, justify and align place children (stored x/y ignored)', () => {
+  const start = laidOutChildren(group({ layout: 'row', padding: 10, gap: 20 }, [{}, {}]));
+  assert.deepEqual([start[0].x, start[0].y], [10, 10]);
+  assert.deepEqual([start[1].x, start[1].y], [80, 10]); // 10 + 50 + 20
+
+  const centered = laidOutChildren(group({ layout: 'row', padding: 10, gap: 20, align: 'center' }, [{}, {}]));
+  assert.equal(centered[0].y, 35); // 10 + (80 - 30)/2
+
+  const between = laidOutChildren(group({ layout: 'row', padding: 10, justify: 'space-between' }, [{}, {}]));
+  assert.deepEqual([between[0].x, between[1].x], [10, 240]); // 300 - 10 - 50
+
+  const stretched = laidOutChildren(group({ layout: 'row', padding: 10, align: 'stretch' }, [{}]));
+  assert.equal(stretched[0].height, 80); // fills the cross axis (100 - 2*10)
+});
+
+test('auto-layout column stacks top→bottom and keeps the group layout optional (none = untouched)', () => {
+  const col = laidOutChildren(group({ layout: 'column', padding: 10, gap: 20, justify: 'center' }, [{}, {}]));
+  assert.equal(col[0].x, 10);
+  assert.equal(col[1].x, 10);
+  assert.ok(col[1].y - col[0].y === 50); // child height 30 + gap 20
+  assert.equal(col[0].y, col[1].y - 50);
+
+  const none = laidOutChildren(group({}, [{ x: 7, y: 9 }]));
+  assert.deepEqual([none[0].x, none[0].y], [7, 9]); // no layout → stored coords preserved
 });

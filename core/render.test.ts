@@ -222,3 +222,22 @@ test('layer blur spreads past the box; background and backdrop blur render; no b
   renderDocument(c.getContext('2d') as unknown as Ctx, bgDoc, env);
   assert.ok(c.getContext('2d').getImageData(100, 100, 1, 1).data[0] > 150, 'blurred background image is drawn');
 });
+
+test('rich text spans paint each run in its own colour', () => {
+  const doc = applyOps({
+    schemaVersion: SCHEMA_VERSION, id: 't', name: 't', preset: null, version: 0, createdAt: '', updatedAt: '',
+    canvas: { width: 200, height: 200, background: { type: 'solid', color: 'transparent' } }, layers: [],
+  }, [{ op: 'add', layer: {
+    type: 'text', id: 't', x: 0, y: 0, width: 200, height: 200, fontSize: 120, align: 'center', verticalAlign: 'middle',
+    text: 'AB', spans: [{ text: 'A', color: '#ff0000' }, { text: 'B', color: '#0000ff' }],
+  } }]).doc;
+  const c = createCanvas(200, 200);
+  renderDocument(c.getContext('2d') as unknown as Ctx, doc, env);
+  const d = c.getContext('2d').getImageData(0, 0, 200, 200).data;
+  let red = 0; let blue = 0;
+  for (let i = 0; i < d.length; i += 4) {
+    if (d[i + 3] > 40) { if (d[i] > 150 && d[i + 2] < 80) red++; if (d[i + 2] > 150 && d[i] < 80) blue++; }
+  }
+  assert.ok(red > 0, 'first span painted red');
+  assert.ok(blue > 0, 'second span painted blue');
+});

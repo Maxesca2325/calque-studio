@@ -206,9 +206,16 @@ test('remove_background cuts out, keeps the original and restores it', { skip: !
   assert.notEqual(r.src, asset.src);
   assert.equal(r.originalSrc, asset.src);
   const cut = await loadImage((await rt.files.get('asset', r.src.slice('/assets/'.length)))!.data);
+  // The transparent margins are auto-cropped, so sample relative to the (possibly trimmed) cut-out size.
   const px = (x: number, y: number) => { const k = createCanvas(cut.width, cut.height); const kg = k.getContext('2d'); kg.drawImage(cut, 0, 0); return kg.getImageData(x, y, 1, 1).data[3]; };
-  assert.ok(px(150, 100) > 200, 'subject kept');
-  assert.ok(px(5, 5) < 40, 'background removed');
+  assert.ok(px(Math.round(cut.width / 2), Math.round(cut.height / 2)) > 200, 'subject kept at the centre');
+  assert.ok(px(0, 0) < 40 && px(cut.width - 1, cut.height - 1) < 40, 'background removed');
+  if (r.trimmed) {
+    // Trimming keeps the subject in place: the circle centre (150,100) must stay put after the box moved.
+    const box = (await store.doc(id)).layers[0];
+    assert.ok(box.type === 'image' && box.fit === 'fill');
+    assert.ok(Math.abs(box.x + box.width / 2 - 150) < 12 && Math.abs(box.y + box.height / 2 - 100) < 12, 'subject centre preserved');
+  }
   await c.callTool({ name: 'remove_background', arguments: { project_id: id, layer_id: 'p', restore: true } });
   const l = (await store.doc(id)).layers[0];
   assert.ok(l.type === 'image' && l.src === asset.src && l.originalSrc === null);

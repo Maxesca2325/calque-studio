@@ -4,7 +4,7 @@ import { createReadStream, existsSync } from 'node:fs';
 import { mkdir, rename, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { createCanvas, loadImage } from '@napi-rs/canvas';
+import { type Canvas, createCanvas, loadImage } from '@napi-rs/canvas';
 import type { InferenceSession } from 'onnxruntime-node';
 
 const MODEL_URL = 'https://github.com/danielgatis/rembg/releases/download/v0.0.0/isnet-general-use.onnx';
@@ -58,7 +58,7 @@ function getSession() {
 }
 
 /** Returns a PNG of the image with its background made transparent, at the original aspect ratio. */
-export async function removeBackground(input: Buffer): Promise<Buffer> {
+export async function removeBackground(input: Buffer): Promise<Cutout> {
   const img = await loadImage(input);
   const ort = await loadOrt();
   const s = await getSession();
@@ -99,5 +99,29 @@ export async function removeBackground(input: Buffer): Promise<Buffer> {
   o.drawImage(img, 0, 0, W, H);
   o.globalCompositeOperation = 'destination-in';
   o.drawImage(maskCanvas, 0, 0, W, H);
-  return outCanvas.encode('png');
+  return trim(outCanvas, W, H);
+}
+
+export interface Cutout {
+  buffer: Buffer; width: number; height: number; trimmed: boolean;
+  /** Opaque bounds as fractions (0-1) of the untrimmed cut-out: used to keep the subject in place. */
+  frac: { x: number; y: number; width: number; height: number };
+}
+
+/** Crops fully-transparent margins so the subject is tight in its box (centre/align at the pixel). */
+async function trim(canvas: Canvas, W: number, H: number): Promise<Cutout> {
+  const data = canvas.getContext('2d').getImageData(0, 0, W, H).data;
+  let minX = W; let minY = H; let maxX = -1; let maxY = -1;
+  for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) {
+    if (data[(y * W + x) * 4 + 3] > 8) { if (x < minX) minX = x; if (x > maxX) maxX = x; if (y < minY) minY = y; if (y > maxY) maxY = y; }
+  }
+  const whole = { x: 0, y: 0, width: 1, height: 1 };
+  if (maxX < 0) return { buffer: await canvas.encode('png'), width: W, height: H, trimmed: false, frac: whole };
+  const tw = maxX - minX + 1;
+  const th = maxY - minY + 1;
+  const frac = { x: minX / W, y: minY / H, width: tw / W, height: th / H };
+  if (tw === W && th === H) return { buffer: await canvas.encode('png'), width: W, height: H, trimmed: false, frac: whole };
+  const cut = createCanvas(tw, th);
+  cut.getContext('2d').drawImage(canvas, minX, minY, tw, th, 0, 0, tw, th);
+  return { buffer: await cut.encode('png'), width: tw, height: th, trimmed: true, frac };
 }

@@ -46,6 +46,39 @@ export function childToCanvas(group: Box, child: Box) {
   return { x: r(cx - child.width / 2), y: r(cy - child.height / 2), rotation: r(rotation) };
 }
 
+type Group = Extract<Layer, { type: 'group' }>;
+type Child = Group['children'][number];
+
+/**
+ * Children of a group placed by its auto-layout (row/column), in group-local coordinates. Their stored x/y are
+ * ignored; positions come from gap/padding/align/justify. Without a layout the children are returned unchanged.
+ */
+export function laidOutChildren(g: Group): Child[] {
+  if (!g.layout || g.layout === 'none') return g.children;
+  const row = g.layout === 'row';
+  const pad = g.padding ?? 0;
+  const gap = g.gap ?? 0;
+  const align = g.align ?? 'start';
+  const justify = g.justify ?? 'start';
+  const innerMain = (row ? g.width : g.height) - 2 * pad;
+  const innerCross = (row ? g.height : g.width) - 2 * pad;
+  const kids = g.children.map((c) => ({ ...c }));
+  const mainSize = (c: Child) => (row ? c.width : c.height);
+  const crossSize = (c: Child) => (row ? c.height : c.width);
+  const total = kids.reduce((s, c) => s + mainSize(c), 0) + gap * Math.max(0, kids.length - 1);
+  const free = Math.max(0, innerMain - total);
+  let pos = pad + (justify === 'center' ? free / 2 : justify === 'end' ? free : 0);
+  const between = justify === 'space-between' && kids.length > 1 ? free / (kids.length - 1) : 0;
+  for (const c of kids) {
+    if (align === 'stretch') { if (row) c.height = innerCross; else c.width = innerCross; }
+    const cs = crossSize(c);
+    const cross = pad + (align === 'center' ? (innerCross - cs) / 2 : align === 'end' ? innerCross - cs : 0);
+    if (row) { c.x = Math.round(pos); c.y = Math.round(cross); } else { c.y = Math.round(pos); c.x = Math.round(cross); }
+    pos += mainSize(c) + gap + between;
+  }
+  return kids;
+}
+
 export function hitTest(doc: Document, px: number, py: number, includeLocked = false): Layer | undefined {
   for (let i = doc.layers.length - 1; i >= 0; i--) {
     const l = doc.layers[i];
