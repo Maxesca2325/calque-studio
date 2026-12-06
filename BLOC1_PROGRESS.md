@@ -39,4 +39,17 @@ Statut : **terminée** — en attente de « GO Étape 3 ».
 
 ## Étape 3 — Copier / coller + raccourcis
 
-En attente de « GO Étape 3 ».
+Statut : **terminée** — bloc 1 complet.
+
+- [x] Copier la sélection (un ou plusieurs calques, groupes compris) dans le presse-papiers système, avec repli mémoire
+- [x] Coller (+24/+24, nouveaux ids, calques collés sélectionnés) dans le même projet **et dans un autre projet**
+      (les assets /assets et /icons sont partagés entre projets)
+- [x] Coller un groupe copié : ses enfants sont replacés en coordonnées absolues puis re-groupés (clip conservé)
+- [x] Couper = copier + supprimer
+- [x] Raccourcis : Ctrl/Cmd+C (copier), Ctrl/Cmd+X (couper), Ctrl/Cmd+V (coller via l'évènement natif, sans permission) ;
+      le coller d'une image du presse-papiers continue de marcher
+- [x] Boutons : « Copier » (panneau Calque + barre multi), « Coller » (barre sans sélection)
+- [x] Typecheck + build OK, 35 tests OK, test navigateur copier/coller même projet + inter-projets + groupe,
+      non-régression zoom / sélection multiple / groupes / tracés OK
+
+Bloc 1 terminé : sélection multiple, zoom/navigation, copier-coller. Purement éditeur, aucun changement serveur/schéma.

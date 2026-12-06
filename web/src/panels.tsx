@@ -509,8 +509,8 @@ export function GridPanel({ grid, onChange }: { grid: GridSettings; onChange: (g
 
 // ------------------------------------------------------------------ layer / document
 
-export function LayerPanel({ layer, onOps, onUpdate, onPreview }: {
-  layer: Layer; onOps: (ops: Operation[]) => void; onUpdate: (p: Partial<Layer>) => void; onPreview: (p: Partial<Layer>) => void;
+export function LayerPanel({ layer, onOps, onUpdate, onPreview, onCopy }: {
+  layer: Layer; onOps: (ops: Operation[]) => void; onUpdate: (p: Partial<Layer>) => void; onPreview: (p: Partial<Layer>) => void; onCopy: () => void;
 }) {
   const BLEND_LABELS: Record<string, string> = {
     normal: 'Normal', screen: 'Superposition claire (écran)', multiply: 'Produit (assombrir)', overlay: 'Incrustation', 'soft-light': 'Lumière douce',
@@ -546,7 +546,8 @@ export function LayerPanel({ layer, onOps, onUpdate, onPreview }: {
         </div>
       </div>
       <div className="row" style={{ marginTop: 16 }}>
-        <button className="btn" onClick={() => onOps([{ op: 'duplicate', id: layer.id, dx: 24, dy: 24 }])}>{Icons.copy}Dupliquer</button>
+        <button className="btn" onClick={onCopy}>{Icons.copy}Copier</button>
+        <button className="btn" onClick={() => onOps([{ op: 'duplicate', id: layer.id, dx: 24, dy: 24 }])}>{Icons.duplicate}Dupliquer</button>
         <button className="btn" onClick={() => onUpdate({ locked: !layer.locked })}>{layer.locked ? Icons.unlock : Icons.lock}{layer.locked ? 'Déverrouiller' : 'Verrouiller'}</button>
         <button className="btn danger" onClick={() => onOps([{ op: 'remove', id: layer.id }])}>{Icons.trash}Supprimer</button>
       </div>

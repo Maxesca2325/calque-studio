@@ -1,7 +1,8 @@
 import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react';
 import type { Background, IconLayer, ImageLayer, Layer, ShapeLayer, TextLayer } from '../../core/schema';
 import type { Operation } from '../../core/ops';
-import { layerBounds } from '../../core/geometry';
+import { childToCanvas, layerBounds } from '../../core/geometry';
+import { copyLayers, freshId, parseLayers, readLayers, withFreshIds } from './clipboard';
 import { api, type Commit, type Meta } from './api';
 import { useProject } from './useProject';
 import { Stage } from './Stage';
@@ -30,7 +31,7 @@ const TITLES: Record<string, string> = {
   styles: 'Styles', text: 'Modifier le texte', font: 'Police', color: 'Couleur', outline: 'Contour', shadow: 'Ombre',
   glow: 'Lueur', extrude: '3D', curve: 'Courbe', band: 'Bandeau', spacing: 'Espacement', layer: 'Calque',
   kind: 'Forme', stroke: 'Contour', radius: 'Coins', adjust: 'Ajuster', background: 'Arrière-plan',
-  layers: 'Calques et activité', export: 'Exporter', 'add-shape': 'Ajouter une forme',
+  layers: 'Calques et activité', export: 'Exporter', 'add-shape': 'Ajouter une forme', paste: 'Coller',
   'add-image': 'Ajouter une image', 'add-icon': 'Icônes', 'icon-color': 'Couleur de l’icône',
   mask: 'Masque', crop: 'Recadrer', cutout: 'Détourage', fade: 'Fondu progressif', gradient: 'Dégradé du texte', group: 'Groupe', grid: 'Grille et guides',
   align: 'Aligner',
@@ -233,6 +234,37 @@ export function Editor({ id, meta, onBack }: { id: string; meta: Meta; onBack: (
   }
   const deleteSelected = () => { if (selectedIds.length) { commit(selectedIds.map((sid) => ({ op: 'remove' as const, id: sid }))); } };
   const duplicateSelected = () => { if (selectedIds.length) commit(selectedIds.map((sid) => ({ op: 'duplicate' as const, id: sid, dx: 24, dy: 24 }))); };
+  const copySelection = () => { if (selectedLayers.length) copyLayers(selectedLayers); };
+  type AddLayer = Extract<Operation, { op: 'add' }>['layer'];
+  function pasteLayers(layers: Layer[]) {
+    if (!doc || !layers.length) return;
+    const ops: Operation[] = [];
+    const top: string[] = [];
+    for (const l of layers.slice(0, 50)) {
+      if (l.type === 'group') {
+        // "add" cannot make a group: re-add its children at absolute coordinates, then regroup them.
+        const childIds: string[] = [];
+        for (const c of l.children) {
+          const abs = childToCanvas(l, c);
+          const n = withFreshIds(c);
+          ops.push({ op: 'add', layer: { ...n, x: abs.x + 24, y: abs.y + 24, rotation: abs.rotation } as AddLayer });
+          childIds.push(n.id);
+        }
+        const gid = freshId('groupe');
+        ops.push({ op: 'group', ids: childIds, groupId: gid, ...(l.clip !== undefined ? { clip: l.clip } : {}) });
+        top.push(gid);
+      } else {
+        const n = withFreshIds(l);
+        ops.push({ op: 'add', layer: { ...n, x: n.x + 24, y: n.y + 24 } as AddLayer });
+        top.push(n.id);
+      }
+    }
+    commit(ops);
+    setSelectedIds(top);
+    setPanel(null);
+  }
+  const pasteFromClipboard = () => { void readLayers().then((l) => { if (l) pasteLayers(l); }); };
+  const cutSelection = () => { if (selectedLayers.length) { copySelection(); deleteSelected(); } };
   const nudge = (dx: number, dy: number) => commit(selectedLayers.filter((l) => !l.locked).map((l) => ({ op: 'update' as const, id: l.id, props: { x: l.x + dx, y: l.y + dy } })));
 
   // ------------------------------------------------ keyboard + paste (desktop)
@@ -251,6 +283,9 @@ export function Editor({ id, meta, onBack }: { id: string; meta: Meta; onBack: (
         setPanel((x) => (x === 'layers' || x === 'export' ? x : null));
         return;
       }
+      if (mod && e.key.toLowerCase() === 'c' && selectedLayers.length) { e.preventDefault(); copySelection(); return; }
+      if (mod && e.key.toLowerCase() === 'x' && selectedLayers.length) { e.preventDefault(); cutSelection(); return; }
+      // Ctrl/Cmd+V is handled by the native 'paste' event below (no permission prompt, carries the payload).
       if (multi) {
         if (e.key === 'Delete' || e.key === 'Backspace') { e.preventDefault(); deleteSelected(); }
         else if (mod && e.key.toLowerCase() === 'd') { e.preventDefault(); duplicateSelected(); }
@@ -276,6 +311,8 @@ export function Editor({ id, meta, onBack }: { id: string; meta: Meta; onBack: (
     };
     const onPaste = (e: ClipboardEvent) => {
       if (typing(e.target)) return;
+      const copied = parseLayers(e.clipboardData?.getData('text/plain'));
+      if (copied) { e.preventDefault(); pasteLayers(copied); return; }
       const f = [...(e.clipboardData?.files ?? [])].find((x) => x.type.startsWith('image/'));
       if (f) { e.preventDefault(); uploadMode.current = 'add'; void onFile(f); }
     };
@@ -294,7 +331,8 @@ export function Editor({ id, meta, onBack }: { id: string; meta: Meta; onBack: (
     tools = [
       t('align', 'Aligner', Icons.alignC),
       ...(selectedLayers.some((l) => l.type === 'group') ? [] : [t('group-multi', 'Grouper', Icons.group, groupSelected)]),
-      t('dup-multi', 'Dupliquer', Icons.copy, duplicateSelected),
+      t('copy-multi', 'Copier', Icons.copy, copySelection),
+      t('dup-multi', 'Dupliquer', Icons.duplicate, duplicateSelected),
       t('deselect', 'Désélectionner', Icons.close, () => setSelectedIds([])),
       t('delete-multi', 'Supprimer', Icons.trash, deleteSelected, true),
     ];
@@ -302,6 +340,7 @@ export function Editor({ id, meta, onBack }: { id: string; meta: Meta; onBack: (
     tools = [
       t('add-text', 'Texte', Icons.text, addText), t('add-image', 'Image', Icons.image),
       t('add-icon', 'Icônes', Icons.iconLayer), t('add-shape', 'Forme', Icons.shape), t('background', 'Fond', Icons.background),
+      t('paste', 'Coller', Icons.paste, pasteFromClipboard),
       t('layers', 'Calques', Icons.layers), t('grid', 'Grille', Icons.grid),
       t('zones', grid.safeZones ? 'Zones ✓' : 'Zones', Icons.zones, () => setGrid({ ...grid, safeZones: !grid.safeZones })),
       t('export', 'Exporter', Icons.export),
@@ -393,7 +432,7 @@ export function Editor({ id, meta, onBack }: { id: string; meta: Meta; onBack: (
     );
     if (!selected) return null;
     if (selected.type === 'group' && panel === 'group') return <GroupPanel group={selected} onOps={commit} />;
-    if (panel === 'layer') return <LayerPanel layer={selected} onOps={commit} onUpdate={(pr) => p.update(selected.id, pr)} onPreview={(pr) => p.setTransient({ id: selected.id, props: pr as Record<string, unknown> })} />;
+    if (panel === 'layer') return <LayerPanel layer={selected} onOps={commit} onUpdate={(pr) => p.update(selected.id, pr)} onPreview={(pr) => p.setTransient({ id: selected.id, props: pr as Record<string, unknown> })} onCopy={copySelection} />;
     if (selected.type === 'text') {
       const b = bind(selected as TextLayer);
       const u = Math.max(20, Math.round(selected.fontSize * 0.3));
