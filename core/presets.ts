@@ -121,7 +121,7 @@ export function genericPreset(width: number, height: number): CanvasPreset {
 export type TextStyle = Partial<Pick<TextLayer,
   'fontFamily' | 'fontWeight' | 'fill' | 'strokes' | 'shadow' | 'glow' | 'extrude' |
   'background' | 'letterSpacing' | 'lineHeight' | 'textTransform' |
-  'bevel' | 'innerStroke' | 'textureFill' | 'curve' | 'gradientFill'>>;
+  'bevel' | 'innerStroke' | 'textureFill' | 'curve' | 'gradientFill' | 'material3d'>>;
 
 export interface TextStylePreset {
   id: string;
@@ -281,16 +281,11 @@ export const TEXT_STYLE_PRESETS: TextStylePreset[] = [
     id: 'chrome_3d', label: 'Chrome 3D', use: 'Métal/chrome, titres premium, gaming, sport',
     style: {
       fontFamily: 'Archivo Black', fontWeight: 400, textTransform: 'uppercase', letterSpacing: 0.01, lineHeight: 1.0,
-      // Chrome "horizon" reflection, identical on every letter, as a gradient clipped into the glyphs.
+      // True metallic chrome: curved bevel + studio-horizon reflection computed per pixel from the SDF normals.
       fill: solid('#c7ced8'),
-      gradientFill: { type: 'linear', angle: 90, stops: [
-        { offset: 0, color: '#ffffff' }, { offset: 0.42, color: '#d4dbe4' }, { offset: 0.52, color: '#4a5568' },
-        { offset: 0.62, color: '#f8fafc' }, { offset: 1, color: '#94a3b8' },
-      ] },
+      material3d: { type: 'chrome', gloss: 0.9, lightAngle: 120 },
       // Only a thin metallic edge on the face (no thick sticker outline).
       strokes: [{ color: '#2a3340', width: 1.5 }],
-      // Crisp bevel: low softness, strong white highlight.
-      bevel: { depth: 7, angle: 120, highlightColor: '#ffffff', shadowColor: 'rgba(10,15,25,0.7)', softness: 1.5, style: 'inner' },
       // Deep red 3D, only as back relief (straight down).
       extrude: { depth: 14, angle: 90, color: '#6a0000', gradient: { startColor: '#ff3b3b', endColor: '#3a0000' }, shading: 0.5 },
       // Contact shadow glued to the letters, not a separate blurred ellipse.
@@ -308,9 +303,9 @@ export const TEXT_STYLE_PRESETS: TextStylePreset[] = [
       ] },
       // The cut edge of the patch (dark, slightly uneven look via a mid stroke).
       strokes: [{ color: '#241405', width: 3 }],
-      // Puffy/bombed leather: deep soft emboss with a warm highlight.
-      bevel: { depth: 9, angle: 120, highlightColor: 'rgba(255,221,170,0.6)', shadowColor: 'rgba(26,12,2,0.72)', softness: 8, style: 'emboss' },
-      // Cream topstitch set well inside the edge.
+      // Puffy tooled leather: bumped grain + bombed profile + edge darkening, all from the SDF relief.
+      material3d: { type: 'leather', gloss: 0.4, depth: 1.1, lightAngle: 120 },
+      // Cream topstitch running parallel to the edge (true inner contour via the distance field).
       innerStroke: { color: '#efdcb0', width: 2, inset: 9, dash: [7, 6], opacity: 0.95 },
       // Soft shadow of the patch sitting on fabric.
       shadow: { color: 'rgba(0,0,0,0.42)', blur: 12, x: 0, y: 7 }, glow: null, extrude: null, background: null,
@@ -334,6 +329,21 @@ export const TEXT_STYLE_PRESETS: TextStylePreset[] = [
       // Subtle cyan halo + contact shadow.
       glow: { color: 'rgba(25,227,255,0.55)', blur: 16, strength: 1 },
       curve: 10, shadow: { color: 'rgba(0,0,0,0.5)', blur: 6, x: 0, y: 6 }, background: null,
+    },
+  },
+  {
+    id: 'balloon_3d', label: 'Balloon 3D', use: 'Fun, kids, sale/promo, pop, gaming cartoon',
+    style: {
+      fontFamily: 'Lilita One', fontWeight: 400, textTransform: 'uppercase', letterSpacing: 0.01, lineHeight: 1.0,
+      // Inflated glossy plastic: vivid orange base relit as a dome with a bright specular and rim light.
+      fill: solid('#ff7a00'),
+      gradientFill: { type: 'linear', angle: 90, stops: [
+        { offset: 0, color: '#ffb800' }, { offset: 1, color: '#e63900' },
+      ] },
+      material3d: { type: 'balloon', gloss: 0.9, lightAngle: 125 },
+      // Soft floating drop shadow.
+      strokes: [], glow: null, extrude: null, background: null,
+      shadow: { color: 'rgba(120,30,0,0.35)', blur: 18, x: 0, y: 11 },
     },
   },
 ];

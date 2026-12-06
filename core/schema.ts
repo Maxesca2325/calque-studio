@@ -134,6 +134,12 @@ export const TextLayer = z.object({
     dash: z.array(z.number().min(0).max(200)).max(8).optional().describe('Dash pattern, e.g. [8,5] for a stitched/leather seam'),
     opacity: z.number().min(0).max(1).default(1),
   }).nullable().default(null).describe('A contour drawn inside the glyphs, inset from the edge; dash makes stitched/patch seams'),
+  material3d: z.object({
+    type: z.enum(['balloon', 'chrome', 'leather']).describe('balloon: inflated glossy plastic; chrome: curved metallic reflection; leather: bumped grain'),
+    depth: z.number().min(0.2).max(2).default(1).optional().describe('Relief strength (1 = default)'),
+    gloss: z.number().min(0).max(1).default(0.6).optional().describe('Specular highlight strength'),
+    lightAngle: z.number().min(0).max(360).default(135).optional().describe('Light direction in degrees (135 = top-left)'),
+  }).nullable().default(null).describe('Distance-field 3D relief shading inside the glyphs (SDF height + normals), over fill/gradientFill. Pure Canvas 2D, identical in browser and export'),
 });
 export type TextLayer = z.infer<typeof TextLayer>;
 export type TextSpan = NonNullable<TextLayer['spans']>[number];
