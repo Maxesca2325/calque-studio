@@ -15,6 +15,7 @@ Before placing text, get_safe_zones gives the exact rectangles hidden by platfor
   remove_background. Prefer a photo whose avg_color/orientation fits the layout.
 - Icons (phone, WhatsApp, location, clock, cart, arrows, stars, brand logos): search_icons → add_icon with a color from
   the palette. Pair an icon with its text (same height as the text's cap height, 16–24 px gap).
+- Mask a photo into any shape (logo mark, star, bubble) non-destructively: mask_image mode "shape" (by another layer) or "path" (SVG d), feather for a soft edge; clear/invert to undo or swap. Keeps filters/blur.
 - Subjects (person, product) look pro cut out: import_image → add the layer → remove_background (original kept in
   originalSrc; restore=true undoes it). Then give the cut-out a soft shadow, or a gradientFade to melt it into the background.
 - Light effects: shapes with radial gradients in blendMode "screen" (glows, light leaks); "multiply" for textures/shadows.

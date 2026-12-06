@@ -464,3 +464,53 @@ test('blur, backdrop blur and background blur go through render_preview, export 
   assert.equal(glow && glow.blur, 40);
   await c.close();
 });
+
+
+test('mask_image: mask an image by a path / a layer, invert, clear (pixel-checked) and .stak round trip', async () => {
+  const red = createCanvas(200, 200); { const g = red.getContext('2d'); g.fillStyle = '#ff0000'; g.fillRect(0, 0, 200, 200); }
+  const asset = await rt.assets.save(await red.encode('png'));
+  const c = await client();
+  const id = JSON.parse(text(await c.callTool({ name: 'create_project', arguments: { width: 200, height: 200 } }))).projectId;
+  await c.callTool({ name: 'batch_mutate_layers', arguments: { project_id: id, operations: [
+    { op: 'set_canvas', background: { type: 'solid', color: '#0000ff' } },
+    { op: 'add', layer: { type: 'image', id: 'photo', src: asset.src, x: 0, y: 0, width: 200, height: 200 } },
+  ] } });
+  const pixel = async (x: number, y: number) => {
+    const prev = await c.callTool({ name: 'render_preview', arguments: { project_id: id, size: 200 } });
+    const im = await loadImage(Buffer.from((prev.content as { type: string; data?: string }[]).find((p) => p.type === 'image')!.data!, 'base64'));
+    const k = createCanvas(im.width, im.height); const kg = k.getContext('2d'); kg.drawImage(im, 0, 0);
+    return [...kg.getImageData(x, y, 1, 1).data.slice(0, 3)];
+  };
+  // Mask by a path: a diamond (its 0 0 100 100 bounds are stretched to the image box), so corners are cut.
+  const r = JSON.parse(text(await c.callTool({ name: 'mask_image', arguments: { project_id: id, layer_id: 'photo', mode: 'path', d: 'M50 0 L100 50 L50 100 L0 50 Z' } })));
+  assert.ok(r.paintMask.startsWith('/assets/'));
+  assert.deepEqual(await pixel(100, 100), [255, 0, 0], 'diamond centre shows the photo');
+  assert.deepEqual(await pixel(10, 10), [0, 0, 255], 'corner masked out (background)');
+  // Invert → centre hidden, corners shown.
+  await c.callTool({ name: 'mask_image', arguments: { project_id: id, layer_id: 'photo', mode: 'invert' } });
+  assert.deepEqual(await pixel(10, 10), [255, 0, 0], 'after invert the corner shows');
+  assert.deepEqual(await pixel(100, 100), [0, 0, 255]);
+  // Clear → whole image back.
+  const cl = JSON.parse(text(await c.callTool({ name: 'mask_image', arguments: { project_id: id, layer_id: 'photo', mode: 'clear' } })));
+  assert.equal(cl.paintMask, null);
+  assert.deepEqual(await pixel(50, 100), [255, 0, 0]);
+  assert.deepEqual(await pixel(150, 100), [255, 0, 0]);
+  // Mask by another layer's silhouette (a centered circle).
+  await c.callTool({ name: 'batch_mutate_layers', arguments: { project_id: id, operations: [{ op: 'add', layer: { type: 'shape', id: 'disc', shape: 'ellipse', x: 60, y: 60, width: 80, height: 80, fill: { type: 'solid', color: '#000000' } } }] } });
+  await c.callTool({ name: 'mask_image', arguments: { project_id: id, layer_id: 'photo', mode: 'shape', from_layer: 'disc' } });
+  await c.callTool({ name: 'batch_mutate_layers', arguments: { project_id: id, operations: [{ op: 'remove', id: 'disc' }] } });
+  assert.deepEqual(await pixel(100, 100), [255, 0, 0], 'inside the disc the photo shows');
+  assert.deepEqual(await pixel(10, 10), [0, 0, 255], 'outside the disc masked');
+  // Errors + round trip.
+  await c.callTool({ name: 'batch_mutate_layers', arguments: { project_id: id, operations: [{ op: 'add', layer: { type: 'text', id: 'txt', text: 'x', x: 0, y: 0, width: 80, height: 40, fontSize: 20 } }] } });
+  const bad = await c.callTool({ name: 'mask_image', arguments: { project_id: id, layer_id: 'txt', mode: 'shape', from_layer: 'photo' } });
+  assert.ok(bad.isError && /not a top-level image/.test(text(bad)));
+  await c.callTool({ name: 'batch_mutate_layers', arguments: { project_id: id, operations: [{ op: 'remove', id: 'txt' }] } });
+  const paintMask = (await store.doc(id)).layers.find((l) => l.id === 'photo')!;
+  assert.ok(paintMask.type === 'image' && paintMask.paintMask);
+  const stak = JSON.parse(text(await c.callTool({ name: 'export_stak', arguments: { project_id: id } })));
+  assert.ok(stak.assets.some((a: { src: string }) => a.src === (paintMask.type === 'image' ? paintMask.paintMask : '')), 'the mask asset is in the .stak');
+  const back = JSON.parse(text(await c.callTool({ name: 'import_stak', arguments: { stak } })));
+  assert.deepEqual((await store.doc(back.projectId)).layers, (await store.doc(id)).layers);
+  await c.close();
+});

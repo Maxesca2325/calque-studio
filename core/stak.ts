@@ -43,7 +43,7 @@ export function assetSrcs(layers: Layer[], background: Background): string[] {
   const out = new Set<string>();
   if (background.type === 'image') out.add(background.src);
   const visit = (l: Layer) => {
-    if (l.type === 'image') { out.add(l.src); if (l.originalSrc) out.add(l.originalSrc); }
+    if (l.type === 'image') { out.add(l.src); if (l.originalSrc) out.add(l.originalSrc); if (l.paintMask) out.add(l.paintMask); }
     if (l.type === 'group') l.children.forEach(visit);
   };
   layers.forEach(visit);
@@ -64,7 +64,7 @@ export function fontRefs(layers: Layer[]) {
 export function remapAssets<T extends { canvas: z.infer<typeof Canvas>; layers: Layer[] }>(doc: T, map: Map<string, string>): T {
   const m = (s: string) => map.get(s) ?? s;
   const visit = (l: Layer): Layer => {
-    if (l.type === 'image') return { ...l, src: m(l.src), originalSrc: l.originalSrc ? m(l.originalSrc) : null };
+    if (l.type === 'image') return { ...l, src: m(l.src), originalSrc: l.originalSrc ? m(l.originalSrc) : null, paintMask: l.paintMask ? m(l.paintMask) : null };
     if (l.type === 'group') return { ...l, children: l.children.map((c) => visit(c) as typeof c) };
     return l;
   };

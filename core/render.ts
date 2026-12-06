@@ -218,7 +218,8 @@ function applyFade(c: Ctx, fade: NonNullable<ImageLayer['gradientFade']>, w: num
 function imageComposite(l: ImageLayer, img: CanvasImageSource, env: RenderEnv, scale: number): AnyCanvas {
   const { width: w, height: h } = l;
   const k = Math.min(scale, MAX_SIDE / Math.max(w, h));
-  const key = JSON.stringify([l.src, w, h, l.fit, l.crop, l.filters, l.mask, l.radius, l.flipX, l.gradientFade, Math.round(k * 1000)]);
+  const maskImg = l.paintMask ? env.getImage(l.paintMask) : undefined;
+  const key = JSON.stringify([l.src, w, h, l.fit, l.crop, l.filters, l.mask, l.radius, l.flipX, l.gradientFade, l.paintMask, !!maskImg, Math.round(k * 1000)]);
   const hit = imageCache.get(key);
   if (hit) return hit;
 
@@ -243,6 +244,13 @@ function imageComposite(l: ImageLayer, img: CanvasImageSource, env: RenderEnv, s
   drawImageFit(c, img, l.fit, w, h, l.crop);
   c.restore();
   if (l.gradientFade && l.gradientFade.intensity > 0) applyFade(c, l.gradientFade, w, h);
+  // Painted mask: keep only where the mask image is opaque (hand eraser, or mask_image).
+  if (maskImg) {
+    c.save();
+    c.globalCompositeOperation = 'destination-in';
+    c.drawImage(maskImg, 0, 0, w, h);
+    c.restore();
+  }
 
   if (imageCache.size >= IMAGE_CACHE_MAX) imageCache.delete(imageCache.keys().next().value as string);
   imageCache.set(key, out);
@@ -648,7 +656,7 @@ export function imageSources(doc: Document): string[] {
   const out = new Set<string>();
   if (doc.canvas.background.type === 'image') out.add(doc.canvas.background.src);
   for (const l of flattenLayers(doc.layers)) {
-    if (l.type === 'image') out.add(l.src);
+    if (l.type === 'image') { out.add(l.src); if (l.paintMask) out.add(l.paintMask); }
     if (l.type === 'icon') out.add(iconSrc(l));
   }
   return [...out];

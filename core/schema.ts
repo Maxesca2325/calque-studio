@@ -142,6 +142,7 @@ export const ImageLayer = z.object({
     hueRotate: z.number().min(0).max(360).default(0),
   }).default({}),
   mask: z.enum(['none', 'circle', 'rounded', 'diamond', 'hexagon', 'star']).default('none').describe('Clipping mask shape'),
+  paintMask: z.string().nullable().default(null).describe('Asset path of a mask image (its alpha keeps the pixels): hand-painted eraser, or set by mask_image. Scaled to the layer box'),
   crop: z.object({
     x: z.number().min(0).max(1), y: z.number().min(0).max(1),
     width: z.number().min(0.01).max(1), height: z.number().min(0.01).max(1),

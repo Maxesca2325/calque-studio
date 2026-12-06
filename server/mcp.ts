@@ -9,11 +9,13 @@ import { intersection, layerBounds } from '../core/geometry';
 import { DESIGN_GUIDELINES } from '../core/guidelines';
 import { layoutText, type Ctx } from '../core/text';
 import { TextLayer } from '../core/schema';
+import { PATH_CHARS } from '../core/path';
 import { ConflictError, NotFoundError } from './store';
 import type { Runtime } from './runtime';
 import { renderToBuffer, lint, layerMetrics, analyze, drawGuides } from './renderer';
 import { FONT_CATALOGUE } from './fonts';
 import { StakError, StakFile, toStak } from '../core/stak';
+import { clearImageMask, invertImageMask, MaskError, maskImageFromLayer, maskImageFromPath } from './mask';
 import { createFromTemplate, importStak, listTemplates } from './stak';
 import { publicUrl as checkPublicUrl } from './assets';
 import { searchStockPhotos, STOCK_PROVIDERS, StockError } from './stock';
@@ -27,7 +29,7 @@ async function guard<T>(fn: () => Promise<T>) {
   try {
     return await fn();
   } catch (e) {
-    if (e instanceof OpError || e instanceof ConflictError || e instanceof NotFoundError || e instanceof StakError || e instanceof StockError || e instanceof IconError) return fail(e.message);
+    if (e instanceof OpError || e instanceof ConflictError || e instanceof NotFoundError || e instanceof StakError || e instanceof StockError || e instanceof IconError || e instanceof MaskError) return fail(e.message);
     if (e instanceof z.ZodError) return fail(e.issues.map((i) => `${i.path.join('.')}: ${i.message}`).join('; '));
     return fail(`Error: ${(e as Error).message}`);
   }
@@ -334,6 +336,29 @@ ${LAYER_REFERENCE}`,
   }, async ({ template_id, name }) => guard(async () => {
     const doc = await createFromTemplate(template_id, assets, store, 'agent', name);
     return json({ projectId: doc.id, editorUrl: editorUrl(doc.id), version: doc.version, layers: doc.layers.map((l) => ({ id: l.id, type: l.type })) });
+  }));
+
+  server.registerTool('mask_image', {
+    title: 'Mask image',
+    description: 'Non-destructively masks an image layer so only part of it shows, kept in the layer and in .stak. Modes: shape (mask by another layer\'s silhouette — a shape, path, text or icon placed over the image), path (mask by SVG path data on a 0 0 100 100 grid stretched to the image box), clear (remove the mask), invert (swap kept/hidden). feather softens the edge (px). To cut a photo into a logo mark, star, speech bubble… or to blend it with a soft-edged shape.',
+    inputSchema: {
+      project_id: z.string(),
+      layer_id: z.string().describe('The image layer to mask'),
+      mode: z.enum(['shape', 'path', 'clear', 'invert']),
+      from_layer: z.string().optional().describe('mode "shape": id of the layer whose silhouette masks the image'),
+      d: z.string().regex(PATH_CHARS).optional().describe('mode "path": SVG path data'),
+      fillRule: z.enum(['nonzero', 'evenodd']).default('nonzero'),
+      feather: z.number().min(0).max(200).default(0).describe('Soft edge, px'),
+    },
+  }, async ({ project_id, layer_id, mode, from_layer, d, fillRule, feather }) => guard(async () => {
+    if (mode === 'clear') return json(await clearImageMask(store, project_id, layer_id));
+    if (mode === 'invert') return json(await invertImageMask(store, assets, project_id, layer_id));
+    if (mode === 'shape') {
+      if (!from_layer) return fail('mode "shape" needs from_layer');
+      return json(await maskImageFromLayer(store, assets, project_id, layer_id, from_layer, feather));
+    }
+    if (!d) return fail('mode "path" needs d');
+    return json(await maskImageFromPath(store, assets, project_id, layer_id, d, fillRule, feather));
   }));
 
   server.registerTool('export_stak', {

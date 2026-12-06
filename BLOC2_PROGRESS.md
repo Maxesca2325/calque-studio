@@ -19,9 +19,21 @@ Statut : **terminée** — en attente de « GO Étape 2 ».
 Limite : `blur`/`backdropBlur` s'appliquent aux calques de premier niveau et à un groupe entier ; un enfant de groupe
 ne les porte pas individuellement (contourner en groupant ou en sortant l'élément).
 
-## Étape 2 — Gomme / masque au pinceau
+## Étape 2 — Masque d'image utilisable par l'IA
 
-En attente de « GO Étape 2 ».
+Statut : **terminée** — en attente de « GO Étape 3 ».
+
+Décision : la gomme à main levée a été **écartée** — l'IA ne peut pas peindre des coups de pinceau, donc on ne livre que
+du masquage pilotable par l'IA (et par l'humain sans peindre).
+
+- [x] `paintMask` sur les calques image : image de masque (son alpha garde les pixels), appliquée en destination-in
+      dans le moteur commun, après filtres/recadrage/forme/fondu ; voyage dans le `.stak` et est préservée par l'IA
+- [x] Outil MCP `mask_image` : `shape` (masquer par la silhouette d'un autre calque — forme, tracé, texte, icône),
+      `path` (tracé SVG sur grille 0 0 100 100 étiré à la boîte), `invert`, `clear`, plus `feather` (bord doux)
+- [x] Côté humain (sans peindre) : bouton « Retirer le masque » dans le panneau Masque quand un masque est présent
+- [x] Guide IA + référence MCP mis à jour
+- [x] Typecheck + build OK, 38 tests OK (masque par tracé/forme, inverser, retirer, au pixel + aller-retour `.stak`),
+      rendu réel vérifié (photo masquée en étoile à bord doux), non-régression flou / copier-coller / zoom / multi / groupes OK
 
 ## Étape 3 — Réglages d'image avancés
 

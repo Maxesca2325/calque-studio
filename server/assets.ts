@@ -59,6 +59,13 @@ export class Assets {
     return asset;
   }
 
+  /** Raw bytes of a stored asset, or null. */
+  async getBuffer(src: string): Promise<Buffer | null> {
+    if (!src.startsWith('/assets/')) return null;
+    const f = await this.files.get('asset', src.slice('/assets/'.length));
+    return f ? f.data : null;
+  }
+
   /** Loads every asset src into the in-memory cache used by the server renderer. */
   async preload(srcs: string[]) {
     await Promise.all(srcs.map(async (src) => {

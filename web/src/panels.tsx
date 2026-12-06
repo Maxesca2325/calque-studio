@@ -407,6 +407,12 @@ export function MaskPanel({ b }: { b: Bind<ImageLayer> }) {
       <Seg value={b.layer.mask} onChange={(v) => b.commit({ mask: v })} options={MASKS} />
       <p className="hint">{MASKS.find((m) => m.value === b.layer.mask)?.title}. Le masque suit la boîte de l’image : rends-la carrée pour un cercle parfait.</p>
       {b.layer.width !== b.layer.height && <button className="btn" onClick={square}>Rendre carré</button>}
+      {b.layer.paintMask && (
+        <>
+          <p className="hint" style={{ marginTop: 14 }}>Masque personnalisé appliqué (détourage ou <code>mask_image</code> de l’IA).</p>
+          <button className="btn" onClick={() => b.commit({ paintMask: null })}>Retirer le masque</button>
+        </>
+      )}
     </>
   );
 }
