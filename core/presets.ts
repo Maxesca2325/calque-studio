@@ -121,7 +121,7 @@ export function genericPreset(width: number, height: number): CanvasPreset {
 export type TextStyle = Partial<Pick<TextLayer,
   'fontFamily' | 'fontWeight' | 'fill' | 'strokes' | 'shadow' | 'glow' | 'extrude' |
   'background' | 'letterSpacing' | 'lineHeight' | 'textTransform' |
-  'bevel' | 'innerStroke' | 'textureFill' | 'curve'>>;
+  'bevel' | 'innerStroke' | 'textureFill' | 'curve' | 'gradientFill'>>;
 
 export interface TextStylePreset {
   id: string;
@@ -281,10 +281,20 @@ export const TEXT_STYLE_PRESETS: TextStylePreset[] = [
     id: 'chrome_3d', label: 'Chrome 3D', use: 'Métal/chrome, titres premium, gaming, sport',
     style: {
       fontFamily: 'Archivo Black', fontWeight: 400, textTransform: 'uppercase', letterSpacing: 0.01, lineHeight: 1.0,
-      fill: linear(90, '#ffffff', '#9aa6b2', '#f0f4f8', '#6b7785'), strokes: [{ color: '#121a28', width: 3 }],
-      bevel: { depth: 8, angle: 120, highlightColor: 'rgba(255,255,255,0.9)', shadowColor: 'rgba(12,18,32,0.6)', softness: 5, style: 'inner' },
-      extrude: { depth: 12, angle: 90, color: '#7a0f0f', gradient: { startColor: '#ff4b4b', endColor: '#4a0000' }, shading: 0.45 },
-      shadow: { color: 'rgba(0,0,0,0.5)', blur: 16, x: 0, y: 10 }, glow: null, background: null,
+      // Chrome "horizon" reflection, identical on every letter, as a gradient clipped into the glyphs.
+      fill: solid('#c7ced8'),
+      gradientFill: { type: 'linear', angle: 90, stops: [
+        { offset: 0, color: '#ffffff' }, { offset: 0.42, color: '#d4dbe4' }, { offset: 0.52, color: '#4a5568' },
+        { offset: 0.62, color: '#f8fafc' }, { offset: 1, color: '#94a3b8' },
+      ] },
+      // Only a thin metallic edge on the face (no thick sticker outline).
+      strokes: [{ color: '#2a3340', width: 1.5 }],
+      // Crisp bevel: low softness, strong white highlight.
+      bevel: { depth: 7, angle: 120, highlightColor: '#ffffff', shadowColor: 'rgba(10,15,25,0.7)', softness: 1.5, style: 'inner' },
+      // Deep red 3D, only as back relief (straight down).
+      extrude: { depth: 14, angle: 90, color: '#6a0000', gradient: { startColor: '#ff3b3b', endColor: '#3a0000' }, shading: 0.5 },
+      // Contact shadow glued to the letters, not a separate blurred ellipse.
+      shadow: { color: 'rgba(0,0,0,0.55)', blur: 4, x: 0, y: 4 }, glow: null, background: null,
     },
   },
   {
