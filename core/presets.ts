@@ -16,13 +16,21 @@ export interface CanvasPreset {
   minReadableFont: number;
   /** Advice on text quantity, used by the linter. */
   maxWordsPerText?: number;
+  /** Advice on the total number of words on the canvas (Rams: as little design as possible). */
+  maxWordsTotal?: number;
+  /** Columns of the layout grid (Müller-Brockmann): put blocks on column edges. */
+  gridColumns?: number;
+  /** Minimum share of the canvas left empty (0-1). Default 0.2. */
+  minWhitespace?: number;
+  /** Printed format: bleed, 300 dpi photos and hairline checks apply. */
+  print?: boolean;
   tips: string[];
 }
 
 export const CANVAS_PRESETS: CanvasPreset[] = [
   {
     id: 'youtube_thumbnail', label: 'Miniature YouTube', width: 1280, height: 720, margin: 48,
-    unsafe: [{ x: 1280 - 200, y: 720 - 80, width: 200, height: 80, label: 'Badge durée de la vidéo' }],
+    maxWordsTotal: 5, gridColumns: 12, unsafe: [{ x: 1280 - 200, y: 720 - 80, width: 200, height: 80, label: 'Badge durée de la vidéo' }],
     minReadableFont: 56, maxWordsPerText: 5,
     tips: [
       'Seen at ~168 px wide on mobile: one focal point, ≤ 4 words of text, huge type.',
@@ -32,17 +40,17 @@ export const CANVAS_PRESETS: CanvasPreset[] = [
   },
   {
     id: 'instagram_post', label: 'Post Instagram carré', width: 1080, height: 1080, margin: 64,
-    unsafe: [], minReadableFont: 36,
+    maxWordsTotal: 30, gridColumns: 6, unsafe: [], minReadableFont: 36,
     tips: ['Profile grids center-crop to 1:1: keep key content central.'],
   },
   {
     id: 'instagram_portrait', label: 'Post Instagram portrait', width: 1080, height: 1350, margin: 64,
-    unsafe: [], minReadableFont: 36,
+    maxWordsTotal: 30, gridColumns: 6, unsafe: [], minReadableFont: 36,
     tips: ['Grid shows a 3:4 crop: keep text away from top and bottom 90 px.'],
   },
   {
     id: 'carousel', label: 'Carrousel (Instagram / LinkedIn)', width: 1080, height: 1350, margin: 80,
-    unsafe: [
+    maxWordsTotal: 60, gridColumns: 6, unsafe: [
       { x: 0, y: 0, width: 1080, height: 60, label: 'Rogné dans la grille du profil' },
       { x: 0, y: 1350 - 60, width: 1080, height: 60, label: 'Rogné dans la grille du profil' },
     ],
@@ -54,7 +62,7 @@ export const CANVAS_PRESETS: CanvasPreset[] = [
   },
   {
     id: 'story', label: 'Story / Reels / Shorts', width: 1080, height: 1920, margin: 64,
-    unsafe: [
+    maxWordsTotal: 20, gridColumns: 4, unsafe: [
       { x: 0, y: 0, width: 1080, height: 250, label: 'Profil et barre de progression' },
       { x: 0, y: 1920 - 340, width: 1080, height: 340, label: 'Légende, son et bouton répondre' },
       { x: 1080 - 150, y: 900, width: 150, height: 1920 - 340 - 900, label: 'Boutons j\'aime / partage (Reels, Shorts)' },
@@ -64,7 +72,7 @@ export const CANVAS_PRESETS: CanvasPreset[] = [
   },
   {
     id: 'tiktok_cover', label: 'Couverture TikTok', width: 1080, height: 1920, margin: 64,
-    unsafe: [
+    maxWordsTotal: 20, gridColumns: 4, unsafe: [
       { x: 0, y: 0, width: 1080, height: 150, label: 'Onglets TikTok' },
       { x: 0, y: 1920 - 300, width: 1080, height: 300, label: 'Légende' },
       { x: 1080 - 140, y: 150, width: 140, height: 1920 - 450, label: 'Boutons j\'aime / commentaires' },
@@ -74,7 +82,7 @@ export const CANVAS_PRESETS: CanvasPreset[] = [
   },
   {
     id: 'facebook_cover', label: 'Couverture Facebook', width: 820, height: 312, margin: 24,
-    unsafe: [
+    maxWordsTotal: 15, gridColumns: 12, unsafe: [
       { x: 0, y: 0, width: 90, height: 312, label: 'Rogné sur mobile' },
       { x: 820 - 90, y: 0, width: 90, height: 312, label: 'Rogné sur mobile' },
     ],
@@ -82,27 +90,27 @@ export const CANVAS_PRESETS: CanvasPreset[] = [
   },
   {
     id: 'linkedin_post', label: 'Post LinkedIn', width: 1200, height: 627, margin: 40,
-    unsafe: [], minReadableFont: 32, tips: [],
+    maxWordsTotal: 30, gridColumns: 12, unsafe: [], minReadableFont: 32, tips: [],
   },
   {
     id: 'x_post', label: 'Image X / Twitter', width: 1200, height: 675, margin: 40,
-    unsafe: [], minReadableFont: 32, tips: ['Timeline previews center-crop.'],
+    maxWordsTotal: 30, gridColumns: 12, unsafe: [], minReadableFont: 32, tips: ['Timeline previews center-crop.'],
   },
   {
     id: 'pinterest_pin', label: 'Épingle Pinterest', width: 1000, height: 1500, margin: 60,
-    unsafe: [], minReadableFont: 36, tips: ['Put the value proposition in the top third.'],
+    maxWordsTotal: 40, gridColumns: 6, unsafe: [], minReadableFont: 36, tips: ['Put the value proposition in the top third.'],
   },
   {
     id: 'flyer_a5', label: 'Flyer A5 (impression)', width: 1748, height: 2480, margin: 118,
-    unsafe: [], minReadableFont: 34, tips: ['Print: keep 5 mm (≈ 59 px) bleed-safe on top of the margin.'],
+    maxWordsTotal: 60, gridColumns: 6, print: true, unsafe: [], minReadableFont: 34, tips: ['Print: keep 5 mm (≈ 59 px) bleed-safe on top of the margin.'],
   },
   {
     id: 'poster', label: 'Affiche', width: 1080, height: 1528, margin: 72,
-    unsafe: [], minReadableFont: 32, tips: [],
+    maxWordsTotal: 40, gridColumns: 6, unsafe: [], minReadableFont: 32, tips: [],
   },
   {
     id: 'logo', label: 'Logo carré', width: 1000, height: 1000, margin: 100,
-    unsafe: [], minReadableFont: 40, tips: ['Must stay legible at 64 px: few words, simple shapes.'],
+    maxWordsTotal: 5, gridColumns: 4, unsafe: [], minReadableFont: 40, tips: ['Must stay legible at 64 px: few words, simple shapes.'],
   },
 ];
 

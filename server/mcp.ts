@@ -6,7 +6,7 @@ import { Background, BLEND_MODES, ICON_NAME, Shadow } from '../core/schema';
 import { CANVAS_PRESETS, TEXT_STYLE_PRESETS, PALETTES, getCanvasPreset, genericPreset } from '../core/presets';
 import { flattenLayers } from '../core/render';
 import { intersection, layerBounds } from '../core/geometry';
-import { DESIGN_GUIDELINES } from '../core/guidelines';
+import { DESIGN_GUIDELINES, DESIGN_RULES_SUMMARY, FORMAT_GUIDELINES, guidelinesFor } from '../core/guidelines';
 import { layoutText, type Ctx } from '../core/text';
 import { TextLayer } from '../core/schema';
 import { PATH_CHARS } from '../core/path';
@@ -58,15 +58,18 @@ Colors: "#rrggbb", "#rrggbbaa", "rgba(r,g,b,a)".`;
 export function buildMcpServer({ store, publicUrl, assets, files }: Runtime) {
   const server = new McpServer(
     { name: 'calque-studio', version: '0.1.0' },
-    { instructions: DESIGN_GUIDELINES },
+    { instructions: `${DESIGN_RULES_SUMMARY}\n${DESIGN_GUIDELINES}` },
   );
   const editorUrl = (id: string) => `${publicUrl}/#/p/${id}`;
 
   server.registerTool('get_design_guidelines', {
     title: 'Design guidelines',
-    description: 'Rules for producing professional designs with this tool (workflow, typography, thumbnails, composition). Read once per session.',
+    description: 'Rules for producing professional designs with this tool: workflow, typography, composition, the principles of the great designers (Müller-Brockmann, Vignelli, Rand, Bass, Rams, Tschichold, Albers…), what render_preview measures, and the rules of each format. Pass format (e.g. "youtube_thumbnail", "flyer_a5") to get only that format\'s rules. Read once per session, before the first design.',
+    inputSchema: {
+      format: z.enum(Object.keys(FORMAT_GUIDELINES) as [string, ...string[]]).optional().describe('Format preset id (list_formats). Omit for all formats.'),
+    },
     annotations: { readOnlyHint: true },
-  }, async () => ({ content: [{ type: 'text', text: DESIGN_GUIDELINES }] }));
+  }, async ({ format }) => ({ content: [{ type: 'text', text: guidelinesFor(format) }] }));
 
   server.registerTool('list_formats', {
     title: 'List formats',
@@ -477,21 +480,34 @@ ${LAYER_REFERENCE}`,
 
   server.registerTool('export_design', {
     title: 'Export design',
-    description: 'Renders the final file and returns its download URL. Run render_preview and fix errors first.',
+    description: 'Renders the final file and returns its download URL. Refused while render_preview still reports errors (the list comes back): fix them first. force=true exports anyway, only when the user explicitly accepts the remaining errors. YouTube thumbnails: export at least 1280 px wide (scale ≥ 1), ideally 3840 (scale 3).',
     inputSchema: {
       project_id: z.string(),
       format: z.enum(['png', 'jpeg', 'webp']).default('png'),
       scale: z.number().min(0.25).max(4).default(1),
+      force: z.boolean().default(false).describe('Export despite errors. Only when the user explicitly accepts them.'),
     },
-  }, async ({ project_id, format, scale }) => guard(async () => {
+  }, async ({ project_id, format, scale, force }) => guard(async () => {
     const doc = await store.doc(project_id);
     const { buffer, result } = await renderToBuffer(doc, scale, format);
+    const issues = lint(doc, result);
+    const width = Math.round(doc.canvas.width * scale);
+    const height = Math.round(doc.canvas.height * scale);
+    if (doc.preset === 'youtube_thumbnail' && width < 1280) {
+      issues.push(width < 640
+        ? { severity: 'error', code: 'thumb_export', message: `Export de ${width} px de large : YouTube exige au moins 640 px. Utilise scale ≥ 1 (1280 px), idéalement 3 (3840 px).` }
+        : { severity: 'warning', code: 'thumb_export', message: `Export de ${width} px de large : vise au moins 1280 px (scale 1), idéalement 3840 px (scale 3).` });
+    }
+    const errors = issues.filter((i) => i.severity === 'error');
+    if (errors.length && !force) {
+      return json({ exported: false, reason: 'Fix these errors first (render_preview), then export again.', ...summarizeIssues(issues), issues: errors });
+    }
     const file = `${doc.id}-v${doc.version}-${scale}x.${format === 'jpeg' ? 'jpg' : format}`;
     await files.put('export', file, `image/${format}`, buffer);
-    const issues = lint(doc, result);
     return json({
-      url: `${publicUrl}/exports/${file}`, width: Math.round(doc.canvas.width * scale), height: Math.round(doc.canvas.height * scale),
+      url: `${publicUrl}/exports/${file}`, width, height,
       bytes: buffer.length, ...summarizeIssues(issues),
+      ...(errors.length ? { forced: true, issues: errors } : {}),
     });
   }));
 

@@ -131,8 +131,44 @@ function makeInkBox(doc: Document) {
   };
 }
 
+/** Pixels of the whole design (all layers) inside a rect, from one low-resolution render reused for every call. */
+function makeFullSampler(doc: Document) {
+  const k = Math.min(1, 360 / Math.max(doc.canvas.width, doc.canvas.height));
+  let data: Uint8ClampedArray | null = null;
+  let cw = 0, chh = 0;
+  return (rect: Rect): RGBA[] => {
+    if (!data) {
+      const c = createCanvas(Math.ceil(doc.canvas.width * k), Math.ceil(doc.canvas.height * k));
+      const ctx = c.getContext('2d');
+      renderDocument(ctx as unknown as Ctx, doc, env, { scale: k });
+      cw = c.width; chh = c.height;
+      data = ctx.getImageData(0, 0, cw, chh).data as unknown as Uint8ClampedArray;
+    }
+    const x0 = Math.max(0, Math.floor(rect.x * k)), y0 = Math.max(0, Math.floor(rect.y * k));
+    const x1 = Math.min(cw, Math.max(x0 + 1, Math.ceil((rect.x + rect.width) * k)));
+    const y1 = Math.min(chh, Math.max(y0 + 1, Math.ceil((rect.y + rect.height) * k)));
+    if (x1 <= x0 || y1 <= y0) return [];
+    const w = x1 - x0, h = y1 - y0;
+    const step = Math.max(1, Math.floor(Math.sqrt((w * h) / 2000)));
+    const out: RGBA[] = [];
+    for (let y = y0; y < y1; y += step) for (let x = x0; x < x1; x += step) {
+      const i = (y * cw + x) * 4;
+      out.push({ r: data[i], g: data[i + 1], b: data[i + 2], a: data[i + 3] / 255 });
+    }
+    return out;
+  };
+}
+
+const imageSize = (src: string) => {
+  const img = assets?.get(src) as unknown as { width?: number; height?: number } | undefined;
+  return img && img.width && img.height ? { width: img.width, height: img.height } : null;
+};
+
 export function lint(doc: Document, result: RenderResult): Issue[] {
-  const issues = lintDocument(doc, { layouts: result.text, sampleBehind: makeSampler(doc), knownFonts: KNOWN_FONTS, drawnPixels: makeDrawnCounter(doc), inkBox: makeInkBox(doc) });
+  const issues = lintDocument(doc, {
+    layouts: result.text, sampleBehind: makeSampler(doc), knownFonts: KNOWN_FONTS, drawnPixels: makeDrawnCounter(doc), inkBox: makeInkBox(doc),
+    sampleAll: makeFullSampler(doc), imageSize,
+  });
   for (const src of new Set(result.missingImages)) {
     issues.push({ severity: 'error', code: 'missing_image', message: `Image introuvable : ${src}. Utilise import_image.` });
   }

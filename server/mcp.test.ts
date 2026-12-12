@@ -592,3 +592,29 @@ test('analyze_image finds the busy region and a calm band', async () => {
   assert.ok(['top', 'bottom', 'left', 'right', 'center'].includes(r.calmest));
   await c.close();
 });
+
+test('design rules: instructions carry the summary, guidelines filter by format, export refuses errors', async () => {
+  const c = await client();
+  assert.match(c.getInstructions() ?? '', /Calque: design rules/);
+  const g = text(await c.callTool({ name: 'get_design_guidelines', arguments: { format: 'flyer_a5' } }));
+  assert.match(g, /Principles of the great designers/);
+  assert.match(g, /## Format: flyer_a5/);
+
+  const created = JSON.parse(text(await c.callTool({ name: 'create_project', arguments: { format: 'youtube_thumbnail', name: 'Gate' } })));
+  const id = created.projectId;
+  await c.callTool({ name: 'batch_mutate_layers', arguments: { project_id: id, operations: [
+    { op: 'set_canvas', background: { type: 'solid', color: '#101010' } },
+    { op: 'add', layer: { type: 'text', id: 'title', text: 'NOIR', x: 80, y: 80, width: 700, height: 300, fontSize: 140, fill: { type: 'solid', color: '#202020' } } },
+  ] } });
+  const refused = JSON.parse(text(await c.callTool({ name: 'export_design', arguments: { project_id: id } })));
+  assert.equal(refused.exported, false);
+  assert.ok(refused.issues.some((i: { code: string }) => i.code === 'low_contrast'));
+  const forced = JSON.parse(text(await c.callTool({ name: 'export_design', arguments: { project_id: id, force: true } })));
+  assert.equal(forced.forced, true);
+  assert.match(forced.url, /\/exports\//);
+
+  await c.callTool({ name: 'batch_mutate_layers', arguments: { project_id: id, operations: [{ op: 'apply_text_style', id: 'title', style: 'youtube_yellow' }] } });
+  const small = JSON.parse(text(await c.callTool({ name: 'export_design', arguments: { project_id: id, scale: 0.4 } })));
+  assert.equal(small.exported, false);
+  assert.ok(small.issues.some((i: { code: string }) => i.code === 'thumb_export'));
+});

@@ -1,0 +1,70 @@
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { applyOps } from '../core/ops';
+import { SCHEMA_VERSION, type Document } from '../core/schema';
+import { analyze } from './renderer';
+
+const blank = (preset: string, width: number, height: number, bg = '#ffffff'): Document => ({
+  schemaVersion: SCHEMA_VERSION, id: 'p', name: 'p', preset,
+  canvas: { width, height, background: { type: 'solid', color: bg } },
+  layers: [], version: 0, createdAt: '', updatedAt: '',
+});
+const codes = async (doc: Document) => (await analyze(doc)).issues.map((i) => `${i.severity}:${i.code}`);
+const text = (id: string, x: number, y: number, w: number, h: number, size: number, extra: Record<string, unknown> = {}) =>
+  ({ op: 'add' as const, layer: { type: 'text' as const, id, text: id, x, y, width: w, height: h, fontSize: size, fontFamily: 'Inter', fontWeight: 800, fill: { type: 'solid', color: '#111111' }, ...extra } });
+
+test('a clean poster raises none of the new design warnings', async () => {
+  const doc = applyOps(blank('instagram_post', 1080, 1080), [
+    text('title', 96, 120, 700, 160, 120, { text: 'Grande promo', align: 'left' }),
+    text('sub', 96, 320, 700, 60, 44, { text: 'Tout le magasin', align: 'left', fontWeight: 400 }),
+  ]).doc;
+  const c = await codes(doc);
+  for (const code of ['near_alignment', 'too_many_fonts', 'weak_type_scale', 'no_whitespace', 'too_many_colors', 'print_bleed']) {
+    assert.ok(!c.some((x) => x.endsWith(':' + code)), `${code} in ${c.join()}`);
+  }
+});
+
+test('near alignment, four font families and weak hierarchy are reported', async () => {
+  const doc = applyOps(blank('instagram_post', 1080, 1080), [
+    text('a', 96, 100, 600, 100, 60, { align: 'left', fontFamily: 'Inter' }),
+    text('b', 101, 260, 600, 100, 56, { align: 'left', fontFamily: 'Montserrat', fontWeight: 700 }),
+    text('c', 96, 420, 600, 100, 50, { align: 'left', fontFamily: 'Poppins', fontWeight: 600 }),
+    text('d', 96, 580, 600, 100, 46, { align: 'left', fontFamily: 'Oswald', fontWeight: 700 }),
+  ]).doc;
+  const c = await codes(doc);
+  assert.ok(c.includes('warning:near_alignment'), c.join());
+  assert.ok(c.includes('error:too_many_fonts'), c.join());
+  assert.ok(c.includes('warning:weak_hierarchy'), c.join());
+  assert.ok(c.includes('warning:weak_type_scale'), c.join());
+});
+
+test('long caps body text and long lines are reported', async () => {
+  const long = 'Livraison rapide partout dans le pays avec suivi en ligne et service client disponible tous les jours de la semaine pour vous';
+  const doc = applyOps(blank('linkedin_post', 1200, 627), [
+    text('title', 40, 40, 1100, 140, 96, { text: 'Titre', align: 'left' }),
+    text('body', 40, 300, 1120, 200, 32, { text: long.toUpperCase(), align: 'left', fontWeight: 400, lineHeight: 1.4, letterSpacing: 0 }),
+  ]).doc;
+  const c = await codes(doc);
+  assert.ok(c.includes('warning:caps_long'), c.join());
+  assert.ok(c.includes('hint:caps_tracking'), c.join());
+});
+
+test('print flyer: a background that stops before the edge is an error', async () => {
+  const doc = applyOps(blank('flyer_a5', 1748, 2480), [
+    { op: 'add', layer: { type: 'shape', id: 'bg', shape: 'rect', x: 30, y: 30, width: 1688, height: 2420, fill: { type: 'solid', color: '#c0392b' } } },
+    text('title', 160, 300, 1300, 300, 200, { text: 'Soldes', align: 'left', fill: { type: 'solid', color: '#ffffff' } }),
+  ]).doc;
+  const c = await codes(doc);
+  assert.ok(c.includes('error:print_bleed'), c.join());
+
+  const full = applyOps(doc, [{ op: 'update', id: 'bg', props: { x: 0, y: 0, width: 1748, height: 2480 } }]).doc;
+  assert.ok(!(await codes(full)).includes('error:print_bleed'));
+});
+
+test('too many words on a TikTok cover', async () => {
+  const words = Array.from({ length: 25 }, (_, i) => `mot${i}`).join(' ');
+  const doc = applyOps(blank('tiktok_cover', 1080, 1920), [
+    text('t', 96, 400, 800, 900, 60, { text: words, align: 'left', lineHeight: 1.1 }),
+  ]).doc;
+  assert.ok((await codes(doc)).includes('warning:too_many_words_total'));
+});

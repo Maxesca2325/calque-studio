@@ -7,6 +7,7 @@ import { getCanvasPreset, genericPreset, type Rect } from './presets';
 import { contrastRatio, paintColors, parseColor, type RGBA } from './color';
 import { intersection, layerBounds } from './geometry';
 import { textContentRect, flattenLayers } from './render';
+import { designRules } from './rules';
 
 export type Severity = 'error' | 'warning' | 'hint';
 
@@ -26,6 +27,10 @@ export interface LintDeps {
   drawnPixels?(id: string): number;
   /** Tight bounding box of the opaque pixels a layer actually paints (canvas coords), or null. Optional. */
   inkBox?(id: string): Rect | null;
+  /** Pixels of the whole rendered design inside a rect (all layers). Optional: pixel-based design rules skipped if absent. */
+  sampleAll?(rect: Rect): RGBA[];
+  /** Natural size of an image asset. Optional: image resolution rules skipped if absent. */
+  imageSize?(src: string): { width: number; height: number } | null;
 }
 
 const rectContains = (outer: Rect, inner: Rect) =>
@@ -165,14 +170,19 @@ export function lintDocument(doc: Document, deps: LintDeps): Issue[] {
     }
   }
 
-  const families = new Set(texts.map((t) => t.fontFamily));
-  if (families.size > 3) issues.push({ severity: 'warning', code: 'too_many_fonts',
-    message: `${families.size} polices différentes : 2 maximum en général, 3 au plus.` });
+  // Vignelli: few typefaces. Spans count too. 3 families = warning, 4 or more = error.
+  const families = new Set(texts.flatMap((t) => [t.fontFamily, ...(t.spans ?? []).map((s) => s.fontFamily).filter((f): f is string => !!f)]));
+  if (families.size > 3) issues.push({ severity: 'error', code: 'too_many_fonts',
+    message: `${families.size} familles de polices (${[...families].join(', ')}) : 2 conseillées, 3 au plus (Vignelli). La hiérarchie vient de la taille et de la graisse.` });
+  else if (families.size === 3) issues.push({ severity: 'warning', code: 'too_many_fonts',
+    message: `3 familles de polices (${[...families].join(', ')}) : 2 suffisent presque toujours (une d'affichage, une neutre).` });
 
+  // Rand, Bass: one dominant element. Headline ≥ 2× the next text.
   if (texts.length >= 2) {
     const sizes = texts.map((t) => deps.layouts.get(t.id)?.fontSize ?? t.fontSize).sort((a, b) => b - a);
-    if (sizes[0] < sizes[1] * 1.4) issues.push({ severity: 'hint', code: 'weak_hierarchy',
-      message: `Hiérarchie faible : le texte principal (${sizes[0]}px) devrait être nettement plus grand que le suivant (${sizes[1]}px), idéalement ≥ 2×.` });
+    const ratio = sizes[0] / sizes[1];
+    if (ratio < 2) issues.push({ severity: ratio < 1.5 ? 'warning' : 'hint', code: 'weak_hierarchy',
+      message: `Hiérarchie faible : le texte principal (${sizes[0]}px) n'est que ${ratio.toFixed(2)}× plus grand que le suivant (${sizes[1]}px). Un seul élément dominant, au moins 2× (Rand, Bass).` });
   }
 
   // Collision detector (the AI's "eyes"): real ink boxes of the visible layers, so the AI can move things
@@ -246,6 +256,8 @@ export function lintDocument(doc: Document, deps: LintDeps): Issue[] {
     const why = invisibility(l, W, H, deps);
     if (why) issues.push({ severity: 'error', code: 'invisible_layer', layerId: l.id, message: `Calque invisible : ${why} Rends-le visible ou supprime-le.` });
   }
+
+  issues.push(...designRules(doc, preset, flat, texts, rects, deps));
 
   if (!texts.length && !doc.layers.length) issues.push({ severity: 'hint', code: 'empty', message: 'Le design est vide.' });
   return issues;

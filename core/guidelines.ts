@@ -79,3 +79,71 @@ the face/product. render_preview also reports collisions automatically (see belo
 - Layer order: index 0 = bottom. "add" puts new layers on top unless index is given.
 - align {to:"safe_area"} snaps layers to the margin-inset area (left/center/right, top/middle/bottom).
 `;
+
+/**
+ * Short design rules sent to every agent at connection (MCP server instructions), before the workflow.
+ * From the "Règles des grands designers pour Calque Studio" document.
+ */
+export const DESIGN_RULES_SUMMARY = `# Calque: design rules (from Müller-Brockmann, Vignelli, Rand, Bass, Rams, Tschichold, Bringhurst, Albers, Swiss style, WCAG, Gestalt)
+1. Write the one idea the visual must get across. Everything that does not serve it goes.
+2. One dominant element: the headline is at least 2x the next text. One strong image, not a collage.
+3. Key information at the top and in the first two words. Subject on a rule-of-thirds line, text in the calm zone.
+4. Build on the format's grid and the 8/16/24/32/48/64/96 px spacing scale. Small gaps inside a group, big gaps between groups.
+5. Max 2 font families, max 4 text sizes, each size at least 1.2x the one below. Flush left, no justified narrow columns.
+6. Caps only for less than one line, with 5-12% letter spacing. No extra spacing on big lowercase titles.
+7. Leave at least 20% of the canvas empty. When in doubt, remove.
+8. Colours from the brand (extract_palette), 60/30/10, max 4 strong colours. The accent goes on 1 or 2 elements only.
+9. Contrast 4.5:1 under 24 px, 3:1 above, measured on real pixels.
+10. Print: background to the edge, photos at 300 dpi. YouTube thumbnails: export at least 1280 px wide.
+11. Workflow: create_project, one batch_mutate_layers, render_preview, fix all errors then warnings, export.
+12. Errors block export_design. Fix or justify every warning in your answer. Full rules for your format: get_design_guidelines(format).
+`;
+
+/** Judgement rules that code cannot measure (get_design_guidelines). */
+export const DESIGN_PRINCIPLES = `## Principles of the great designers (judgement: the linter cannot check these)
+1. One idea (Paul Rand, Saul Bass): before placing a layer, write in one sentence what the visual must make people understand. Remove whatever does not serve it.
+2. An image that tells (Saul Bass): pick the photo or symbol that sums up the message, not one that describes it. One strong face or object beats several small images.
+3. Reading order (Rand, Tschichold): decide what is read 1st, 2nd, 3rd. The 1st is the biggest or most contrasted, the last is the call to action.
+4. Grid first (Müller-Brockmann, Vignelli): pick 4, 6 or 12 columns (list_formats gives gridColumns) and put every block on a column edge. Same grid on every slide of a carousel.
+5. Empty space is an element (Tschichold, Vignelli): let the title breathe. When hesitating between adding and removing, remove.
+6. Few fonts, strong contrast (Vignelli): one display face for the title, one neutral face for the rest. Hierarchy comes from size and weight.
+7. Colour is relative (Josef Albers): start from the brand palette (extract_palette), 60% dominant, 30% secondary, 10% accent. The accent goes on what must be seen first or on the call to action.
+8. Mood: dark backgrounds for night, luxury, gaming, cinema; light backgrounds for retail, health, education, trust. The text style (list_text_styles) follows the mood.
+9. Honesty (Dieter Rams): no fake buttons, no fake "official" badges, no effect that hides a weak product.
+10. Glance test: look at the preview at the size it will be seen (about 170 px wide for a thumbnail). If the message no longer reads, simplify.
+11. Essential first (NN/g F pattern): the eye reads the top, then the left edge. Key information top-left or top-centre, and in the first two words of the title.
+12. One accent (Von Restorff, 60-30-10): the accent colour serves one or two things, usually the offer and the call to action. If everything stands out, nothing does.
+13. Repeat to unify (Robin Williams): across a series for the same brand, keep the same fonts, colours, margins and logo position.
+14. Swiss restraint: text flush left, real photos rather than decoration, no effect that does not serve the message.
+15. Subject on the thirds (rule of thirds): put the face or product on a third line and the text in the calm zone on the other side. Centre only when the composition is deliberately symmetric.
+
+## What render_preview measures (codes)
+Errors (block export_design): low_contrast, text_overflow, out_of_canvas, unsafe_zone, unknown_font, invisible_layer, missing_image, too_many_fonts (4+ families), print_bleed.
+Warnings: margin, text_too_small, too_many_words, too_many_words_total, text_overlap, text_over_subject, text_on_border, clipped, weak_hierarchy (< 1.5x), too_many_fonts (3 families), too_many_sizes (> 4), weak_type_scale (< 1.2x), near_alignment (1-8 px off), too_many_axes (> 3 left edges), floating_heading, no_whitespace (< 20% free), line_too_long (> 75 chars), line_height, caps_long, too_many_colors (> 4), too_many_accents (> 2), image_upscaled (> 1.5x), print_low_dpi (< 300 dpi), print_hairline (< 2 px).
+Hints: weak_hierarchy (< 2x), line_too_short, caps_tracking, display_tracking, centered_body, orphan_word, no_dominant_color, competing_images, off_thirds.
+`;
+
+/** Per-format judgement rules, returned by get_design_guidelines(format). */
+export const FORMAT_GUIDELINES: Record<string, string> = {
+  youtube_thumbnail: 'At most 4 words, completing the video title instead of repeating it. A face or object on at least 40% of the frame. Emotion readable at 170 px wide. Export at 3840x2160 if possible (scale 3), never under 1280 px wide.',
+  tiktok_cover: 'Text in the central column. Title in the top third of the safe area. One message per screen.',
+  story: 'Text in the central column (x 64-930, y 250-1580). Title in the top third of the safe area. One message per screen.',
+  instagram_post: 'The message fits in one sentence. The centre of the visual survives the square crop of the profile grid.',
+  instagram_portrait: 'The message fits in one sentence. Keep the key content inside the 3:4 crop of the profile grid.',
+  linkedin_post: 'The message fits in one sentence. Sober, flush-left layout; one figure or one claim.',
+  x_post: 'The message fits in one sentence. Timeline previews center-crop: keep it central.',
+  carousel: 'Slide 1 is the hook, the last slide the call to action. Same margins, fonts and title position on every slide.',
+  poster: 'Readable from 3 metres: title, date, place. Practical info grouped at the bottom with icons. One main offer.',
+  flyer_a5: 'One main offer. Practical info grouped at the bottom with icons. Print: background to the edge of the canvas, photos at 300 dpi, strokes at least 2 px.',
+  pinterest_pin: 'Value proposition in the top third. One strong image.',
+  facebook_cover: 'Mobile crops both sides: keep the content in the central ~640 px. Few words.',
+  logo: 'Readable at 64 px. One simple shape, two colours at most. Must work in black and white.',
+};
+
+/** Full guidelines for get_design_guidelines, optionally narrowed to one format. */
+export function guidelinesFor(format?: string): string {
+  const general = `${DESIGN_GUIDELINES}\n${DESIGN_PRINCIPLES}`;
+  if (format && FORMAT_GUIDELINES[format]) return `${general}\n## Format: ${format}\n${FORMAT_GUIDELINES[format]}\n`;
+  const all = Object.entries(FORMAT_GUIDELINES).map(([k, v]) => `- ${k}: ${v}`).join('\n');
+  return `${general}\n## Per format\n${all}\n`;
+}
