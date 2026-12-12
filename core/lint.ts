@@ -8,6 +8,7 @@ import { contrastRatio, paintColors, parseColor, type RGBA } from './color';
 import { intersection, layerBounds } from './geometry';
 import { textContentRect, flattenLayers } from './render';
 import { designRules } from './rules';
+import { antiSlop } from './antislop';
 
 export type Severity = 'error' | 'warning' | 'hint';
 
@@ -260,6 +261,7 @@ export function lintDocument(doc: Document, deps: LintDeps): Issue[] {
   }
 
   issues.push(...designRules(doc, preset, flat, texts, rects, deps));
+  issues.push(...antiSlop(doc, preset, flat, texts, rects, deps));
 
   if (!texts.length && !doc.layers.length) issues.push({ severity: 'hint', code: 'empty', message: 'Le design est vide.' });
   return issues;

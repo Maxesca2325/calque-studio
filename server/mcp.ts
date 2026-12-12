@@ -9,6 +9,7 @@ import { intersection, layerBounds } from '../core/geometry';
 import { DESIGN_GUIDELINES, DESIGN_RULES_SUMMARY, FORMAT_GUIDELINES, guidelinesFor } from '../core/guidelines';
 import { KIND_PLAYBOOKS } from '../core/playbook';
 import { NICHES } from '../core/niches';
+import { SKILL_RULES, SKILL_TITLES, skillRulesPart } from '../core/skillRules';
 const NicheId = z.enum(NICHES.map((n) => n.id) as [string, ...string[]]);
 import { layoutText, type Ctx } from '../core/text';
 import { TextLayer } from '../core/schema';
@@ -76,6 +77,16 @@ export function buildMcpServer({ store, publicUrl, assets, files }: Runtime) {
     },
     annotations: { readOnlyHint: true },
   }, async ({ format, kind, niche }) => ({ content: [{ type: 'text', text: guidelinesFor(format, kind, niche) }] }));
+
+  server.registerTool('get_skill_rules', {
+    title: "Max's Stak skill rules (full text)",
+    description: `Full text, word for word, of Max's 8 Stak design skills: every rule, the complete sub-niche matrix, the blueprints, the forbidden list and the binary audit checklists of each pass. No skill is needed outside this server. Always read "art_director" (the base, for every design), then the skill of your job. Long skills come in parts: call again with part=2, 3… while "parts" is larger. Skills: ${Object.entries(SKILL_TITLES).map(([id, t]) => `${id} (${t})`).join('; ')}.`,
+    inputSchema: {
+      skill: z.enum(Object.keys(SKILL_RULES) as [string, ...string[]]).describe('art_director (base), flyer, ad, thumbnail, story, carousel, editorial or logo'),
+      part: z.number().int().min(1).optional().describe('Part number for long skills (default 1)'),
+    },
+    annotations: { readOnlyHint: true },
+  }, async ({ skill, part }) => json(skillRulesPart(skill as keyof typeof SKILL_RULES, part ?? 1)));
 
   server.registerTool('list_formats', {
     title: 'List formats',

@@ -116,3 +116,51 @@ test('get_design_guidelines niche card carries world references with sources', a
   assert.doesNotMatch(g, /Sub-niche matrix/);
   assert.match(guidelinesFor(), /Niche cards/);
 });
+
+test('anti-slop: a typical AI template raises the slop codes and a score', async () => {
+  const card = (id: string, x: number) => ({ op: 'add' as const, layer: { type: 'shape' as const, id, shape: 'rect' as const, x, y: 600, width: 280, height: 300, radius: 16,
+    fill: { type: 'solid' as const, color: '#1b1f3a' }, shadow: { color: 'rgba(0,0,0,0.3)', blur: 20, x: 0, y: 8 } } });
+  const doc = applyOps(blank('instagram_post', 1080, 1080, '#0b1020'), [
+    { op: 'add', layer: { type: 'shape', id: 'grad', shape: 'rect', x: 100, y: 80, width: 880, height: 200, radius: 24,
+      fill: { type: 'linear', angle: 0, stops: [{ offset: 0, color: '#7c3aed' }, { offset: 1, color: '#2563eb' }] } } },
+    text('title', 140, 110, 800, 140, 90, { text: 'Révolutionnez votre business — boostez tout!!', fill: { type: 'solid', color: '#22d3ee' }, glow: { color: '#22d3ee', blur: 20, strength: 2 } }),
+    text('sub', 140, 300, 800, 60, 36, { text: 'La solution tout-en-un de pointe', fontWeight: 400, fill: { type: 'solid', color: '#e879f9' }, glow: { color: '#e879f9', blur: 12, strength: 1 } }),
+    card('c1', 80), card('c2', 400), card('c3', 720), card('c4', 80), card('c5', 400),
+    { op: 'add', layer: { type: 'icon', id: 'ic', iconName: 'mdi:rocket-launch', x: 500, y: 960, width: 60, height: 60, color: '#ffffff' } },
+  ]).doc;
+  const c = await codes(doc);
+  for (const code of ['warning:slop_ai_gradient', 'warning:slop_dark_neon', 'warning:slop_glow_overuse', 'warning:slop_rounded_cards',
+    'warning:slop_exclamation', 'warning:slop_long_dash', 'warning:slop_hollow_copy', 'warning:slop_cliche_icon']) {
+    assert.ok(c.includes(code), `${code} missing in ${c.join()}`);
+  }
+  assert.ok(c.some((x) => x.endsWith(':slop_score')), c.join());
+});
+
+test('anti-slop: a clean poster raises no slop code', async () => {
+  const doc = applyOps(blank('instagram_post', 1080, 1080, '#f6f8fc'), [
+    text('title', 96, 120, 700, 160, 120, { text: 'Grande promo', align: 'left', fontFamily: 'Montserrat' }),
+    text('sub', 96, 320, 700, 60, 44, { text: 'Tout le magasin à -30 % jusqu\'au 20 décembre', align: 'left', fontWeight: 400 }),
+  ]).doc;
+  const c = await codes(doc);
+  assert.deepEqual(c.filter((x) => x.includes(':slop_')), []);
+});
+
+test('anti-slop: placeholder text is an error', async () => {
+  const doc = applyOps(blank('instagram_post', 1080, 1080, '#f6f8fc'), [
+    text('title', 96, 120, 700, 160, 120, { text: 'Votre titre ici', align: 'left', fontFamily: 'Montserrat' }),
+  ]).doc;
+  assert.ok((await codes(doc)).includes('error:slop_placeholder'));
+});
+
+test('get_skill_rules text covers every skill and keeps the full matrix', async () => {
+  const { SKILL_RULES, skillRulesPart } = await import('../core/skillRules');
+  assert.deepEqual(Object.keys(SKILL_RULES), ['art_director', 'flyer', 'ad', 'thumbnail', 'story', 'carousel', 'editorial', 'logo']);
+  const flyer = SKILL_RULES.flyer;
+  for (const s of ['Pilates, Yoga', 'Musculation', 'Clinique, Dentiste', '#F7F4EF', '#6B1118', 'LES 12 BLUEPRINTS', 'Audit binaire strict (15 points']) assert.ok(flyer.includes(s), s);
+  for (const v of Object.values(SKILL_RULES)) { assert.ok(!v.includes('~/workspace')); assert.ok(!v.includes('—')); }
+  const p1 = skillRulesPart('flyer', 1);
+  assert.ok(p1.parts >= 2);
+  let joined = '';
+  for (let i = 1; i <= p1.parts; i++) joined += skillRulesPart('flyer', i).text;
+  assert.equal(joined.trimEnd(), flyer.trimEnd());
+});

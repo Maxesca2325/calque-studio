@@ -1,5 +1,7 @@
 import { AGENCY_RULES, NICHE_MATRIX, BLUEPRINTS, KIND_PLAYBOOKS, KIND_BY_FORMAT } from './playbook';
 import { NICHES, GLOBAL_REFERENCES, getNiche, nicheCard } from './niches';
+import { ANTI_SLOP_GUIDE } from './antislop';
+import { SKILL_TITLES } from './skillRules';
 /** Rules sent to agents (MCP server instructions + get_design_guidelines). */
 export const DESIGN_GUIDELINES = `# Calque — how to produce professional designs
 
@@ -96,11 +98,12 @@ export const DESIGN_RULES_SUMMARY = `# Calque: design rules (great designers + M
 7. Leave at least 20% of the canvas empty (35-45% for calm, premium niches). When in doubt, remove.
 8. Colours from the brand (extract_palette) inside the sub-niche palette, 60/30/10: sub-niche = decor, logo = 10% accent on 1 or 2 elements.
 9. Contrast 4.5:1 under 24 px, 3:1 above, measured on real pixels. Never small text on a busy photo: panel or cartouche.
-10. No AI tics: no decorative "—" or "|", at most one "•", no "✦", no emoji, no neon frame, no dark ellipse under a cut-out (use image.shadow).
+10. No AI tics or AI slop: no long dash anywhere, no decorative "|", at most one "•" and one "!", no "✦", no emoji, no neon frame or glow everywhere, no purple-blue gradient, no glass/rounded cards everywhere, no dark ellipse under a cut-out (use image.shadow), no hollow copy (révolutionnaire, boostez, de pointe). render_preview reports them as slop_* codes.
 11. Never invent prices, dates, reviews or contacts; keep the user's French/Creole wording, their photos and their real logo. Never delete a project unless asked.
 12. Print: background to the edge, photos at 300 dpi. YouTube thumbnails: a real photo, subject 65-75% of the height, export scale 3 (never under 1280 px).
 13. Workflow: create_project, one batch_mutate_layers, render_preview (pass 1: issues + look), fix, render_preview again (pass 2+) until clean, no change after the last preview, export.
 14. Errors block export_design. Fix or justify every warning. Full rules for your job: get_design_guidelines(format, kind).
+15. Max's 8 Stak skills, word for word (every rule, matrix and audit checklist): get_skill_rules('art_director') always, plus get_skill_rules(<kind>). 100% native Calque layers, never an external flat image generator.
 `;
 
 /** Judgement rules that code cannot measure (get_design_guidelines). */
@@ -157,6 +160,9 @@ export function guidelinesFor(format?: string, kind?: string, nicheId?: string):
   if (k !== 'logo' && (!k || ['flyer', 'ad', 'story'].includes(k))) parts.push(BLUEPRINTS);
   if (k && KIND_PLAYBOOKS[k]) parts.push(KIND_PLAYBOOKS[k]);
   else if (!k) parts.push(...Object.values(KIND_PLAYBOOKS));
+  parts.push(ANTI_SLOP_GUIDE);
+  const skills = ['art_director', ...(k && k in SKILL_TITLES ? [k] : [])];
+  parts.push(`## Max's full Stak skills\nThe full text of each skill (every rule, the complete matrix, the audit checklists) is served word for word by get_skill_rules. For this job read: ${skills.map((s) => `get_skill_rules("${s}")`).join(' and ')}. Skills: ${Object.entries(SKILL_TITLES).map(([id, t]) => `${id} (${t})`).join('; ')}.\n`);
   if (format && FORMAT_GUIDELINES[format]) parts.push(`## Format: ${format}\n${FORMAT_GUIDELINES[format]}\n`);
   else if (!format) parts.push(`## Per format\n${Object.entries(FORMAT_GUIDELINES).map(([f, v]) => `- ${f}: ${v}`).join('\n')}\n`);
   return parts.join('\n');
