@@ -68,3 +68,28 @@ test('too many words on a TikTok cover', async () => {
   ]).doc;
   assert.ok((await codes(doc)).includes('warning:too_many_words_total'));
 });
+
+test('agency rules: AI tics, fake shadow, wrapped contact pill and thumbnail photo lock', async () => {
+  const doc = applyOps(blank('instagram_post', 1080, 1080), [
+    text('title', 96, 100, 800, 200, 120, { text: 'Promo ✦', align: 'left' }),
+    text('info', 96, 400, 600, 100, 40, { text: 'Livraison • Retrait • Paiement', align: 'left', fontWeight: 400 }),
+    text('tel', 96, 700, 300, 140, 40, { text: 'WhatsApp +509 3712 4567', align: 'left', fontWeight: 600, background: { color: '#1D4ED8', paddingX: 16, paddingY: 8, radius: 30 }, fill: { type: 'solid', color: '#ffffff' } }),
+  ]).doc;
+  const c = await codes(doc);
+  assert.ok(c.includes('warning:ai_tics'), c.join());
+  assert.ok(c.includes('warning:pill_wrapped'), c.join());
+
+  const thumb = applyOps(blank('youtube_thumbnail', 1280, 720, '#111111'), [
+    text('t', 80, 80, 700, 300, 160, { text: 'TOP 5', fill: { type: 'solid', color: '#ffffff' } }),
+  ]).doc;
+  assert.ok((await codes(thumb)).includes('warning:thumb_no_photo'));
+});
+
+test('get_design_guidelines kinds carry the skill playbooks', async () => {
+  const { guidelinesFor } = await import('../core/guidelines');
+  assert.match(guidelinesFor('youtube_thumbnail'), /YT-1/);
+  assert.match(guidelinesFor(undefined, 'ad'), /AD-1/);
+  assert.match(guidelinesFor('flyer_a5'), /Sub-niche matrix/);
+  assert.match(guidelinesFor('carousel'), /01 of 06/);
+  assert.doesNotMatch(guidelinesFor('logo'), /Sub-niche matrix/);
+});

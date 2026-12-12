@@ -1,3 +1,4 @@
+import { AGENCY_RULES, NICHE_MATRIX, BLUEPRINTS, KIND_PLAYBOOKS, KIND_BY_FORMAT } from './playbook';
 /** Rules sent to agents (MCP server instructions + get_design_guidelines). */
 export const DESIGN_GUIDELINES = `# Calque — how to produce professional designs
 
@@ -84,19 +85,21 @@ the face/product. render_preview also reports collisions automatically (see belo
  * Short design rules sent to every agent at connection (MCP server instructions), before the workflow.
  * From the "Règles des grands designers pour Calque Studio" document.
  */
-export const DESIGN_RULES_SUMMARY = `# Calque: design rules (from Müller-Brockmann, Vignelli, Rand, Bass, Rams, Tschichold, Bringhurst, Albers, Swiss style, WCAG, Gestalt)
+export const DESIGN_RULES_SUMMARY = `# Calque: design rules (great designers + Max's Stak agency rules)
 1. Write the one idea the visual must get across. Everything that does not serve it goes.
-2. One dominant element: the headline is at least 2x the next text. One strong image, not a collage.
-3. Key information at the top and in the first two words. Subject on a rule-of-thirds line, text in the calm zone.
-4. Build on the format's grid and the 8/16/24/32/48/64/96 px spacing scale. Small gaps inside a group, big gaps between groups.
-5. Max 2 font families, max 4 text sizes, each size at least 1.2x the one below. Flush left, no justified narrow columns.
-6. Caps only for less than one line, with 5-12% letter spacing. No extra spacing on big lowercase titles.
-7. Leave at least 20% of the canvas empty. When in doubt, remove.
-8. Colours from the brand (extract_palette), 60/30/10, max 4 strong colours. The accent goes on 1 or 2 elements only.
-9. Contrast 4.5:1 under 24 px, 3:1 above, measured on real pixels.
-10. Print: background to the edge, photos at 300 dpi. YouTube thumbnails: export at least 1280 px wide.
-11. Workflow: create_project, one batch_mutate_layers, render_preview, fix all errors then warnings, export.
-12. Errors block export_design. Fix or justify every warning in your answer. Full rules for your format: get_design_guidelines(format).
+2. Name the EXACT sub-niche first and lock its palette, font pairing and blueprint (get_design_guidelines). Never recycle a warm beige template or a "centred title + dark dock" across sectors.
+3. One dominant element: the headline is at least 2x the next text (3x on flyers). One strong photo or one welded product cluster, never a collage or products in 4 corners.
+4. Key information at the top and in the first two words. Subject on a rule-of-thirds line, text in the calm zone (analyze_image), subject looking toward the text.
+5. Build on the format's grid and the 8/16/24/32/48/64/96 px spacing scale. Small gaps inside a group, big gaps between groups. Squint test: 3 masses max.
+6. Max 2 font families, max 4 text sizes, each size at least 1.2x the one below. Caps only for less than one line. Pills and phone numbers on one line.
+7. Leave at least 20% of the canvas empty (35-45% for calm, premium niches). When in doubt, remove.
+8. Colours from the brand (extract_palette) inside the sub-niche palette, 60/30/10: sub-niche = decor, logo = 10% accent on 1 or 2 elements.
+9. Contrast 4.5:1 under 24 px, 3:1 above, measured on real pixels. Never small text on a busy photo: panel or cartouche.
+10. No AI tics: no decorative "—" or "|", at most one "•", no "✦", no emoji, no neon frame, no dark ellipse under a cut-out (use image.shadow).
+11. Never invent prices, dates, reviews or contacts; keep the user's French/Creole wording, their photos and their real logo. Never delete a project unless asked.
+12. Print: background to the edge, photos at 300 dpi. YouTube thumbnails: a real photo, subject 65-75% of the height, export scale 3 (never under 1280 px).
+13. Workflow: create_project, one batch_mutate_layers, render_preview (pass 1: issues + look), fix, render_preview again (pass 2+) until clean, no change after the last preview, export.
+14. Errors block export_design. Fix or justify every warning. Full rules for your job: get_design_guidelines(format, kind).
 `;
 
 /** Judgement rules that code cannot measure (get_design_guidelines). */
@@ -119,8 +122,8 @@ export const DESIGN_PRINCIPLES = `## Principles of the great designers (judgemen
 
 ## What render_preview measures (codes)
 Errors (block export_design): low_contrast, text_overflow, out_of_canvas, unsafe_zone, unknown_font, invisible_layer, missing_image, too_many_fonts (4+ families), print_bleed.
-Warnings: margin, text_too_small, too_many_words, too_many_words_total, text_overlap, text_over_subject, text_on_border, clipped, weak_hierarchy (< 1.5x), too_many_fonts (3 families), too_many_sizes (> 4), weak_type_scale (< 1.2x), near_alignment (1-8 px off), too_many_axes (> 3 left edges), floating_heading, no_whitespace (< 20% free), line_too_long (> 75 chars), line_height, caps_long, too_many_colors (> 4), too_many_accents (> 2), image_upscaled (> 1.5x), print_low_dpi (< 300 dpi), print_hairline (< 2 px).
-Hints: weak_hierarchy (< 2x), line_too_short, caps_tracking, display_tracking, centered_body, orphan_word, no_dominant_color, competing_images, off_thirds.
+Warnings: margin, text_too_small, too_many_words, too_many_words_total, text_overlap, text_over_subject, text_on_border, clipped, weak_hierarchy (< 1.5x), too_many_fonts (3 families), too_many_sizes (> 4), weak_type_scale (< 1.2x), near_alignment (1-8 px off), too_many_axes (> 3 left edges), floating_heading, no_whitespace (< 20% free), line_too_long (> 75 chars), line_height, caps_long, too_many_colors (> 4), too_many_accents (> 2), image_upscaled (> 1.5x), print_low_dpi (< 300 dpi), print_hairline (< 2 px), ai_tics, fake_shadow, subject_tangent (< 24 px), accent_clearance (< 16 px), pill_wrapped, thumb_no_photo.
+Hints: weak_hierarchy (< 2x), line_too_short, caps_tracking, display_tracking, centered_body, orphan_word, no_dominant_color, competing_images, off_thirds, thumb_subject_small, logo_background.
 `;
 
 /** Per-format judgement rules, returned by get_design_guidelines(format). */
@@ -140,10 +143,15 @@ export const FORMAT_GUIDELINES: Record<string, string> = {
   logo: 'Readable at 64 px. One simple shape, two colours at most. Must work in black and white.',
 };
 
-/** Full guidelines for get_design_guidelines, optionally narrowed to one format. */
-export function guidelinesFor(format?: string): string {
-  const general = `${DESIGN_GUIDELINES}\n${DESIGN_PRINCIPLES}`;
-  if (format && FORMAT_GUIDELINES[format]) return `${general}\n## Format: ${format}\n${FORMAT_GUIDELINES[format]}\n`;
-  const all = Object.entries(FORMAT_GUIDELINES).map(([k, v]) => `- ${k}: ${v}`).join('\n');
-  return `${general}\n## Per format\n${all}\n`;
+/** Full guidelines for get_design_guidelines, optionally narrowed to one format and one kind of job. */
+export function guidelinesFor(format?: string, kind?: string): string {
+  const k = kind ?? (format ? KIND_BY_FORMAT[format] : undefined);
+  const parts = [DESIGN_GUIDELINES, DESIGN_PRINCIPLES, AGENCY_RULES];
+  if (k !== 'logo') parts.push(NICHE_MATRIX);
+  if (!k || ['flyer', 'ad', 'story'].includes(k)) parts.push(BLUEPRINTS);
+  if (k && KIND_PLAYBOOKS[k]) parts.push(KIND_PLAYBOOKS[k]);
+  else if (!k) parts.push(...Object.values(KIND_PLAYBOOKS));
+  if (format && FORMAT_GUIDELINES[format]) parts.push(`## Format: ${format}\n${FORMAT_GUIDELINES[format]}\n`);
+  else if (!format) parts.push(`## Per format\n${Object.entries(FORMAT_GUIDELINES).map(([f, v]) => `- ${f}: ${v}`).join('\n')}\n`);
+  return parts.join('\n');
 }

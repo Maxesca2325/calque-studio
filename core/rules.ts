@@ -327,6 +327,102 @@ export function designRules(
     }
   }
 
+  // ---------------------------------------------------------------- agency rules (Max's Stak skills)
+
+  // AI tics: decorative bars, gratuitous stars, system emoji, more than one "•" on the whole visual.
+  {
+    const all = texts.map((t) => (t.spans?.length ? t.spans.map((x) => x.text).join('') : t.text)).join('\n');
+    const bullets = (all.match(/•/g) ?? []).length;
+    const tics: string[] = [];
+    if (bullets > 1) tics.push(`${bullets} séparateurs « • » (1 au plus sur tout le visuel)`);
+    if (/[✦✧★☆✨]/u.test(all)) tics.push('étoile décorative');
+    if (/\p{Extended_Pictographic}/u.test(all.replace(/[✦✧★☆✨©®™]/gu, ''))) tics.push('emoji système (utilise search_icons + add_icon)');
+    for (const t of texts) {
+      const raw = t.text.trim();
+      if (/^[—–|_\-]{1,}$/.test(raw)) tics.push(`calque « ${t.id} » qui n'est qu'une barre décorative`);
+      else if (/(^|\s)[—|]\s*\p{Lu}/u.test(raw) && /^[—|]/.test(raw)) tics.push(`barre « ${raw[0]} » devant le texte de « ${t.id} »`);
+    }
+    if (tics.length) issues.push({ severity: 'warning', code: 'ai_tics',
+      message: `Tics IA à retirer : ${tics.join(' ; ')}.` });
+  }
+
+  // Fake shadow: a dark ellipse right under a cut-out subject. Use image.shadow or gradientFade.
+  for (const subj of images.filter((l) => !!l.originalSrc)) {
+    const sb = layerBounds(subj);
+    for (const sh of visible) {
+      if (sh.type !== 'shape' || sh.shape !== 'ellipse' || !sh.fill || sh.fill.type !== 'solid') continue;
+      const c = parseColor(sh.fill.color);
+      const { l: light } = hsl(c);
+      const eb = layerBounds(sh);
+      const squat = eb.height < eb.width * 0.45;
+      const underFeet = eb.y + eb.height / 2 >= sb.y + sb.height * 0.75 && eb.x < sb.x + sb.width && eb.x + eb.width > sb.x;
+      if (light < 0.45 && squat && underFeet) issues.push({ severity: 'warning', code: 'fake_shadow', layerId: sh.id,
+        message: `Ellipse sombre sous le sujet détouré « ${subj.id} » : fausse ombre. Supprime-la et utilise image.shadow ou gradientFade.` });
+    }
+  }
+
+  // Accidental tangency subject ↔ title: either ≥ 24 px of air or a frank overlap.
+  for (const subj of images.filter((l) => !!l.originalSrc)) {
+    const s = deps.inkBox?.(subj.id) ?? layerBounds(subj);
+    if (!s) continue;
+    for (const t of texts.filter(display)) {
+      const r = rects.get(t.id);
+      if (!r) continue;
+      const dx = Math.max(0, Math.max(s.x, r.x) - Math.min(s.x + s.width, r.x + r.width));
+      const dy = Math.max(0, Math.max(s.y, r.y) - Math.min(s.y + s.height, r.y + r.height));
+      const gap = Math.max(dx, dy);
+      const touching = dx === 0 && dy === 0;
+      if (!touching && gap > 0 && gap < 24) issues.push({ severity: 'warning', code: 'subject_tangent', layerId: t.id,
+        message: `Le titre « ${t.id} » frôle le sujet « ${subj.id} » à ${Math.round(gap)} px : laisse au moins 24 px d'air, ou assume un vrai effet magazine (titre derrière le sujet, chevauchement franc).` });
+    }
+  }
+
+  // Capital accents need air above them; contact pills hold on one line.
+  const pillRe = /(\+?\d[\d\s().-]{6,}\d)|whatsapp|tél|tel\b|appel/i;
+  for (const t of texts) {
+    const r = rects.get(t.id);
+    if (!r) continue;
+    const shown = t.textTransform === 'uppercase' ? t.text.toUpperCase() : t.text;
+    if (/[ÀÂÄÉÈÊËÎÏÔÖÙÛÜÇ]/.test(shown)) {
+      for (const o of visible) {
+        if (o.id === t.id || isBackdrop(o)) continue;
+        const b = o.type === 'text' ? rects.get(o.id) : layerBounds(o);
+        if (!b) continue;
+        const above = r.y - (b.y + b.height);
+        const overlapsX = Math.min(r.x + r.width, b.x + b.width) - Math.max(r.x, b.x) > 0;
+        if (overlapsX && above >= 0 && above < 16) {
+          issues.push({ severity: 'warning', code: 'accent_clearance', layerId: t.id,
+            message: `Capitales accentuées (É, È, À…) à ${Math.round(above)} px de « ${o.id} » au-dessus : laisse au moins 16 px d'air pour les accents.` });
+          break;
+        }
+      }
+    }
+    const isPill = !!t.background || /whatsapp|tél|tel\b/i.test(t.text);
+    if (isPill && pillRe.test(t.text) && lines(t).length > 1 && !t.text.includes('\n')) issues.push({ severity: 'warning', code: 'pill_wrapped', layerId: t.id,
+      message: `La pilule contact « ${t.id} » passe sur ${lines(t).length} lignes : elle doit tenir sur une seule ligne (élargis la boîte ou raccourcis le texte).` });
+  }
+
+  // YouTube thumbnail photo lock and subject size.
+  if (preset.id === 'youtube_thumbnail' && visible.length) {
+    const hasPhoto = images.length > 0 || doc.canvas.background.type === 'image';
+    if (!hasPhoto) issues.push({ severity: 'warning', code: 'thumb_no_photo',
+      message: 'Miniature sans aucune photo : une miniature repose sur un vrai choc photographique (search_stock_photos → import_image → remove_background).' });
+    const cut = images.filter((l) => !!l.originalSrc);
+    if (cut.length) {
+      const h = Math.max(...cut.map((l) => (deps.inkBox?.(l.id) ?? layerBounds(l)).height));
+      if (h < 0.5 * H) issues.push({ severity: 'hint', code: 'thumb_subject_small',
+        message: `Le sujet occupe ${Math.round((h / H) * 100)} % de la hauteur : vise 65 à 75 % pour qu'il se lise sur mobile.` });
+    }
+  }
+
+  // Pure logo: transparent background, no pure black/white as the main colour.
+  if (preset.id === 'logo') {
+    const bg = doc.canvas.background;
+    const opaque = bg.type === 'image' || (bg.type === 'solid' && parseColor(bg.color).a > 0.01) || bg.type === 'linear' || bg.type === 'radial';
+    if (opaque) issues.push({ severity: 'hint', code: 'logo_background',
+      message: 'Logo sur fond opaque : pour un logo pur, mets le canevas en transparent (rgba(0, 0, 0, 0)), sauf avatar, icône d\'app ou bannière demandés.' });
+  }
+
   // ---------------------------------------------------------------- print (MOO guidelines)
 
   if (preset.print) {

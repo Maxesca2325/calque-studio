@@ -7,6 +7,7 @@ import { CANVAS_PRESETS, TEXT_STYLE_PRESETS, PALETTES, getCanvasPreset, genericP
 import { flattenLayers } from '../core/render';
 import { intersection, layerBounds } from '../core/geometry';
 import { DESIGN_GUIDELINES, DESIGN_RULES_SUMMARY, FORMAT_GUIDELINES, guidelinesFor } from '../core/guidelines';
+import { KIND_PLAYBOOKS } from '../core/playbook';
 import { layoutText, type Ctx } from '../core/text';
 import { TextLayer } from '../core/schema';
 import { PATH_CHARS } from '../core/path';
@@ -64,12 +65,14 @@ export function buildMcpServer({ store, publicUrl, assets, files }: Runtime) {
 
   server.registerTool('get_design_guidelines', {
     title: 'Design guidelines',
-    description: 'Rules for producing professional designs with this tool: workflow, typography, composition, the principles of the great designers (Müller-Brockmann, Vignelli, Rand, Bass, Rams, Tschichold, Albers…), what render_preview measures, and the rules of each format. Pass format (e.g. "youtube_thumbnail", "flyer_a5") to get only that format\'s rules. Read once per session, before the first design.',
+    description: 'Rules for producing professional designs with this tool: workflow, typography, composition, the principles of the great designers (Müller-Brockmann, Vignelli, Rand, Bass, Rams, Tschichold, Albers…), what render_preview measures, and the rules of each format. the sub-niche matrix (palettes, font pairings), the composition blueprints and the playbook of each kind of job (flyer, ad, thumbnail, story, carousel, editorial, logo). Pass format and/or kind to get only what your job needs. Read once per session, before the first design.',
     inputSchema: {
       format: z.enum(Object.keys(FORMAT_GUIDELINES) as [string, ...string[]]).optional().describe('Format preset id (list_formats). Omit for all formats.'),
+      kind: z.enum(Object.keys(KIND_PLAYBOOKS) as [string, ...string[]]).optional()
+        .describe('Kind of job: flyer (flyers, posters, promos), ad (paid social), thumbnail, story (stories, Reels/TikTok covers, WhatsApp status), carousel, editorial (quotes, notes, checklists, typographic polish), logo. Default: from the format.'),
     },
     annotations: { readOnlyHint: true },
-  }, async ({ format }) => ({ content: [{ type: 'text', text: guidelinesFor(format) }] }));
+  }, async ({ format, kind }) => ({ content: [{ type: 'text', text: guidelinesFor(format, kind) }] }));
 
   server.registerTool('list_formats', {
     title: 'List formats',
