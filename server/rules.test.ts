@@ -93,3 +93,26 @@ test('get_design_guidelines kinds carry the skill playbooks', async () => {
   assert.match(guidelinesFor('carousel'), /01 of 06/);
   assert.doesNotMatch(guidelinesFor('logo'), /Sub-niche matrix/);
 });
+
+test('niche checks: wellness on a dark neon design, tech on warm beige', async () => {
+  const dark = applyOps(blank('instagram_post', 1080, 1080, '#0E1012'), [
+    text('title', 96, 120, 800, 200, 120, { text: 'Pilates', align: 'left', fontFamily: 'Bangers', fontWeight: 400, fill: { type: 'solid', color: '#ffffff' }, glow: { color: '#ff00ff', blur: 20, strength: 2 } }),
+  ]).doc;
+  const c = (await analyze(dark, 'wellness')).issues.map((i) => i.code);
+  for (const code of ['niche_title_font', 'niche_effects', 'niche_background']) assert.ok(c.includes(code), `${code} in ${c.join()}`);
+  assert.ok(!(await analyze(dark)).issues.some((i) => i.code.startsWith('niche_')), 'no niche checks without a niche');
+
+  const beige = applyOps(blank('instagram_post', 1080, 1080, '#F4F1EA'), [
+    text('title', 96, 120, 800, 200, 120, { text: 'iPhone 15', align: 'left', fontFamily: 'Montserrat' }),
+  ]).doc;
+  assert.ok((await analyze(beige, 'tech_showroom')).issues.some((i) => i.code === 'niche_warm_beige'));
+});
+
+test('get_design_guidelines niche card carries world references with sources', async () => {
+  const { guidelinesFor } = await import('../core/guidelines');
+  const g = guidelinesFor('flyer_a5', undefined, 'haitian_culture');
+  assert.match(g, /Haitian Vodou flags/);
+  assert.match(g, /https:\/\/en\.wikipedia\.org\/wiki\/Haitian_Vodou_art/);
+  assert.doesNotMatch(g, /Sub-niche matrix/);
+  assert.match(guidelinesFor(), /Niche cards/);
+});

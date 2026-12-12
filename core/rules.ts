@@ -12,6 +12,7 @@ import type { CanvasPreset, Rect } from './presets';
 import { parseColor, type RGBA } from './color';
 import { layerBounds } from './geometry';
 import type { Issue } from './lint';
+import { FONT_CLASS, type Niche } from './niches';
 
 type FlatLayer = Exclude<Layer, { type: 'group' }>;
 
@@ -23,6 +24,8 @@ export interface RuleDeps {
   imageSize?(src: string): { width: number; height: number } | null;
   /** Tight box of the pixels a layer paints. Optional. */
   inkBox?(id: string): Rect | null;
+  /** The niche the agent declared (render_preview niche=…): its expectations override the generic thresholds. */
+  niche?: Niche;
 }
 
 const area = (r: Rect) => Math.max(0, r.width) * Math.max(0, r.height);
@@ -232,7 +235,7 @@ export function designRules(
       for (let y = y0; y < y1; y++) for (let x = x0; x < x1; x++) filled[y * G + x] = 1;
     }
     const free = 1 - filled.reduce((a, v) => a + v, 0) / (G * G);
-    const min = preset.minWhitespace ?? 0.2;
+    const min = deps.niche?.expect.minWhitespace ?? preset.minWhitespace ?? 0.2;
     if (boxes.length >= 2 && free < min) issues.push({ severity: 'warning', code: 'no_whitespace',
       message: `${Math.round(free * 100)} % de surface libre : vise au moins ${Math.round(min * 100)} %. Le vide fait respirer le message (Tschichold, Vignelli) : retire un élément ou réduis-en un.` });
   }
@@ -265,8 +268,9 @@ export function designRules(
     if (f) { f.ids.add(u.id); f.area += u.area; f.sat = Math.max(f.sat, s); }
     else families.push({ h, ids: new Set([u.id]), area: u.area, sat: s });
   }
-  if (families.length > 4) issues.push({ severity: 'warning', code: 'too_many_colors',
-    message: `${families.length} couleurs franches différentes : 4 au plus. Reprends la palette de la marque (extract_palette) en 60 % / 30 % / 10 %.` });
+  const maxColors = deps.niche?.expect.maxColors ?? 4;
+  if (families.length > maxColors) issues.push({ severity: 'warning', code: 'too_many_colors',
+    message: `${families.length} couleurs franches différentes : ${maxColors} au plus${deps.niche ? ` pour la niche ${deps.niche.label}` : ''}. Reprends la palette de la marque (extract_palette) en 60 % / 30 % / 10 %.` });
   if (families.length >= 2) {
     const accent = [...families].sort((a, b) => a.area - b.area)[0];
     if (accent.ids.size > 2) issues.push({ severity: 'warning', code: 'too_many_accents',
@@ -316,7 +320,7 @@ export function designRules(
   }
 
   const subjects = images.filter((l) => !!l.originalSrc);
-  if (subjects.length === 1) {
+  if (subjects.length === 1 && !deps.niche?.expect.central) {
     const s = deps.inkBox?.(subjects[0].id) ?? layerBounds(subjects[0]);
     if (s && area(s) > 0) {
       const cx = s.x + s.width / 2;
@@ -421,6 +425,45 @@ export function designRules(
     const opaque = bg.type === 'image' || (bg.type === 'solid' && parseColor(bg.color).a > 0.01) || bg.type === 'linear' || bg.type === 'radial';
     if (opaque) issues.push({ severity: 'hint', code: 'logo_background',
       message: 'Logo sur fond opaque : pour un logo pur, mets le canevas en transparent (rgba(0, 0, 0, 0)), sauf avatar, icône d\'app ou bannière demandés.' });
+  }
+
+  // ---------------------------------------------------------------- niche (references of each niche, niches.ts)
+
+  const niche = deps.niche;
+  if (niche) {
+    const e = niche.expect;
+    const title = [...texts].sort((a, b) => size(b) - size(a))[0];
+    if (title && e.titleClasses) {
+      const cls = FONT_CLASS[title.fontFamily];
+      if (cls && !e.titleClasses.includes(cls)) issues.push({ severity: 'warning', code: 'niche_title_font', layerId: title.id,
+        message: `Titre en ${title.fontFamily} (${cls}) : pour la niche ${niche.label}, prends une police ${e.titleClasses.join(' ou ')} (voir get_design_guidelines niche="${niche.id}").` });
+    }
+    if (e.calm) {
+      for (const t of texts) {
+        const loud = [t.glow && 'lueur', t.extrude && '3D', t.material3d && 'matière 3D'].filter(Boolean);
+        if (loud.length) issues.push({ severity: 'warning', code: 'niche_effects', layerId: t.id,
+          message: `Effet ${loud.join(', ')} sur « ${t.id} » : la niche ${niche.label} demande un rendu calme, sans lueur ni 3D.` });
+      }
+    }
+    if (e.background && deps.sampleAll) {
+      const px = deps.sampleAll({ x: 0, y: 0, width: W, height: H }).map((p) => hsl(p).l).sort((a, b) => a - b);
+      if (px.length) {
+        const median = px[Math.floor(px.length / 2)];
+        if (e.background === 'light' && median < 0.6) issues.push({ severity: 'warning', code: 'niche_background',
+          message: `Visuel globalement sombre (luminosité médiane ${Math.round(median * 100)} %) : la niche ${niche.label} se fait sur fond clair.` });
+        if (e.background === 'dark' && median > 0.45) issues.push({ severity: 'warning', code: 'niche_background',
+          message: `Visuel globalement clair (luminosité médiane ${Math.round(median * 100)} %) : la niche ${niche.label} se fait sur fond sombre ou contrasté.` });
+      }
+    }
+    if (e.forbidWarmBeige) {
+      const fills: string[] = [];
+      const bg = doc.canvas.background;
+      if (bg.type === 'solid') fills.push(bg.color);
+      for (const l of visible) if (isBackdrop(l) && l.type === 'shape' && l.fill?.type === 'solid') fills.push(l.fill.color);
+      const beige = fills.find((c) => { const { h, s, l } = hsl(parseColor(c)); return h >= 20 && h <= 50 && s >= 0.12 && l >= 0.78 && l <= 0.96; });
+      if (beige) issues.push({ severity: 'warning', code: 'niche_warm_beige',
+        message: `Fond beige/crème chaud (${beige}) : interdit pour ${niche.label}. Prends un blanc pur #FFFFFF, un gris froid #F4F7FB ou un graphite #12151C.` });
+    }
   }
 
   // ---------------------------------------------------------------- print (MOO guidelines)

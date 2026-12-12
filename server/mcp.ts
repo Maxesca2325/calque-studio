@@ -8,6 +8,8 @@ import { flattenLayers } from '../core/render';
 import { intersection, layerBounds } from '../core/geometry';
 import { DESIGN_GUIDELINES, DESIGN_RULES_SUMMARY, FORMAT_GUIDELINES, guidelinesFor } from '../core/guidelines';
 import { KIND_PLAYBOOKS } from '../core/playbook';
+import { NICHES } from '../core/niches';
+const NicheId = z.enum(NICHES.map((n) => n.id) as [string, ...string[]]);
 import { layoutText, type Ctx } from '../core/text';
 import { TextLayer } from '../core/schema';
 import { PATH_CHARS } from '../core/path';
@@ -70,9 +72,10 @@ export function buildMcpServer({ store, publicUrl, assets, files }: Runtime) {
       format: z.enum(Object.keys(FORMAT_GUIDELINES) as [string, ...string[]]).optional().describe('Format preset id (list_formats). Omit for all formats.'),
       kind: z.enum(Object.keys(KIND_PLAYBOOKS) as [string, ...string[]]).optional()
         .describe('Kind of job: flyer (flyers, posters, promos), ad (paid social), thumbnail, story (stories, Reels/TikTok covers, WhatsApp status), carousel, editorial (quotes, notes, checklists, typographic polish), logo. Default: from the format.'),
+      niche: NicheId.optional().describe(`Exact sub-niche: its card gives the reference designers of that niche worldwide, palette, type, photo, composition and what render_preview checks. One of: ${NICHES.map((n) => `${n.id} (${n.label})`).join('; ')}.`),
     },
     annotations: { readOnlyHint: true },
-  }, async ({ format, kind }) => ({ content: [{ type: 'text', text: guidelinesFor(format, kind) }] }));
+  }, async ({ format, kind, niche }) => ({ content: [{ type: 'text', text: guidelinesFor(format, kind, niche) }] }));
 
   server.registerTool('list_formats', {
     title: 'List formats',
@@ -166,10 +169,11 @@ ${LAYER_REFERENCE}`,
       project_id: z.string(),
       operations: z.array(Operation).min(1).max(100),
       base_version: z.number().int().optional().describe('If set, fails when the project changed since (user edits)'),
+      niche: NicheId.optional().describe('Sub-niche of the design: adds its checks to the returned issues.'),
     },
-  }, async ({ project_id, operations, base_version }) => guard(async () => {
+  }, async ({ project_id, operations, base_version, niche }) => guard(async () => {
     const res = await store.mutate(project_id, operations, 'agent', base_version);
-    const { issues } = await analyze(res.doc);
+    const { issues } = await analyze(res.doc, niche);
     return json({
       version: res.doc.version, created: res.created, changed: res.changed, removed: res.removed,
       ...summarizeIssues(issues), issues,
@@ -183,9 +187,10 @@ ${LAYER_REFERENCE}`,
       project_id: z.string(),
       size: z.number().int().min(128).max(2048).default(1024).describe('Longest side in px'),
       guides: z.boolean().default(false),
+      niche: NicheId.optional().describe('Sub-niche of the design (get_design_guidelines niche): adds its checks (title font, background, calm effects, colours, empty space).'),
     },
     annotations: { readOnlyHint: true },
-  }, async ({ project_id, size, guides }) => guard(async () => {
+  }, async ({ project_id, size, guides, niche }) => guard(async () => {
     const doc = await store.doc(project_id);
     const scale = size / Math.max(doc.canvas.width, doc.canvas.height);
     const { buffer, result, canvas } = await renderToBuffer(doc, scale, 'png');
@@ -197,7 +202,7 @@ ${LAYER_REFERENCE}`,
       drawGuides(ctx, doc, scale);
       png = await c.encode('png');
     }
-    const issues = lint(doc, result);
+    const issues = lint(doc, result, niche);
     return {
       content: [
         { type: 'image' as const, data: png.toString('base64'), mimeType: 'image/png' },

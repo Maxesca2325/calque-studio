@@ -31,6 +31,8 @@ export interface LintDeps {
   sampleAll?(rect: Rect): RGBA[];
   /** Natural size of an image asset. Optional: image resolution rules skipped if absent. */
   imageSize?(src: string): { width: number; height: number } | null;
+  /** Niche declared by the agent: niche-specific checks and thresholds. Optional. */
+  niche?: import('./niches').Niche;
 }
 
 const rectContains = (outer: Rect, inner: Rect) =>

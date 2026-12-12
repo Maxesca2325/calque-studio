@@ -1,4 +1,5 @@
 import { AGENCY_RULES, NICHE_MATRIX, BLUEPRINTS, KIND_PLAYBOOKS, KIND_BY_FORMAT } from './playbook';
+import { NICHES, GLOBAL_REFERENCES, getNiche, nicheCard } from './niches';
 /** Rules sent to agents (MCP server instructions + get_design_guidelines). */
 export const DESIGN_GUIDELINES = `# Calque — how to produce professional designs
 
@@ -87,7 +88,7 @@ the face/product. render_preview also reports collisions automatically (see belo
  */
 export const DESIGN_RULES_SUMMARY = `# Calque: design rules (great designers + Max's Stak agency rules)
 1. Write the one idea the visual must get across. Everything that does not serve it goes.
-2. Name the EXACT sub-niche first and lock its palette, font pairing and blueprint (get_design_guidelines). Never recycle a warm beige template or a "centred title + dark dock" across sectors.
+2. Name the EXACT sub-niche first and lock its palette, font pairing and blueprint: get_design_guidelines(niche) gives its card from the reference designers of that niche worldwide, and render_preview(niche) checks it. Never recycle a warm beige template or a "centred title + dark dock" across sectors.
 3. One dominant element: the headline is at least 2x the next text (3x on flyers). One strong photo or one welded product cluster, never a collage or products in 4 corners.
 4. Key information at the top and in the first two words. Subject on a rule-of-thirds line, text in the calm zone (analyze_image), subject looking toward the text.
 5. Build on the format's grid and the 8/16/24/32/48/64/96 px spacing scale. Small gaps inside a group, big gaps between groups. Squint test: 3 masses max.
@@ -122,7 +123,7 @@ export const DESIGN_PRINCIPLES = `## Principles of the great designers (judgemen
 
 ## What render_preview measures (codes)
 Errors (block export_design): low_contrast, text_overflow, out_of_canvas, unsafe_zone, unknown_font, invisible_layer, missing_image, too_many_fonts (4+ families), print_bleed.
-Warnings: margin, text_too_small, too_many_words, too_many_words_total, text_overlap, text_over_subject, text_on_border, clipped, weak_hierarchy (< 1.5x), too_many_fonts (3 families), too_many_sizes (> 4), weak_type_scale (< 1.2x), near_alignment (1-8 px off), too_many_axes (> 3 left edges), floating_heading, no_whitespace (< 20% free), line_too_long (> 75 chars), line_height, caps_long, too_many_colors (> 4), too_many_accents (> 2), image_upscaled (> 1.5x), print_low_dpi (< 300 dpi), print_hairline (< 2 px), ai_tics, fake_shadow, subject_tangent (< 24 px), accent_clearance (< 16 px), pill_wrapped, thumb_no_photo.
+Warnings: margin, text_too_small, too_many_words, too_many_words_total, text_overlap, text_over_subject, text_on_border, clipped, weak_hierarchy (< 1.5x), too_many_fonts (3 families), too_many_sizes (> 4), weak_type_scale (< 1.2x), near_alignment (1-8 px off), too_many_axes (> 3 left edges), floating_heading, no_whitespace (< 20% free), line_too_long (> 75 chars), line_height, caps_long, too_many_colors (> 4), too_many_accents (> 2), image_upscaled (> 1.5x), print_low_dpi (< 300 dpi), print_hairline (< 2 px), ai_tics, fake_shadow, subject_tangent (< 24 px), accent_clearance (< 16 px), pill_wrapped, thumb_no_photo; with niche: niche_title_font, niche_effects, niche_background, niche_warm_beige (and the niche's own whitespace and colour limits).
 Hints: weak_hierarchy (< 2x), line_too_short, caps_tracking, display_tracking, centered_body, orphan_word, no_dominant_color, competing_images, off_thirds, thumb_subject_small, logo_background.
 `;
 
@@ -143,12 +144,17 @@ export const FORMAT_GUIDELINES: Record<string, string> = {
   logo: 'Readable at 64 px. One simple shape, two colours at most. Must work in black and white.',
 };
 
-/** Full guidelines for get_design_guidelines, optionally narrowed to one format and one kind of job. */
-export function guidelinesFor(format?: string, kind?: string): string {
+/** Full guidelines for get_design_guidelines, optionally narrowed to one format, one kind of job and one niche. */
+export function guidelinesFor(format?: string, kind?: string, nicheId?: string): string {
   const k = kind ?? (format ? KIND_BY_FORMAT[format] : undefined);
-  const parts = [DESIGN_GUIDELINES, DESIGN_PRINCIPLES, AGENCY_RULES];
-  if (k !== 'logo') parts.push(NICHE_MATRIX);
-  if (!k || ['flyer', 'ad', 'story'].includes(k)) parts.push(BLUEPRINTS);
+  const niche = getNiche(nicheId);
+  const parts = [DESIGN_GUIDELINES, DESIGN_PRINCIPLES, AGENCY_RULES, GLOBAL_REFERENCES];
+  if (niche) parts.push(nicheCard(niche));
+  else if (k !== 'logo') {
+    parts.push(NICHE_MATRIX);
+    parts.push(`## Niche cards (pass niche to get_design_guidelines and render_preview)\n${NICHES.map((n) => `- ${n.id}: ${n.label}`).join('\n')}\n`);
+  }
+  if (k !== 'logo' && (!k || ['flyer', 'ad', 'story'].includes(k))) parts.push(BLUEPRINTS);
   if (k && KIND_PLAYBOOKS[k]) parts.push(KIND_PLAYBOOKS[k]);
   else if (!k) parts.push(...Object.values(KIND_PLAYBOOKS));
   if (format && FORMAT_GUIDELINES[format]) parts.push(`## Format: ${format}\n${FORMAT_GUIDELINES[format]}\n`);

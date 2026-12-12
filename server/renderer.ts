@@ -2,6 +2,7 @@ import { createCanvas, type SKRSContext2D } from '@napi-rs/canvas';
 import type { Document } from '../core/schema';
 import { renderDocument, imageSources, type RenderEnv, type RenderResult } from '../core/render';
 import { lintDocument, type Issue } from '../core/lint';
+import { getNiche } from '../core/niches';
 import { getCanvasPreset, genericPreset, type Rect } from '../core/presets';
 import { textContentRect, flattenLayers } from '../core/render';
 import { layerBounds } from '../core/geometry';
@@ -164,10 +165,10 @@ const imageSize = (src: string) => {
   return img && img.width && img.height ? { width: img.width, height: img.height } : null;
 };
 
-export function lint(doc: Document, result: RenderResult): Issue[] {
+export function lint(doc: Document, result: RenderResult, nicheId?: string): Issue[] {
   const issues = lintDocument(doc, {
     layouts: result.text, sampleBehind: makeSampler(doc), knownFonts: KNOWN_FONTS, drawnPixels: makeDrawnCounter(doc), inkBox: makeInkBox(doc),
-    sampleAll: makeFullSampler(doc), imageSize,
+    sampleAll: makeFullSampler(doc), imageSize, niche: getNiche(nicheId),
   });
   for (const src of new Set(result.missingImages)) {
     issues.push({ severity: 'error', code: 'missing_image', message: `Image introuvable : ${src}. Utilise import_image.` });
@@ -199,12 +200,12 @@ export function layerMetrics(doc: Document, result: RenderResult) {
 }
 
 /** Analysis-only render at small size: layouts for lint without encoding an image. */
-export async function analyze(doc: Document) {
+export async function analyze(doc: Document, nicheId?: string) {
   await preloadImages(imageSources(doc));
   const k = Math.min(1, 480 / Math.max(doc.canvas.width, doc.canvas.height));
   const c = createCanvas(Math.ceil(doc.canvas.width * k), Math.ceil(doc.canvas.height * k));
   const result = renderDocument(c.getContext('2d') as unknown as Ctx, doc, env, { scale: k });
-  return { issues: lint(doc, result), metrics: layerMetrics(doc, result) };
+  return { issues: lint(doc, result, nicheId), metrics: layerMetrics(doc, result) };
 }
 
 /** Draws margins, platform UI zones and layer ids on top of a preview. */
