@@ -20,6 +20,7 @@ export interface ProjectSummary {
   id: string; name: string; preset: string | null; width: number; height: number;
   layers: number; version: number; updatedAt: string;
 }
+export interface ProjectPage { items: (ProjectSummary & { doc: Document })[]; total: number }
 export interface StockPhoto {
   id: string; source: 'unsplash' | 'pixabay' | 'pexels'; alt: string; width: number; height: number; photographer: string; photographer_url: string;
   page_url: string; avg_color: string; url: string; preview_url: string;
@@ -91,6 +92,8 @@ export const api = {
   deviceLink: () => call<{ url: string; expiresInHours: number }>('/api/link', { method: 'POST' }),
   googleStart: (then = '/') => call<{ url: string }>('/api/google/start', { method: 'POST', body: JSON.stringify({ then }) }),
   list: () => call<ProjectSummary[]>('/api/projects'),
+  page: (offset: number, limit: number, q = '') =>
+    call<ProjectPage>(`/api/projects?offset=${offset}&limit=${limit}${q.trim() ? `&q=${encodeURIComponent(q.trim())}` : ''}`),
   create: (body: { preset?: string; width?: number; height?: number; name?: string; background?: Background }) =>
     call<Document>('/api/projects', { method: 'POST', body: JSON.stringify(body) }),
   remove: (id: string) => call<{ ok: boolean }>(`/api/projects/${id}`, { method: 'DELETE' }),

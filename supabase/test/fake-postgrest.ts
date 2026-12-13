@@ -24,12 +24,13 @@ function where(params: URLSearchParams, vars: Record<string, string>) {
   const out: string[] = [];
   let i = 0;
   for (const [k, v] of params) {
-    if (['select', 'order', 'limit'].includes(k)) continue;
-    const m = /^(eq|like)\.(.*)$/.exec(v);
+    if (['select', 'order', 'limit', 'offset'].includes(k)) continue;
+    const m = /^(eq|like|ilike)\.(.*)$/.exec(v);
     if (!m) throw new Error(`unsupported filter ${k}=${v}`);
-    // PostgREST's like: "*" is the wildcard.
-    vars[`f${i}`] = m[1] === 'like' ? m[2].replace(/\*/g, '%') : m[2];
-    out.push(`${ident(k)}::text ${m[1] === 'like' ? 'like' : '='} :'f${i++}'`);
+    // PostgREST's like: "*" is the wildcard; a value may be wrapped in double quotes.
+    const value = m[1] === 'eq' ? m[2] : m[2].replace(/^"(.*)"$/, '$1').replace(/\*/g, '%');
+    vars[`f${i}`] = value;
+    out.push(`${ident(k)}::text ${m[1] === 'eq' ? '=' : m[1]} :'f${i++}'`);
   }
   return out.length ? `where ${out.join(' and ')}` : '';
 }
@@ -75,10 +76,19 @@ export async function startFakePostgrest(db: string) {
         const w = where(url.searchParams, vars);
         if (req.method === 'GET') {
           const cols = (url.searchParams.get('select') ?? '*').split(',').map((c) => c === '*' ? '*' : ident(c)).join(', ');
-          const ord = url.searchParams.get('order')?.split('.');
-          const order = ord ? `order by ${ident(ord[0])} ${ord[1] === 'desc' ? 'desc' : 'asc'}` : '';
+          const ord = url.searchParams.get('order')?.split(',').map((o) => o.split('.'))
+            .map(([c, d]) => `${ident(c)} ${d === 'desc' ? 'desc' : 'asc'}`).join(', ');
+          const order = ord ? `order by ${ord}` : '';
           const limit = url.searchParams.get('limit') ? `limit ${Number(url.searchParams.get('limit'))}` : '';
-          sql = `select coalesce(json_agg(t), '[]') from (select ${cols} from ${table} ${w} ${order} ${limit}) t`;
+          const offset = url.searchParams.get('offset') ? `offset ${Number(url.searchParams.get('offset'))}` : '';
+          sql = `select coalesce(json_agg(t), '[]') from (select ${cols} from ${table} ${w} ${order} ${limit} ${offset}) t`;
+          // Prefer: count=exact answers the number of matching rows in Content-Range, like PostgREST.
+          if (/count=exact/.test(String(req.headers.prefer ?? ''))) {
+            const [rows, count] = await Promise.all([psql(db, sql, vars), psql(db, `select count(*) from ${table} ${w}`, vars)]);
+            res.writeHead(200, { 'content-type': 'application/json', 'content-range': `*/${count}` });
+            res.end(rows);
+            return;
+          }
         } else if (req.method === 'POST' || req.method === 'PATCH') {
           vars.b = await body(req);
           const cols = Object.keys(JSON.parse(vars.b)).map(ident);

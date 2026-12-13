@@ -349,3 +349,5 @@ textarea { resize: vertical; min-height: 88px; line-height: 1.35; }
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after { animation-duration: 1ms !important; transition-duration: 1ms !important; }
 }
+.project-search { margin: 0 0 16px; }
+.more-btn { display: flex; width: 100%; justify-content: center; margin-top: 20px; min-height: var(--tap); }

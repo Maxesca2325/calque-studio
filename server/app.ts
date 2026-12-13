@@ -5,6 +5,7 @@ import { stat } from 'node:fs/promises';
 import { extname } from 'node:path';
 import { timingSafeEqual } from 'node:crypto';
 import { z } from 'zod';
+import { createCanvas, loadImage } from '@napi-rs/canvas';
 import { StreamableHTTPServerTransport } from '@modelcontextprotocol/sdk/server/streamableHttp.js';
 import { Operation, OpError } from '../core/ops';
 import { Background } from '../core/schema';
@@ -31,6 +32,25 @@ const MIME: Record<string, string> = {
   '.ttf': 'font/ttf', '.png': 'image/png', '.jpg': 'image/jpeg', '.webp': 'image/webp', '.gif': 'image/gif',
   '.svg': 'image/svg+xml', '.ico': 'image/x-icon', '.webmanifest': 'application/manifest+json',
 };
+
+/** Widths a light copy of a picture may be asked at (a fixed list, so the CDN keeps few copies). */
+const THUMB_WIDTHS = [320, 640];
+
+/** A smaller WebP of a photo (transparency kept), or null when it is already small or not a photo. */
+async function shrink(data: Buffer, mime: string, width: number): Promise<{ data: Buffer; mime: string } | null> {
+  if (!/^image\/(png|jpeg|webp)$/.test(mime)) return null;
+  try {
+    const img = await loadImage(data);
+    if (img.width <= width * 1.25) return null;
+    const h = Math.max(1, Math.round((img.height * width) / img.width));
+    const c = createCanvas(width, h);
+    c.getContext('2d').drawImage(img, 0, 0, width, h);
+    const small = await c.encode('webp', 78);
+    return small.length < data.length ? { data: small, mime: 'image/webp' } : null;
+  } catch {
+    return null;
+  }
+}
 
 class HttpError extends Error { constructor(public status: number, message: string) { super(message); } }
 
@@ -231,6 +251,15 @@ export function createHandler(base: Runtime) {
     const action = parts[2];
     if (id === 'import' && m === 'POST') return send(res, 201, await importStak(await readJson(req), rt.assets, store, 'user'));
     if (!id) {
+      // The home screen asks a page at a time (limit), with an optional name search (q).
+      if (m === 'GET' && url.searchParams.has('limit')) {
+        const q = z.object({
+          offset: z.coerce.number().int().min(0).max(100000).default(0),
+          limit: z.coerce.number().int().min(1).max(60),
+          q: z.string().max(80).optional(),
+        }).parse(Object.fromEntries(url.searchParams));
+        return send(res, 200, await store.page(q));
+      }
       if (m === 'GET') return send(res, 200, await store.list());
       if (m === 'POST') return send(res, 201, await store.create(CreateBody.parse(await readJson(req)), 'user'));
     } else if (!action) {
@@ -271,16 +300,18 @@ export function createHandler(base: Runtime) {
     throw new HttpError(404, 'Not found');
   }
 
-  async function serveStored(res: ServerResponse, kind: 'asset' | 'export', name: string) {
+  async function serveStored(res: ServerResponse, kind: 'asset' | 'export', name: string, width?: number) {
     const f = await files.get(kind, name);
     if (!f) throw new HttpError(404, 'Not found');
+    const small = kind === 'asset' && width ? await shrink(f.data, f.mime, width) : null;
+    const out = small ?? f;
     res.writeHead(200, {
-      'content-type': f.mime, 'content-length': f.data.length, 'x-content-type-options': 'nosniff',
+      'content-type': out.mime, 'content-length': out.data.length, 'x-content-type-options': 'nosniff',
       // Asset names are content hashes, so they never change.
       // s-maxage: the CDN keeps them too, so a picture is read from the database once, not on every visit.
       'cache-control': kind === 'asset' ? 'public, max-age=31536000, s-maxage=31536000, immutable' : 'no-store',
     });
-    res.end(f.data);
+    res.end(out.data);
   }
 
   return async (req: IncomingMessage, res: ServerResponse) => {
@@ -313,7 +344,11 @@ export function createHandler(base: Runtime) {
       if (p.startsWith('/r/') && await handleReview(req, res, url, files, accounts ? (key) => accounts.scope(key, { workspace: '', google: false, googleEmail: null, createdAt: '', owner: false }).files : undefined)) return;
       if (req.method !== 'GET' && req.method !== 'HEAD') throw new HttpError(405, 'Method not allowed');
       if (p.startsWith('/exports/') && PRIVATE_EXPORT.test(p.slice(9))) throw new HttpError(404, 'Not found');
-      if (p.startsWith('/assets/')) return await serveStored(res, 'asset', p.slice(8));
+      if (p.startsWith('/assets/')) {
+        // ?w=640: a light copy for the home thumbnails, made once and then kept by the CDN like the original.
+        const w = Number(url.searchParams.get('w'));
+        return await serveStored(res, 'asset', p.slice(8), THUMB_WIDTHS.includes(w) ? w : undefined);
+      }
       // Brand kits are stored beside the exports but are not public files.
       if (p.startsWith('/exports/') && !p.slice(9).startsWith(BRAND_PREFIX)) return await serveStored(res, 'export', p.slice(9));
       const icon = parseIconSrc(p);

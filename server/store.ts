@@ -28,6 +28,16 @@ export interface ProjectSummary {
   layers: number; version: number; updatedAt: string;
 }
 
+/** A page of the home screen: the summaries with their designs (to draw the thumbnails), newest first. */
+export interface ProjectPage {
+  items: (ProjectSummary & { doc: Document })[];
+  total: number;
+}
+export interface PageQuery { offset: number; limit: number; q?: string }
+
+/** The words of a name search (at most 5), without the characters a LIKE pattern would read as syntax. */
+export const searchWords = (q?: string) => (q ?? '').replace(/[\\%_"*]/g, ' ').trim().split(/\s+/).filter(Boolean).slice(0, 5);
+
 export class ConflictError extends Error {}
 export class NotFoundError extends Error {}
 
@@ -49,6 +59,8 @@ export interface Store {
   /** Live updates in-process (local server). Hosted stores notify through realtime broadcast instead. */
   readonly live: boolean;
   list(): Promise<ProjectSummary[]>;
+  /** The home screen, a page at a time, optionally filtered by name. */
+  page(query: PageQuery): Promise<ProjectPage>;
   create(input: CreateInput, origin: Origin): Promise<Document>;
   doc(id: string): Promise<Document>;
   /** Current document, undo/redo availability and the latest commit. */
@@ -184,6 +196,15 @@ export class FileStore implements Store {
     return [...this.entries.values()].map((e) => summarize(e.rec.doc)).sort((a, b) => b.updatedAt.localeCompare(a.updatedAt));
   }
 
+  async page({ offset, limit, q }: PageQuery) {
+    await this.load();
+    const words = searchWords(q).map((w) => w.toLowerCase());
+    const all = [...this.entries.values()].map((e) => e.rec.doc)
+      .filter((d) => words.every((w) => d.name.toLowerCase().includes(w)))
+      .sort((a, b) => b.updatedAt.localeCompare(a.updatedAt));
+    return { items: all.slice(offset, offset + limit).map((doc) => ({ ...summarize(doc), doc })), total: all.length };
+  }
+
   async create(input: CreateInput, origin: Origin) {
     await this.load();
     const doc = newDoc(input);
@@ -275,6 +296,19 @@ export class SupabaseStore implements Store {
   async list() {
     const rows = await this.db.select<{ doc: Document }>('projects', 'select=doc&order=updated_at.desc&limit=200');
     return rows.map((r) => summarize(r.doc));
+  }
+
+  /**
+   * One page of designs: only the current design of each row is read (never its undo history), and the
+   * database counts the rest. The name filter runs in the database (ilike), so 300 designs cost one page.
+   */
+  async page({ offset, limit, q }: PageQuery) {
+    // Every word must appear in the name. PostgREST: "*" is the wildcard and the quoted value may hold commas
+    // or brackets; the characters that LIKE or the quoting would read as syntax are dropped from the search.
+    const filters = searchWords(q).map((w) => `&name=ilike.${encodeURIComponent(`"*${w}*"`)}`).join('');
+    const { rows, total } = await this.db.selectPage<{ doc: Document }>('projects',
+      `select=doc&order=updated_at.desc,id.desc&offset=${offset}&limit=${limit}${filters}`);
+    return { items: rows.map((r) => ({ ...summarize(r.doc), doc: r.doc })), total };
   }
 
   async create(input: CreateInput, origin: Origin) {

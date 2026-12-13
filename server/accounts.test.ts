@@ -329,3 +329,33 @@ test('brand kits, print PDFs, other formats and templates stay inside their work
   assert.ok(!burger.isError, burger.text);
   assert.ok(burger.json.layers.some((l: { id: string; fillIn?: boolean }) => l.id === 'burger' && l.fillIn));
 });
+
+test('the home screen pages and searches only its own workspace, without the undo history', { skip }, async () => {
+  const a = await newWorkspace();
+  const b = await newWorkspace();
+  for (let i = 0; i < 30; i++) {
+    await api('/api/projects', a, { method: 'POST', body: JSON.stringify({ preset: 'instagram_post', name: i % 10 === 0 ? `Soldes Nobody ${i}` : `Affiche ${i}` }) });
+  }
+  await api('/api/projects', b, { method: 'POST', body: JSON.stringify({ preset: 'instagram_post', name: 'Soldes chez B' }) });
+
+  const first = await api('/api/projects?offset=0&limit=24', a);
+  assert.equal(first.status, 200);
+  assert.equal(first.body.total, 30);
+  assert.equal(first.body.items.length, 24);
+  assert.ok(first.body.items[0].doc.layers, 'each item carries its design for the thumbnail');
+  assert.equal(first.body.items[0].doc.history, undefined);
+  const rest = await api('/api/projects?offset=24&limit=24', a);
+  assert.equal(rest.body.items.length, 6);
+  const ids = new Set([...first.body.items, ...rest.body.items].map((p: { id: string }) => p.id));
+  assert.equal(ids.size, 30, 'no design twice, none missing');
+
+  const found = await api(`/api/projects?offset=0&limit=24&q=${encodeURIComponent('soldes')}`, a);
+  assert.equal(found.body.total, 3);
+  assert.ok(found.body.items.every((p: { name: string }) => p.name.startsWith('Soldes Nobody')), 'B is never found from A');
+  const odd = await api(`/api/projects?offset=0&limit=24&q=${encodeURIComponent('100% "x" (a,b)*')}`, a);
+  assert.equal(odd.status, 200);
+  assert.equal(odd.body.total, 0);
+  // The old full list is still there for the AI.
+  assert.equal((await api('/api/projects', a)).body.length, 30);
+});
+

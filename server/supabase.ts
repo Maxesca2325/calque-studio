@@ -16,7 +16,7 @@ export function rest(cfg: SupabaseConfig, auth: Record<string, string> = {}) {
     ...auth,
     ...extra,
   });
-  async function call<T>(method: string, path: string, body?: unknown, prefer?: string): Promise<T> {
+  async function raw(method: string, path: string, body?: unknown, prefer?: string) {
     const res = await fetch(`${cfg.url}/rest/v1/${path}`, {
       method,
       headers: headers(prefer ? { prefer } : {}),
@@ -25,10 +25,21 @@ export function rest(cfg: SupabaseConfig, auth: Record<string, string> = {}) {
     });
     const text = await res.text();
     if (!res.ok) throw new SupabaseError(res.status, `Supabase ${res.status}: ${text.slice(0, 200)}`);
+    return { res, text };
+  }
+  async function call<T>(method: string, path: string, body?: unknown, prefer?: string): Promise<T> {
+    const { text } = await raw(method, path, body, prefer);
     return (text ? JSON.parse(text) : null) as T;
   }
   return {
     select: <T>(table: string, query: string) => call<T[]>('GET', `${table}?${query}`),
+    /** One page of rows and the number of rows matching the filter (Content-Range of count=exact). */
+    async selectPage<T>(table: string, query: string): Promise<{ rows: T[]; total: number }> {
+      const { res, text } = await raw('GET', `${table}?${query}`, undefined, 'count=exact');
+      const rows = (text ? JSON.parse(text) : []) as T[];
+      const total = Number(/\/(\d+)$/.exec(res.headers.get('content-range') ?? '')?.[1] ?? rows.length);
+      return { rows, total };
+    },
     insert: <T>(table: string, row: unknown) => call<T[]>('POST', table, row, 'return=representation'),
     update: <T>(table: string, query: string, patch: unknown) => call<T[]>('PATCH', `${table}?${query}`, patch, 'return=representation'),
     remove: (table: string, query: string) => call<null>('DELETE', `${table}?${query}`),
