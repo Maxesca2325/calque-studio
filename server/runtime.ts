@@ -2,9 +2,10 @@ import { FileStore, SupabaseStore, type Store } from './store';
 import { LocalFiles, SupabaseFiles, type FileStorage } from './files';
 import { Assets } from './assets';
 import { rest } from './supabase';
+import { Accounts } from './accounts';
 import { ASSETS_DIR, EXPORTS_DIR, PROJECTS_DIR } from './paths';
 
-// Not secret: the publishable key opens nothing without the studio password (RLS on x-studio-key).
+// Not secret: the publishable key opens nothing without a workspace key (row-level security).
 const DEFAULT_SUPABASE = {
   url: 'https://qtbkxxgaxzijyhjqyorc.supabase.co',
   key: 'sb_publishable_-HJhQvj2ZPLk6zfBpQAmdA_pi9U7MTb',
@@ -12,13 +13,27 @@ const DEFAULT_SUPABASE = {
 
 export type Realtime = { type: 'sse' } | { type: 'supabase'; url: string; key: string };
 
+export interface GoogleConfig { clientId: string; clientSecret: string }
+
 export interface Runtime {
+  /**
+   * Storage for this request. In hosted mode the handler swaps these for the caller's own workspace
+   * (see Accounts.scope); the values here are only used by the local, single-person server.
+   */
   store: Store;
   files: FileStorage;
   assets: Assets;
   publicUrl: string;
   token?: string;
   realtime: Realtime;
+  /** Hosted mode: one private workspace per person. */
+  accounts?: Accounts;
+  /** "Garder mes projets" with Google: on when GOOGLE_CLIENT_ID and GOOGLE_CLIENT_SECRET are set. */
+  google?: GoogleConfig;
+  /** Editor link for a project that also opens the caller's workspace in a browser (hosted mode). */
+  editorUrl?: (id: string) => Promise<string>;
+  /** Hosted mode: a new permanent key of the caller's workspace (client approval links write with it). */
+  newKey?: (label: string) => Promise<string>;
 }
 
 export function createRuntime(env: NodeJS.ProcessEnv = process.env): Runtime {
@@ -32,12 +47,19 @@ export function createRuntime(env: NodeJS.ProcessEnv = process.env): Runtime {
   const mode = env.STUDIO_STORAGE ?? (env.VERCEL ? 'supabase' : 'file');
 
   if (mode === 'supabase') {
-    if (!token) throw new Error('STUDIO_TOKEN is required with Supabase storage');
-    const url = env.SUPABASE_URL ?? DEFAULT_SUPABASE.url;
-    const key = env.SUPABASE_KEY ?? DEFAULT_SUPABASE.key;
-    const db = rest({ url, key, studioKey: token });
+    const serverKey = env.CALQUE_SERVER_KEY || undefined;
+    if (!serverKey) throw new Error('CALQUE_SERVER_KEY is required with Supabase storage (same value as private.settings server_key)');
+    const cfg = { url: env.SUPABASE_URL ?? DEFAULT_SUPABASE.url, key: env.SUPABASE_KEY ?? DEFAULT_SUPABASE.key };
+    const accounts = new Accounts(cfg, token, serverKey);
+    // Placeholder with no credentials: the database shows it nothing. Every request gets its own scope.
+    const db = rest(cfg);
     const files = new SupabaseFiles(db);
-    return { store: new SupabaseStore(db), files, assets: new Assets(files), publicUrl, token, realtime: { type: 'supabase', url, key } };
+    const google = env.GOOGLE_CLIENT_ID && env.GOOGLE_CLIENT_SECRET
+      ? { clientId: env.GOOGLE_CLIENT_ID, clientSecret: env.GOOGLE_CLIENT_SECRET } : undefined;
+    return {
+      store: new SupabaseStore(db), files, assets: new Assets(files), publicUrl, token,
+      realtime: { type: 'supabase', url: cfg.url, key: cfg.key }, accounts, google,
+    };
   }
   const files = new LocalFiles({ asset: ASSETS_DIR, export: EXPORTS_DIR });
   return { store: new FileStore(PROJECTS_DIR), files, assets: new Assets(files), publicUrl, token, realtime: { type: 'sse' } };

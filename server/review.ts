@@ -5,10 +5,16 @@
  * get_review gives the agent the status and the comments to act on.
  *
  * Stored as files (kind "export"), so no database migration: review-<token>.json (the record),
- * review-<token>-v<n>.png (each version), reviewidx-<projectId>.json (project → token). The raw /exports/ route
+ * review-<token>-v<n>.png (each version), and an index from the project to its token whose name is salted with
+ * the workspace (Assets.privateName), so knowing a project id does not lead to its link. The raw /exports/ route
  * refuses these names; only /r/<token> serves them.
+ *
+ * Private workspaces (hosted): files are written with the owner's workspace key. The client has none, so the
+ * first share mints a key of the owner's workspace (labelled "validation client") and keeps it in the record
+ * sealed with AES-256-GCM under the server secret: only this server can open it, to write the client's comment
+ * into the owner's workspace and nowhere else.
  */
-import { randomBytes } from 'node:crypto';
+import { createCipheriv, createDecipheriv, createHash, randomBytes } from 'node:crypto';
 import type { IncomingMessage, ServerResponse } from 'node:http';
 import type { FileStorage } from './files';
 
@@ -22,6 +28,24 @@ export interface Review {
   status: 'pending' | 'approved' | 'changes_requested';
   versions: ReviewVersion[];
   comments: ReviewComment[];
+  /** Hosted: the owner's workspace key, sealed with the server secret. */
+  sealed?: string;
+}
+
+const sealKey = () => createHash('sha256').update(`calque-review|${process.env.CALQUE_SERVER_KEY ?? ''}`).digest();
+export function seal(secret: string) {
+  const iv = randomBytes(12);
+  const c = createCipheriv('aes-256-gcm', sealKey(), iv);
+  const enc = Buffer.concat([c.update(secret, 'utf8'), c.final()]);
+  return Buffer.concat([iv, c.getAuthTag(), enc]).toString('base64url');
+}
+export function unseal(sealed: string): string | null {
+  try {
+    const b = Buffer.from(sealed, 'base64url');
+    const d = createDecipheriv('aes-256-gcm', sealKey(), b.subarray(0, 12));
+    d.setAuthTag(b.subarray(12, 28));
+    return Buffer.concat([d.update(b.subarray(28)), d.final()]).toString('utf8');
+  } catch { return null; }
 }
 
 export const PRIVATE_EXPORT = /^(review-|reviewidx-|brandkit-)/;
@@ -37,8 +61,8 @@ async function readJsonFile<T>(files: FileStorage, name: string): Promise<T | nu
 const writeJson = (files: FileStorage, name: string, data: unknown) =>
   files.put('export', name, 'application/json', Buffer.from(JSON.stringify(data)));
 
-export async function reviewForProject(files: FileStorage, projectId: string): Promise<Review | null> {
-  const idx = await readJsonFile<{ token: string }>(files, `reviewidx-${projectId}.json`);
+export async function reviewForProject(files: FileStorage, indexName: string): Promise<Review | null> {
+  const idx = await readJsonFile<{ token: string }>(files, indexName);
   return idx ? readJsonFile<Review>(files, `review-${idx.token}.json`) : null;
 }
 
@@ -47,12 +71,13 @@ export async function getReview(files: FileStorage, token: string): Promise<Revi
 }
 
 /** Adds a version (a rendered PNG) to the project's review link, creating the link the first time. */
-export async function addReviewVersion(files: FileStorage, input: { projectId: string; name: string; docVersion: number; png: Buffer; width: number; height: number; slides?: number; note?: string }) {
-  let r = await reviewForProject(files, input.projectId);
+export async function addReviewVersion(files: FileStorage, input: { index: string; projectId: string; name: string; docVersion: number; png: Buffer; width: number; height: number; slides?: number; note?: string; newKey?: (label: string) => Promise<string> }) {
+  let r = await reviewForProject(files, input.index);
   if (!r) {
     r = { token: randomBytes(18).toString('base64url'), projectId: input.projectId, name: input.name, createdAt: new Date().toISOString(), status: 'pending', versions: [], comments: [] };
-    await writeJson(files, `reviewidx-${input.projectId}.json`, { token: r.token });
+    await writeJson(files, input.index, { token: r.token });
   }
+  if (input.newKey && !r.sealed) r.sealed = seal(await input.newKey('validation client'));
   const n = (r.versions.at(-1)?.n ?? 0) + 1;
   await files.put('export', `review-${r.token}-v${n}.png`, 'image/png', input.png);
   r.versions.push({ n, docVersion: input.docVersion, at: new Date().toISOString(), width: input.width, height: input.height, ...(input.slides ? { slides: input.slides } : {}), ...(input.note ? { note: input.note.slice(0, 500) } : {}) });
@@ -130,7 +155,7 @@ const SECURITY_HEADERS = {
 };
 
 /** Handles /r/<token>, /r/<token>/ and /r/<token>/v<n>.png. Returns false when the path is not a review path. */
-export async function handleReview(req: IncomingMessage, res: ServerResponse, url: URL, files: FileStorage): Promise<boolean> {
+export async function handleReview(req: IncomingMessage, res: ServerResponse, url: URL, files: FileStorage, filesForKey?: (key: string) => FileStorage): Promise<boolean> {
   const m = url.pathname.match(/^\/r\/([A-Za-z0-9_-]{20,64})(?:\/(v(\d{1,3})\.png)?)?$/);
   if (!m) return false;
   const token = m[1];
@@ -169,13 +194,20 @@ export async function handleReview(req: IncomingMessage, res: ServerResponse, ur
     html('Indiquez votre nom et un commentaire.');
     return true;
   }
+  // Hosted: write into the owner's workspace with the sealed key; without it the link is read-only.
+  let writer = files;
+  if (filesForKey) {
+    const key = r.sealed ? unseal(r.sealed) : null;
+    if (!key) { html('Ce lien ne peut pas recevoir de commentaires pour le moment. Contactez directement votre designer.'); return true; }
+    writer = filesForKey(key);
+  }
   const fresh = (await getReview(files, token))!; // re-read just before writing
   if (fresh.comments.length >= MAX_COMMENTS) { html('Ce lien a reçu trop de commentaires. Contactez directement votre designer.'); return true; }
   const kind = action as ReviewComment['kind'];
   fresh.comments.push({ at: new Date().toISOString(), author, text, version, kind });
   if (kind === 'approve') fresh.status = version === fresh.versions.at(-1)!.n ? 'approved' : fresh.status;
   if (kind === 'changes') fresh.status = 'changes_requested';
-  await writeJson(files, `review-${token}.json`, fresh);
+  await writeJson(writer, `review-${token}.json`, fresh);
   res.writeHead(303, { location: `/r/${token}/?v=${version}&ok=1`, ...SECURITY_HEADERS }).end();
   return true;
 }

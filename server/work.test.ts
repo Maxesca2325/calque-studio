@@ -275,9 +275,10 @@ test('retouch, extend and enlarge', async () => {
 test('uploaded font is usable', async () => {
   const id = await project('Test police');
   const buf = await readFile(join(FONTS_DIR, 'bangers-400.ttf'));
-  await call('import_font', { project_id: id, family: 'Marque Test', weight: 400, data_base64: buf.toString('base64') });
+  const f = await call('import_font', { project_id: id, family: 'Marque Test', weight: 400, data_base64: buf.toString('base64') });
+  assert.match(f.fontFamily, /^Marque Test [0-9a-f]{6}$/);
   const r = await call('batch_mutate_layers', { project_id: id, operations: [
-    { op: 'add', layer: { type: 'text', id: 't', text: 'Bonjour', fontFamily: 'Marque Test', fontWeight: 400, x: 80, y: 80, width: 900, height: 200, fontSize: 100, fill: { type: 'solid', color: '#111111' } } },
+    { op: 'add', layer: { type: 'text', id: 't', text: 'Bonjour', fontFamily: f.fontFamily, fontWeight: 400, x: 80, y: 80, width: 900, height: 200, fontSize: 100, fill: { type: 'solid', color: '#111111' } } },
   ] });
   assert.ok(!r.issues.some((i: { code: string }) => i.code === 'unknown_font'));
 });

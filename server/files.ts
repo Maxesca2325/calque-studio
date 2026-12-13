@@ -37,6 +37,11 @@ export class LocalFiles implements FileStorage {
   }
 }
 
+/**
+ * Files in Supabase. Writing and listing are limited to the caller's workspace by row-level security;
+ * reading goes through calque_file, which returns a file to whoever knows its exact name (images are shown
+ * with plain <img> tags and export links are opened without headers, so the unguessable name is the key).
+ */
 export class SupabaseFiles implements FileStorage {
   constructor(private db: Rest) {}
 
@@ -44,9 +49,14 @@ export class SupabaseFiles implements FileStorage {
     if (!validName(name)) throw new Error('Invalid file name');
     if (kind === 'asset' && await this.exists(name)) return;
     await this.db.remove('files', `name=eq.${encodeURIComponent(name)}`);
-    await this.db.insert('files', {
-      name, kind, mime, data: '\\x' + data.toString('hex'), width: size?.width ?? null, height: size?.height ?? null,
-    });
+    try {
+      await this.db.insert('files', {
+        name, kind, mime, data: '\\x' + data.toString('hex'), width: size?.width ?? null, height: size?.height ?? null,
+      });
+    } catch (e) {
+      if (/quota/.test((e as Error).message)) throw new Error('Ton espace Calque est plein (50 Mo d’images et d’exports).');
+      throw e;
+    }
   }
 
   private async exists(name: string) {
@@ -55,7 +65,7 @@ export class SupabaseFiles implements FileStorage {
 
   async get(kind: FileKind, name: string) {
     if (!validName(name)) return null;
-    const [r] = await this.db.select<{ mime: string; data: string }>('files', `name=eq.${encodeURIComponent(name)}&kind=eq.${kind}&select=mime,data`);
+    const [r] = await this.db.rpc<{ mime: string; data: string }[]>('calque_file', { p_name: name, p_kind: kind });
     if (!r) return null;
     return { mime: r.mime, data: Buffer.from(r.data.replace(/^\\x/, ''), 'hex') };
   }
