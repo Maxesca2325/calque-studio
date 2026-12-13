@@ -51,7 +51,7 @@ export class Assets {
   async importFromUrl(url: string): Promise<StoredAsset> {
     const u = publicUrl(url);
     // An explicit client name: some image CDNs refuse anonymous requests.
-    const res = await fetch(u, { signal: AbortSignal.timeout(20000), redirect: 'follow', headers: { 'user-agent': 'CalqueStudio/1.0 (image import)', accept: 'image/*' } });
+    const res = await fetch(u, { signal: AbortSignal.timeout(20000), redirect: 'follow', headers: { 'user-agent': 'Stak/1.0 (image import)', accept: 'image/*' } });
     if (!res.ok) throw new Error(`Download failed: HTTP ${res.status}`);
     if (Number(res.headers.get('content-length') ?? 0) > MAX_ASSET_BYTES) throw new Error('Image too large');
     const asset = await this.save(Buffer.from(await res.arrayBuffer()));

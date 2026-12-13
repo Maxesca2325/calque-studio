@@ -250,7 +250,7 @@ test('templates, .stak export/import and duplicate keep the whole design', async
   assert.ok(doc.layers.some((l) => l.type === 'group' && l.id === 'badge-offre'));
 
   const stak = JSON.parse(text(await c.callTool({ name: 'export_stak', arguments: { project_id: made.projectId } })));
-  assert.equal(stak.format, 'calque.stak');
+  assert.equal(stak.format, 'stak');
   assert.ok(stak.assets.some((a: { src: string; url: string }) => a.src === img.src && a.url === `http://test${img.src}`));
   assert.ok(stak.fonts.some((f: { family: string }) => f.family === 'Inter'));
   const back = JSON.parse(text(await c.callTool({ name: 'import_stak', arguments: { stak, name: 'Réimport' } })));
@@ -595,7 +595,7 @@ test('analyze_image finds the busy region and a calm band', async () => {
 
 test('design rules: instructions carry the summary, guidelines filter by format, export refuses errors', async () => {
   const c = await client();
-  assert.match(c.getInstructions() ?? '', /Calque: design rules/);
+  assert.match(c.getInstructions() ?? '', /Stak: design rules/);
   const g = text(await c.callTool({ name: 'get_design_guidelines', arguments: { format: 'flyer_a5' } }));
   assert.match(g, /Principles of the great designers/);
   assert.match(g, /## Format: flyer_a5/);

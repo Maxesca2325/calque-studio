@@ -9,7 +9,7 @@ const rt = createRuntime();
 const server = createApp(rt);
 server.listen(port, host, () => {
   const lan = Object.values(networkInterfaces()).flat().find((i) => i && i.family === 'IPv4' && !i.internal)?.address;
-  console.log(`Calque Studio API   http://localhost:${port}  (stockage : ${rt.realtime.type === 'sse' ? 'fichiers locaux' : 'Supabase'})`);
+  console.log(`Stak API   http://localhost:${port}  (stockage : ${rt.realtime.type === 'sse' ? 'fichiers locaux' : 'Supabase'})`);
   if (lan) console.log(`Sur ton téléphone    http://${lan}:${process.env.NODE_ENV === 'production' ? port : 5173}`);
   console.log(`Serveur MCP          ${rt.publicUrl}/mcp${rt.token ? '  (token requis)' : ''}`);
 });

@@ -30,7 +30,7 @@ function App() {
 
   if (needToken) return (
     <form className="login" onSubmit={(e) => { e.preventDefault(); setToken(tokenInput.trim()); void load(); }}>
-      <h1>Calque Studio</h1>
+      <h1>Stak</h1>
       <label htmlFor="token">Mot de passe</label>
       <input id="token" type="password" autoComplete="current-password" value={tokenInput} onChange={(e) => setTokenInput(e.target.value)} autoFocus />
       <button className="btn primary" type="submit" disabled={!tokenInput.trim()}>Entrer</button>

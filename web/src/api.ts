@@ -29,12 +29,13 @@ export interface TemplateEntry {
 export interface Commit { version: number; origin: 'user' | 'agent'; summary: string[]; changed: string[]; at: string }
 export interface DocEvent { doc: Document; commit: Commit | null; canUndo: boolean; canRedo: boolean }
 
-const TOKEN_KEY = 'calque.token';
+const TOKEN_KEY = 'stak.token';
+const OLD_TOKEN_KEY = 'calque.token'; // before the rename: read so nobody has to log in again
 export function getToken() {
   const fromUrl = new URLSearchParams(location.search).get('token');
   try {
     if (fromUrl) localStorage.setItem(TOKEN_KEY, fromUrl);
-    return fromUrl ?? localStorage.getItem(TOKEN_KEY) ?? memoryToken;
+    return fromUrl ?? localStorage.getItem(TOKEN_KEY) ?? localStorage.getItem(OLD_TOKEN_KEY) ?? memoryToken;
   } catch {
     return fromUrl ?? memoryToken;
   }

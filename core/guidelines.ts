@@ -3,7 +3,7 @@ import { NICHES, GLOBAL_REFERENCES, getNiche, nicheCard } from './niches';
 import { ANTI_SLOP_GUIDE } from './antislop';
 import { SKILL_TITLES } from './skillRules';
 /** Rules sent to agents (MCP server instructions + get_design_guidelines). */
-export const DESIGN_GUIDELINES = `# Calque — how to produce professional designs
+export const DESIGN_GUIDELINES = `# Stak: how to produce professional designs
 
 ## Workflow (always)
 1. create_project with the right format preset (its safe zones and margins drive the linter).
@@ -88,7 +88,7 @@ the face/product. render_preview also reports collisions automatically (see belo
  * Short design rules sent to every agent at connection (MCP server instructions), before the workflow.
  * From the "Règles des grands designers pour Calque Studio" document.
  */
-export const DESIGN_RULES_SUMMARY = `# Calque: design rules (great designers + Max's Stak agency rules)
+export const DESIGN_RULES_SUMMARY = `# Stak: design rules (great designers + Max's Stak agency rules)
 1. Write the one idea the visual must get across. Everything that does not serve it goes.
 2. Name the EXACT sub-niche first and lock its palette, font pairing and blueprint: get_design_guidelines(niche) gives its card from the reference designers of that niche worldwide, and render_preview(niche) checks it. Never recycle a warm beige template or a "centred title + dark dock" across sectors.
 3. One dominant element: the headline is at least 2x the next text (3x on flyers). One strong photo or one welded product cluster, never a collage or products in 4 corners.
@@ -103,7 +103,7 @@ export const DESIGN_RULES_SUMMARY = `# Calque: design rules (great designers + M
 12. Print: background to the edge, photos at 300 dpi. YouTube thumbnails: a real photo, subject 65-75% of the height, export scale 3 (never under 1280 px).
 13. Workflow: create_project, one batch_mutate_layers, render_preview (pass 1: issues + look), fix, render_preview again (pass 2+) until clean, no change after the last preview, export.
 14. Errors block export_design. Fix or justify every warning. Full rules for your job: get_design_guidelines(format, kind).
-15. Max's 8 Stak skills, word for word (every rule, matrix and audit checklist): get_skill_rules('art_director') always, plus get_skill_rules(<kind>). 100% native Calque layers, never an external flat image generator.
+15. Max's 8 Stak skills, word for word (every rule, matrix and audit checklist): get_skill_rules('art_director') always, plus get_skill_rules(<kind>). 100% native Stak layers, never an external flat image generator.
 `;
 
 /** Judgement rules that code cannot measure (get_design_guidelines). */

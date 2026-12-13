@@ -73,7 +73,7 @@ export function Home({ meta, onOpen }: { meta: Meta; onOpen: (id: string) => voi
 
   return (
     <main className="home">
-      <h1>Calque Studio</h1>
+      <h1>Stak</h1>
       <p className="sub">Des designs en vrais calques, que toi et ton IA modifiez ensemble.</p>
       {error && <p style={{ color: 'var(--danger)' }}>{error}</p>}
 

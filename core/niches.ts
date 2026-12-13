@@ -7,7 +7,7 @@
 
 export type FontClass = 'serif' | 'sans' | 'condensed' | 'heavy' | 'display' | 'script';
 
-/** Class of each font in the Calque catalogue (list_fonts). Unknown fonts are not judged. */
+/** Class of each font in the Stak catalogue (list_fonts). Unknown fonts are not judged. */
 export const FONT_CLASS: Record<string, FontClass> = {
   'Playfair Display': 'serif', 'DM Serif Display': 'serif', Cinzel: 'serif',
   Inter: 'sans', Montserrat: 'sans', Poppins: 'sans', Rubik: 'sans', Cairo: 'sans',

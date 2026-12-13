@@ -1,4 +1,6 @@
-# Calque Studio
+# Stak
+
+(Anciennement Calque Studio.)
 
 Éditeur de design en vrais calques (miniatures, posts, stories, flyers), pilotable à la main **et** par une IA via MCP.
 Phase 1 : éditeur web mobile-first + serveur MCP + moteur de rendu partagé, en ligne sur Vercel + Supabase.

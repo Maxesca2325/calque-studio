@@ -3,7 +3,8 @@
 // so a pasted image or icon keeps working in another project.
 import type { Layer } from '../../core/schema';
 
-const ENVELOPE = '__calque_layers__';
+const ENVELOPE = '__stak_layers__';
+const OLD_ENVELOPE = '__calque_layers__'; // copied from a tab opened before the rename
 let memory: Layer[] | null = null;
 
 export function copyLayers(layers: Layer[]) {
@@ -16,7 +17,7 @@ export function parseLayers(text: string | undefined | null): Layer[] | null {
   if (!text) return null;
   try {
     const o = JSON.parse(text) as { [k: string]: unknown; layers?: Layer[] };
-    if (o && o[ENVELOPE] === 1 && Array.isArray(o.layers) && o.layers.length) return o.layers as Layer[];
+    if (o && (o[ENVELOPE] === 1 || o[OLD_ENVELOPE] === 1) && Array.isArray(o.layers) && o.layers.length) return o.layers as Layer[];
   } catch { /* not JSON */ }
   return null;
 }

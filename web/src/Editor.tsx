@@ -18,9 +18,10 @@ import { CutoutPanel, FadePanel } from './imagePanels';
 import { IconColorPanel, IconsPanel, StockPanel } from './mediaPanels';
 import { onStale } from './version';
 
-const GRID_KEY = 'calque.grid';
+const GRID_KEY = 'stak.grid';
+const OLD_GRID_KEY = 'calque.grid'; // before the rename to Stak
 function loadGrid(): GridSettings {
-  try { return { ...DEFAULT_GRID, ...JSON.parse(localStorage.getItem(GRID_KEY) ?? '{}') }; } catch { return DEFAULT_GRID; }
+  try { return { ...DEFAULT_GRID, ...JSON.parse(localStorage.getItem(GRID_KEY) ?? localStorage.getItem(OLD_GRID_KEY) ?? '{}') }; } catch { return DEFAULT_GRID; }
 }
 
 interface Toast { id: number; kind: 'agent' | 'error' | 'info'; text: ReactNode; action?: { label: string; run: () => void } }

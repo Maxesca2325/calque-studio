@@ -229,3 +229,13 @@ test('auto-layout column stacks top→bottom and keeps the group layout optional
   const none = laidOutChildren(group({}, [{ x: 7, y: 9 }]));
   assert.deepEqual([none[0].x, none[0].y], [7, 9]); // no layout → stored coords preserved
 });
+
+test('a .stak file saved before the rename to Stak still opens', async () => {
+  const { readFileSync } = await import('node:fs');
+  const { parseStak, STAK_FORMAT } = await import('./stak');
+  const raw = JSON.parse(readFileSync('templates/01-youtube-miniature.stak', 'utf8'));
+  assert.equal(raw.format, STAK_FORMAT);
+  const old = { ...raw, format: 'calque.stak', meta: { ...raw.meta, generator: 'Calque Studio' } };
+  assert.equal(parseStak(old).document.layers.length, raw.document.layers.length);
+  assert.throws(() => parseStak({ ...raw, format: 'autre.format' }));
+});

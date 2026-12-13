@@ -1,4 +1,4 @@
-# Calque Studio — fonctionnalités
+# Stak : fonctionnalités
 
 Moteur de design graphique **100 % pilotable par IA via MCP**, avec un éditeur web. Rendu **strictement identique** dans l'éditeur, `render_preview` et l'export (PNG/JPEG/WebP) — une seule source de vérité : `core/render.ts` (Canvas 2D). Projets portables en `.stak` (JSON), **rétrocompatibles** : tout nouveau champ est optionnel.
 

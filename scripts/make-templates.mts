@@ -127,7 +127,7 @@ const blank = (preset: string, width: number, height: number): Document => ({
 function stak(id: string, meta: Omit<StakFile['meta'], 'exportedAt' | 'generator'>, doc: Document, files: Record<string, Buffer>): [string, StakFile] {
   return [id, {
     format: STAK_FORMAT, stakVersion: STAK_VERSION, schemaVersion: SCHEMA_VERSION,
-    meta: { ...meta, exportedAt: new Date().toISOString(), generator: 'Calque Studio' },
+    meta: { ...meta, exportedAt: new Date().toISOString(), generator: 'Stak' },
     document: { preset: doc.preset, canvas: doc.canvas, layers: doc.layers },
     assets: Object.entries(files).map(([src, buf]) => ({ src, data: buf.toString('base64'), mime: src.endsWith('.png') ? 'image/png' : 'image/jpeg' })),
     fonts: fontRefs(doc.layers),

@@ -2,7 +2,9 @@
 import { z } from 'zod';
 import { Background, Canvas, Layer, SCHEMA_VERSION, type Document } from './schema';
 
-export const STAK_FORMAT = 'calque.stak';
+export const STAK_FORMAT = 'stak';
+/** Format id written before the rename to Stak: still accepted on import. */
+export const LEGACY_STAK_FORMAT = 'calque.stak';
 export const STAK_VERSION = 1;
 
 export const StakAsset = z.object({
@@ -16,7 +18,7 @@ export const StakAsset = z.object({
 export type StakAsset = z.infer<typeof StakAsset>;
 
 export const StakFile = z.object({
-  format: z.literal(STAK_FORMAT),
+  format: z.enum([STAK_FORMAT, LEGACY_STAK_FORMAT]),
   stakVersion: z.literal(STAK_VERSION),
   schemaVersion: z.literal(SCHEMA_VERSION),
   meta: z.object({
@@ -26,7 +28,7 @@ export const StakFile = z.object({
     tags: z.array(z.string().max(30)).max(12).optional(),
     createdAt: z.string().optional(),
     exportedAt: z.string(),
-    generator: z.string().max(60).default('Calque Studio'),
+    generator: z.string().max(60).default('Stak'),
   }),
   document: z.object({
     preset: z.string().nullable(),
@@ -82,7 +84,7 @@ export function remapAssets<T extends { canvas: z.infer<typeof Canvas>; layers: 
 export function toStak(doc: Document, origin: string, extra: Partial<StakFile['meta']> = {}): StakFile {
   return {
     format: STAK_FORMAT, stakVersion: STAK_VERSION, schemaVersion: SCHEMA_VERSION,
-    meta: { name: doc.name, createdAt: doc.createdAt, exportedAt: new Date().toISOString(), generator: 'Calque Studio', ...extra },
+    meta: { name: doc.name, createdAt: doc.createdAt, exportedAt: new Date().toISOString(), generator: 'Stak', ...extra },
     document: { preset: doc.preset, canvas: doc.canvas, layers: doc.layers },
     assets: assetSrcs(doc.layers, doc.canvas.background).map((src) => ({ src, ...(src.startsWith('/') ? { url: origin + src } : {}) })),
     fonts: fontRefs(doc.layers),

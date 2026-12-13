@@ -61,7 +61,7 @@ Colors: "#rrggbb", "#rrggbbaa", "rgba(r,g,b,a)".`;
 
 export function buildMcpServer({ store, publicUrl, assets, files }: Runtime) {
   const server = new McpServer(
-    { name: 'calque-studio', version: '0.1.0' },
+    { name: 'stak', version: '0.1.0' },
     { instructions: `${DESIGN_RULES_SUMMARY}\n${DESIGN_GUIDELINES}` },
   );
   const editorUrl = (id: string) => `${publicUrl}/#/p/${id}`;
@@ -472,7 +472,7 @@ ${LAYER_REFERENCE}`,
 
   server.registerTool('export_stak', {
     title: 'Export .stak',
-    description: 'The whole project as a portable .stak JSON (scene graph + metadata + asset URLs + fonts). It can be re-imported here or in another Calque Studio with import_stak.',
+    description: 'The whole project as a portable .stak JSON (scene graph + metadata + asset URLs + fonts). It can be re-imported here or in another Stak with import_stak.',
     inputSchema: { project_id: z.string() },
     annotations: { readOnlyHint: true },
   }, async ({ project_id }) => guard(async () => json(toStak(await store.doc(project_id), publicUrl))));

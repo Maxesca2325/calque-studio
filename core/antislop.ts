@@ -339,5 +339,5 @@ Judgement (look at the preview, the linter cannot see these):
 - Cliché stock: no handshake, light bulb, person pointing at a laptop, diverse team laughing at a salad, globe with network lines, generic city skyline. Pick a photo that shows the actual product, place or person.
 - Emoji and generic icons are decoration, not information: an icon must carry an info (phone, WhatsApp, place, time) or go.
 - Three identical feature cards, a hero metric with a gradient, glass cards everywhere, dark mode with glowing accents: the "ten thousand other products" look. Start from the sub-niche card and its blueprint instead.
-- No caption, hashtags or long plan in the chat: the design is made in Calque, the answer is 3 lines max (editor link, export link, one short sentence), unless the user asks for the text.
+- No caption, hashtags or long plan in the chat: the design is made in Stak, the answer is 3 lines max (editor link, export link, one short sentence), unless the user asks for the text.
 `;
