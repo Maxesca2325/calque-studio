@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import type { Document } from '../../core/schema';
 import { renderDocument } from '../../core/render';
-import { api, getToken, mcpConnectorUrl, type Meta, type ProjectSummary, type DocEvent, type TemplateEntry } from './api';
+import { api, getToken, mcpConnectorUrl, type Me, type Meta, type ProjectSummary, type DocEvent, type TemplateEntry } from './api';
 import { browserEnv, onAssetsReady, prepare } from './browserEnv';
 import { Icons } from './icons';
 
@@ -129,8 +129,53 @@ export function Home({ meta, onOpen }: { meta: Meta; onOpen: (id: string) => voi
       <div className="mcp-box">
         <b style={{ color: 'var(--text)', display: 'flex', alignItems: 'center', gap: 8 }}><span style={{ width: 20, display: 'inline-flex' }}>{Icons.ai}</span>Connecter ton IA</b>
         <p>Ajoute ce serveur MCP (Streamable HTTP) dans Claude, ChatGPT ou Cursor : <code>{mcpConnectorUrl(meta)}</code></p>
+        {meta.workspaces && <p>Ton IA t’ouvre une page Calque : touche « Continuer » et elle travaille dans ton espace, sans inscription.</p>}
         <p style={{ marginBottom: 0 }}>Ensuite : « Crée une miniature YouTube pour ma vidéo sur… ». Le design apparaît ici en direct et tu peux le retoucher à la main.</p>
+        {meta.workspaces && <KeyForAi />}
       </div>
+
+      {meta.workspaces && <MySpace />}
     </main>
+  );
+}
+
+/** For an AI that cannot sign in by itself: an address that carries a key of this workspace. */
+function KeyForAi() {
+  const [url, setUrl] = useState('');
+  const [error, setError] = useState('');
+  if (url) return (
+    <p style={{ marginBottom: 0 }}>Adresse avec ta clé, à garder pour toi : <code style={{ wordBreak: 'break-all' }}>{url}</code></p>
+  );
+  return (
+    <p style={{ marginBottom: 0 }}>
+      Ton IA ne propose pas de connexion ?{' '}
+      <button className="btn" style={{ display: 'inline-flex', marginTop: 8 }} onClick={() => api.newKey('IA').then((r) => setUrl(r.mcpUrl)).catch((e) => setError(e.message))}>Créer une adresse avec clé</button>
+      {error && <span style={{ color: 'var(--danger)' }}> {error}</span>}
+    </p>
+  );
+}
+
+/** Private workspace: who sees what, Google to keep projects, a link to open them on another device. */
+function MySpace() {
+  const [me, setMe] = useState<Me | null>(null);
+  const [link, setLink] = useState('');
+  const [error, setError] = useState('');
+  useEffect(() => { api.me().then(setMe).catch(() => undefined); }, []);
+  if (!me) return null;
+  return (
+    <div className="mcp-box">
+      <b style={{ color: 'var(--text)' }}>Mon espace</b>
+      <p>Tes designs sont privés : seuls toi et les IA que tu branches les voient.</p>
+      {me.google
+        ? <p>Projets gardés avec ton compte Google{me.googleEmail ? ` (${me.googleEmail})` : ''}. Sur un autre appareil, choisis « Retrouver mes projets avec Google ».</p>
+        : me.googleAvailable
+          ? <p>Pour ne pas les perdre si tu changes d’appareil :{' '}
+              <button className="btn primary" style={{ display: 'inline-flex', marginTop: 8 }} onClick={() => api.googleStart('/').then((r) => { location.href = r.url; }).catch((e) => setError(e.message))}>Garder mes projets avec Google</button></p>
+          : <p>Ton espace est enregistré sur cet appareil.</p>}
+      {link
+        ? <p style={{ marginBottom: 0 }}>Ouvre ce lien sur ton autre appareil (valable 24 h) : <code style={{ wordBreak: 'break-all' }}>{link}</code></p>
+        : <p style={{ marginBottom: 0 }}><button className="btn" style={{ display: 'inline-flex' }} onClick={() => api.deviceLink().then((r) => setLink(r.url)).catch((e) => setError(e.message))}>Ouvrir sur un autre appareil</button></p>}
+      {error && <p style={{ color: 'var(--danger)' }}>{error}</p>}
+    </div>
   );
 }

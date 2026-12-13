@@ -186,8 +186,31 @@ function layoutAt(ctx: Ctx, layer: TextLayer, size: number, text: string) {
   return { lines, lineHeightPx, contentWidth, contentHeight, fits };
 }
 
+/** Text on a ring (warp circle): one line around the circle; shrinks only if it is longer than the ring. */
+function ringLayout(ctx: Ctx, layer: TextLayer, text: string): TextLayout {
+  const one = text.replace(/\s*\n\s*/g, ' ').trim();
+  const k = Math.abs(layer.warp!.amount) / 100;
+  const fits = (size: number) => {
+    ctx.font = fontString(layer.fontWeight, size, layer.fontFamily);
+    const R = Math.max(size, Math.min(layer.width, layer.height) / 2 - size * 0.6) * (0.6 + 0.4 * k);
+    return measure(ctx, one, size, layer.letterSpacing) <= 2 * Math.PI * R * 0.97;
+  };
+  let size = layer.fontSize;
+  let shrunk = false;
+  if (!fits(size) && layer.fit === 'shrink') {
+    let lo = Math.min(layer.minFontSize, size), hi = size;
+    for (let i = 0; i < 14 && hi - lo > 0.5; i++) { const mid = (lo + hi) / 2; if (fits(mid)) lo = mid; else hi = mid; }
+    size = Math.floor(lo * 2) / 2; shrunk = true;
+  }
+  ctx.font = fontString(layer.fontWeight, size, layer.fontFamily);
+  const width = measure(ctx, one, size, layer.letterSpacing);
+  return { fontSize: size, lines: [{ text: one, width }], lineHeightPx: size * layer.lineHeight,
+    contentWidth: Math.min(layer.width, width), contentHeight: Math.min(layer.height, size), overflows: !fits(size), shrunk };
+}
+
 export function layoutText(ctx: Ctx, layer: TextLayer): TextLayout {
   const text = transformText(layer.text, layer.textTransform);
+  if (layer.warp?.type === 'circle' && layer.warp.amount !== 0) return ringLayout(ctx, layer, text);
   let size = layer.fontSize;
   let res = layoutAt(ctx, layer, size, text);
   let shrunk = false;

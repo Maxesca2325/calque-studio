@@ -1,3 +1,4 @@
+import { randomBytes } from 'node:crypto';
 import { z } from 'zod';
 import { createCanvas } from '@napi-rs/canvas';
 import { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
@@ -46,6 +47,7 @@ import { applyKit, brandCheck, registerBrandTools } from './mcpBrand';
 import { registerFormatTools } from './mcpFormats';
 import { brandBrief } from '../core/brand';
 import { BrandError } from './brands';
+import { registerWorkTools, WORK_TOOLS_REFERENCE } from './workTools';
 
 
 const json = (data: unknown) => ({ content: [{ type: 'text' as const, text: JSON.stringify(data, null, 1) }] });
@@ -77,16 +79,27 @@ icon: iconName (Iconify id from search_icons, e.g. "mdi:whatsapp"), color (#rrgg
 group: created by op "group" (not "add"); clip (bool) — see Clipping above; children = text/shape/image layers with x/y relative to the group's top-left. Moving, rotating, hiding, locking or resizing the group applies to all children (resize scales them). Edit a child by ungrouping, or by updating the group's "children" array.
 group auto-layout: layout(none|row|column — row=left→right, column=top→bottom), gap(px between children), padding(px inside the group box), align(start|center|end|stretch — cross axis; stretch makes children fill the group's width in a column / height in a row), justify(start|center|end|space-between — main axis). With a layout the engine computes every child's x/y (and, with align:stretch, the cross size) from the group box; children's stored x/y are ignored. Use it for badges, phone pills, service lists, bottom docks, button rows — set the group box + layout once instead of positioning each child by hand.
 Paint: {type:"solid",color} | {type:"linear",angle,stops:[{offset,color}]} | {type:"radial",stops}
-Background image: {type:"image", src, dim(0-1 darken), blur(px)} — blur it to drop a photo behind readable text.
-Colors: "#rrggbb", "#rrggbbaa", "rgba(r,g,b,a)".`;
+Background image: {type:"image", src, dim(0-1 darken), blur(px), look?, adjust?} — blur it to drop a photo behind readable text.
+Colors: "#rrggbb", "#rrggbbaa", "rgba(r,g,b,a)".
+${WORK_TOOLS_REFERENCE}`;
+
+const FINISHING = `# Designer finishing (what separates "made by AI" from "made by a designer")
+- Every photo gets a look that fits the niche (list_photo_looks): warm_film for food and family, clean_clinical for health, sport_punch for match day, luxury_muted for premium. Stock photos never stay raw.
+- Tie photo and graphics together: a little grain (adjust.grain 8-15, or a full-canvas rect with pattern noise in overlay), the same colour cast (adjust.temperature or overlay in multiply with the brand colour).
+- Depth: cut-outs and cards take stacked shadows (contact + ambient), never one big soft blur.
+- Human touch, sparingly: one hand-drawn element (underline_brush, scribble_circle, arrow_hand) on the key word or price, not three.
+- Shapes with character: arch or blob photo masks (add_element as_mask_for), a burst for the price; not rounded rectangles everywhere.
+- Workflow tools: create_carousel (seamless carousels), batch_create (catalogue from a list), create_mockup (show the client), export_video (reels and statuses), share_for_review then get_review (client approval), add_qr_code (only with data the user gave).
+`;
 
 export function buildMcpServer(rt: Runtime) {
-  const { store, publicUrl, assets, files, brands } = rt;
+  const { store, publicUrl, assets, files, brands, editorUrl: linkFor, newKey } = rt;
   const server = new McpServer(
     { name: 'calque-studio', version: '0.1.0' },
-    { instructions: `${DESIGN_RULES_SUMMARY}\n${DESIGN_GUIDELINES}` },
+    { instructions: `${DESIGN_RULES_SUMMARY}\n${DESIGN_GUIDELINES}\n${FINISHING}` },
   );
-  const editorUrl = (id: string) => `${publicUrl}/#/p/${id}`;
+  // Hosted: the link also opens the caller's private workspace in the browser (valid 24 h).
+  const editorUrl = (id: string) => linkFor ? linkFor(id) : Promise.resolve(`${publicUrl}/#/p/${id}`);
 
   server.registerTool('get_design_guidelines', {
     title: 'Design guidelines',
@@ -141,7 +154,7 @@ export function buildMcpServer(rt: Runtime) {
     title: 'List projects',
     description: 'Projects in the editor, most recently edited first.',
     annotations: { readOnlyHint: true },
-  }, async () => guard(async () => json((await store.list()).map((p) => ({ ...p, editorUrl: editorUrl(p.id) })))));
+  }, async () => guard(async () => json(await Promise.all((await store.list()).map(async (p) => ({ ...p, editorUrl: await editorUrl(p.id) }))))));
 
   server.registerTool('create_project', {
     title: 'Create project',
@@ -164,7 +177,7 @@ export function buildMcpServer(rt: Runtime) {
     if (n || st || kit) doc = (await store.mutate(doc.id, [{ op: 'set_canvas', ...(n || st ? { art: { ...(n ? { niche: n } : {}), ...(st ? { style: st } : {}) } } : {}), ...(kit ? { brand: kit.id } : {}) }], 'agent')).doc;
     const preset = CANVAS_PRESETS.find((p) => p.id === doc.preset);
     return json({
-      projectId: doc.id, editorUrl: editorUrl(doc.id), version: doc.version, canvas: doc.canvas,
+      projectId: doc.id, editorUrl: await editorUrl(doc.id), version: doc.version, canvas: doc.canvas,
       margin: preset?.margin, unsafeZones: preset?.unsafe ?? [], tips: preset?.tips ?? [], art: doc.art ?? null,
       ...(kit ? { brand: { kit, brief: brandBrief(kit) } } : {}),
       next: doc.art?.niche
@@ -180,7 +193,7 @@ export function buildMcpServer(rt: Runtime) {
   }, async ({ project_id, name }) => guard(async () => {
     const doc = await duplicateProject(project_id, store, 'agent');
     if (name) await store.mutate(doc.id, [{ op: 'set_canvas', name }], 'agent');
-    return json({ projectId: doc.id, editorUrl: editorUrl(doc.id) });
+    return json({ projectId: doc.id, editorUrl: await editorUrl(doc.id) });
   }));
 
   server.registerTool('delete_project', {
@@ -235,17 +248,25 @@ ${LAYER_REFERENCE}`,
       guides: z.boolean().default(false),
       niche: NicheId.optional().describe('Sub-niche of the design (get_design_guidelines niche): adds its checks (title font and case, background, calm effects, colours, empty space, photo treatment). Default: the niche stored on the project.'),
       style: StyleId.optional(),
+      slide: z.number().int().min(1).max(10).optional().describe('Carousel: show only this slide (1 = first). Issues still cover the whole carousel'),
+      time: z.number().min(0).max(60).optional().describe('Animated design: the frame at this time in seconds (checks motion before export_video)'),
     },
     annotations: { readOnlyHint: true },
-  }, async ({ project_id, size, guides, niche, style }) => guard(async () => {
+  }, async ({ project_id, size, guides, niche, style, slide, time }) => guard(async () => {
     const doc = await store.doc(project_id);
-    const scale = size / Math.max(doc.canvas.width, doc.canvas.height);
-    const { buffer, result, canvas } = await renderToBuffer(doc, scale, 'png');
+    const slides = doc.slides ?? 1;
+    const viewW = slide && slides > 1 ? doc.canvas.width / slides : doc.canvas.width;
+    const scale = size / Math.max(viewW, doc.canvas.height);
+    const shot = await renderToBuffer(doc, scale, 'png', 92, { ...(slide && slides > 1 ? { slide: slide - 1 } : {}), ...(time !== undefined ? { time } : {}) });
+    const { buffer, canvas } = shot;
+    // Issues are measured on the whole still design, whatever is shown.
+    const result = slide && slides > 1 || time !== undefined ? (await renderToBuffer(doc, Math.min(1, 1024 / Math.max(doc.canvas.width, doc.canvas.height)), 'png')).result : shot.result;
     let png = buffer;
     if (guides) {
       const c = createCanvas(canvas.width, canvas.height);
       const ctx = c.getContext('2d');
       ctx.drawImage(canvas, 0, 0);
+      if (slide && slides > 1) ctx.translate(-(slide - 1) * viewW * scale, 0);
       drawGuides(ctx, doc, scale);
       png = await c.encode('png');
     }
@@ -491,7 +512,7 @@ ${LAYER_REFERENCE}`,
     let doc = await createFromTemplate(template_id, assets, store, 'agent', name);
     const branded = kit ? await applyKit(rt, doc, kit) : null;
     if (branded) doc = await store.doc(doc.id);
-    return json({ projectId: doc.id, editorUrl: editorUrl(doc.id), version: doc.version, art: doc.art ?? null,
+    return json({ projectId: doc.id, editorUrl: await editorUrl(doc.id), version: doc.version, art: doc.art ?? null,
       layers: doc.layers.map((l) => ({ id: l.id, type: l.type, ...(l.role ? { role: l.role } : {}), ...('fillIn' in l && l.fillIn ? { fillIn: true } : {}), ...(l.type === 'text' ? { text: l.text } : {}) })),
       ...(branded ? { brand: { id: branded.brand, changes: branded.changes, errors: branded.errors, warnings: branded.warnings } } : {}) });
   }));
@@ -543,7 +564,7 @@ ${LAYER_REFERENCE}`,
       raw = await res.text();
     }
     const doc = await importStak(raw, assets, store, 'agent', name);
-    return json({ projectId: doc.id, editorUrl: editorUrl(doc.id), layers: doc.layers.length });
+    return json({ projectId: doc.id, editorUrl: await editorUrl(doc.id), layers: doc.layers.length });
   }));
 
   server.registerTool('export_design', {
@@ -571,7 +592,8 @@ ${LAYER_REFERENCE}`,
       const uniq = issues.filter((i) => { const k = `${i.code}|${i.layerId ?? ''}`; if (seen.has(k)) return false; seen.add(k); return true; });
       const errors = uniq.filter((i) => i.severity === 'error');
       if (errors.length && !force) return json({ exported: false, reason: 'Fix these errors first (render_preview), then export again.', ...summarizeIssues(uniq), issues: errors });
-      const file = `${doc.id}-v${doc.version}-print.pdf`;
+      // 128 random bits, as for the other exports: a print file cannot be guessed from the project id.
+      const file = `${doc.id}-v${doc.version}-print-${randomBytes(16).toString('hex')}.pdf`;
       await files.put('export', file, 'application/pdf', pdf.buffer);
       return json({
         url: `${publicUrl}/exports/${file}`, format: 'pdf', bytes: pdf.buffer.length, dpi: pdf.dpi,
@@ -594,7 +616,21 @@ ${LAYER_REFERENCE}`,
     if (errors.length && !force) {
       return json({ exported: false, reason: 'Fix these errors first (render_preview), then export again.', ...summarizeIssues(issues), issues: errors });
     }
-    const file = `${doc.id}-v${doc.version}-${scale}x.${format === 'jpeg' ? 'jpg' : format}`;
+    const ext = format === 'jpeg' ? 'jpg' : format;
+    if ((doc.slides ?? 1) > 1) {
+      // Carousel: one file per slide, in order (128 random bits each: links cannot be guessed).
+      const urls: string[] = [];
+      const rnd = randomBytes(16).toString('hex');
+      for (let s = 0; s < doc.slides!; s++) {
+        const part = await renderToBuffer(doc, scale, format, 92, { slide: s });
+        const name = `${doc.id}-v${doc.version}-${scale}x-${rnd}-s${s + 1}.${ext}`;
+        await files.put('export', name, `image/${format}`, part.buffer);
+        urls.push(`${publicUrl}/exports/${name}`);
+      }
+      return json({ url: urls[0], slides: urls, width: Math.round(width / doc.slides!), height, ...summarizeIssues(issues), ...(errors.length ? { forced: true, issues: errors } : {}) });
+    }
+    // 128 random bits: an export link cannot be guessed from the project id.
+    const file = `${doc.id}-v${doc.version}-${scale}x-${randomBytes(16).toString('hex')}.${ext}`;
     await files.put('export', file, `image/${format}`, buffer);
     return json({
       url: `${publicUrl}/exports/${file}`, width, height,
@@ -624,5 +660,6 @@ ${LAYER_REFERENCE}`,
     return r ? json({ version: r.doc.version, redone: r.undone.summary }) : fail('Nothing to redo');
   }));
 
+  registerWorkTools(server, { store, publicUrl, assets, files, editorUrl: linkFor, newKey } as Runtime);
   return server;
 }

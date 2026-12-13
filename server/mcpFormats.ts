@@ -24,14 +24,15 @@ export async function adaptProject(rt: Runtime, doc: Document, format: string, n
   const r = recompose(doc, { preset: format }, { measure: measureText, fitted: fittedSize });
   const created = await rt.store.create({
     name: (name ?? `${doc.name} (${p.label})`).slice(0, 120), preset: format, width: r.canvas.width, height: r.canvas.height,
-    background: r.canvas.background, layers: r.layers, art: doc.art, brand: doc.brand,
+    background: r.canvas.background, layers: r.layers,
+    extra: { ...(doc.art ? { art: doc.art } : {}), ...(doc.brand ? { brand: doc.brand } : {}) },
   }, 'agent');
   const { issues: found } = await analyze(created);
   const issues: Issue[] = [...found, ...await brandCheck(rt, created)];
   return { doc: created, mode: r.mode, notes: r.notes, issues };
 }
 
-export function registerFormatTools(server: McpServer, rt: Runtime, json: Json, guard: Guard, editorUrl: (id: string) => string) {
+export function registerFormatTools(server: McpServer, rt: Runtime, json: Json, guard: Guard, editorUrl: (id: string) => Promise<string>) {
   server.registerTool('adapt_design', {
     title: 'Adapt design to other formats',
     description: `One design, every format: from a finished design, creates one new project per format with the layout RECOMPOSED for that frame, never stretched. Background re-cut to cover, header/footer bands kept on their edge with what sits on them, logo and corner badges kept in their corner, the main photo or cut-out kept on its edge (a cut-out bleeding off the bottom still does), texts and their buttons kept together and laid out again in reading order: same layout re-spaced for a close ratio, photo and text stacked for a taller format (post → story, WhatsApp status), photo on one side and a text column on the other for a wider one (post → YouTube, LinkedIn, Facebook). Type is scaled to the new canvas, never under the format's readable size, and kept out of the platform UI zones. The source is not changed. Art direction and brand kit carry over. Each new project comes back with its issues and a small preview: fix them with batch_mutate_layers, then render_preview as usual. Formats: ${CANVAS_PRESETS.map((p) => p.id).join(', ')}.`,
@@ -47,7 +48,7 @@ export function registerFormatTools(server: McpServer, rt: Runtime, json: Json, 
     for (const f of formats) {
       const a = await adaptProject(rt, doc, f);
       const errs = a.issues.filter((i) => i.severity === 'error'), warns = a.issues.filter((i) => i.severity === 'warning');
-      results.push({ format: f, projectId: a.doc.id, editorUrl: editorUrl(a.doc.id), canvas: { width: a.doc.canvas.width, height: a.doc.canvas.height },
+      results.push({ format: f, projectId: a.doc.id, editorUrl: await editorUrl(a.doc.id), canvas: { width: a.doc.canvas.width, height: a.doc.canvas.height },
         layout: a.mode, notes: a.notes, errors: errs.length, warnings: warns.length, issues: [...errs, ...warns] });
       if (preview_size) {
         const { buffer } = await renderToBuffer(a.doc, preview_size / Math.max(a.doc.canvas.width, a.doc.canvas.height), 'png');

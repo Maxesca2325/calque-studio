@@ -37,8 +37,15 @@ export async function duplicateProject(id: string, store: Store, origin: Origin)
   return store.create({
     name: `${src.name} (copie)`.slice(0, 120), preset: src.preset ?? undefined,
     width: src.canvas.width, height: src.canvas.height, background: src.canvas.background, layers: structuredClone(src.layers) as Layer[],
-    art: src.art, brand: src.brand,
+    extra: docExtra(src),
   }, origin);
+}
+
+/** Settings beyond canvas and layers that a copy keeps (art direction, carousel, grid, video, uploaded fonts). */
+export function docExtra(d: Document) {
+  const out: Record<string, unknown> = {};
+  for (const k of ['art', 'brand', 'slides', 'grid', 'motion', 'fonts'] as const) if (d[k] !== undefined) out[k] = structuredClone(d[k]);
+  return out as Partial<Pick<Document, 'art' | 'brand' | 'slides' | 'grid' | 'motion' | 'fonts'>>;
 }
 
 // ---------------------------------------------------------------- templates (showcase .stak files shipped with the app)
@@ -96,6 +103,6 @@ export async function createFromTemplate(id: string, assets: Assets, store: Stor
   return store.create({
     name: name ?? t.name, preset: d.preset ?? undefined,
     width: d.canvas.width, height: d.canvas.height, background: d.canvas.background, layers: structuredClone(d.layers),
-    ...(t.niche ? { art: { niche: t.niche, ...(t.style ? { style: t.style } : {}) } } : {}),
+    ...(t.niche ? { extra: { art: { niche: t.niche, ...(t.style ? { style: t.style } : {}) } } } : {}),
   }, origin);
 }

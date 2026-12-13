@@ -5,6 +5,9 @@ import { layoutText, spanLayout, fontString, transformText, charFont, type Ctx, 
 import { parseColor, mix } from './color';
 import { childToCanvas, laidOutChildren } from './geometry';
 import { buildField, applyMaterial, renderSdfInnerStroke } from './sdf';
+import { applyAdjust, resolveAdjust, type Adjust } from './adjust';
+import { fillPattern } from './pattern';
+import { evalMotion, STILL, type MotionState } from './animation';
 
 type AnyCanvas = { width: number; height: number; getContext(type: '2d'): unknown };
 
@@ -17,6 +20,10 @@ export interface RenderEnv {
 export interface RenderOptions {
   /** Device pixels per canvas unit. */
   scale?: number;
+  /** Time in seconds for animated documents (video frames). Undefined = the still design (every layer at rest). */
+  time?: number;
+  /** Part of the canvas to draw (a carousel slide); the output canvas is viewport-sized × scale. */
+  viewport?: { x: number; y: number; width: number; height: number };
   skip?: Set<string>;
   drawBackground?: boolean;
 }
@@ -24,6 +31,9 @@ export interface RenderOptions {
 export interface RenderResult {
   text: Map<string, TextLayout>;
   missingImages: string[];
+  /** Internal: animation time and canvas size, threaded to every layer. */
+  time?: number;
+  canvasMin?: number;
 }
 
 const rad = (d: number) => (d * Math.PI) / 180;
@@ -98,6 +108,27 @@ function applyShadow(ctx: Ctx, s: { color: string; blur: number; x: number; y: n
   ctx.shadowOffsetY = s.y * scale;
 }
 
+/** Draws fn several times, once per extra stacked shadow (shadow only: the shape itself is pushed off-canvas). */
+function stackShadows(ctx: Ctx, shadows: { color: string; blur: number; x: number; y: number }[] | undefined, scale: number, draw: () => void) {
+  if (!shadows?.length) return;
+  const far = 100000;
+  for (const s of shadows) {
+    ctx.save();
+    ctx.shadowColor = s.color;
+    ctx.shadowBlur = s.blur * scale;
+    // Offset in device space: transform-independent, so the shadow lands at x/y even on a rotated layer.
+    const m = ctx.getTransform();
+    // Move the drawing far away in user space and bring its shadow back with the offset.
+    const ux = far, uy = 0;
+    const dxDev = m.a * ux + m.c * uy, dyDev = m.b * ux + m.d * uy;
+    ctx.shadowOffsetX = s.x * scale - dxDev;
+    ctx.shadowOffsetY = s.y * scale - dyDev;
+    ctx.translate(ux, uy);
+    draw();
+    ctx.restore();
+  }
+}
+
 function clearShadow(ctx: Ctx) {
   ctx.shadowColor = 'transparent';
   ctx.shadowBlur = 0;
@@ -105,7 +136,15 @@ function clearShadow(ctx: Ctx) {
   ctx.shadowOffsetY = 0;
 }
 
-function drawShape(ctx: Ctx, l: ShapeLayer, scale: number) {
+function drawShape(ctx: Ctx, l: ShapeLayer, scale: number, env?: RenderEnv) {
+  if (l.shadows?.length && l.shape !== 'line' && (l.fill || l.stroke)) {
+    stackShadows(ctx, l.shadows, scale, () => {
+      shapePath(ctx, l);
+      ctx.fillStyle = '#000';
+      if (l.fill) ctx.fill(l.shape === 'path' ? l.fillRule : 'nonzero');
+      else if (l.stroke) { ctx.lineWidth = l.stroke.width; ctx.strokeStyle = '#000'; ctx.stroke(); }
+    });
+  }
   shapePath(ctx, l);
   if (l.shape === 'line') {
     applyShadow(ctx, l.shadow, scale);
@@ -122,6 +161,16 @@ function drawShape(ctx: Ctx, l: ShapeLayer, scale: number) {
     clearShadow(ctx);
   } else if (l.shadow && l.stroke) {
     applyShadow(ctx, l.shadow, scale);
+  }
+  if (l.pattern && env) {
+    // Texture over the fill (or alone when fill is null), clipped to the shape.
+    ctx.save();
+    clearShadow(ctx);
+    shapePath(ctx, l);
+    ctx.clip(l.shape === 'path' ? l.fillRule : 'nonzero');
+    fillPattern(ctx as unknown as CanvasRenderingContext2D, l.pattern, l.width, l.height, scale, env.createCanvas);
+    ctx.restore();
+    shapePath(ctx, l);
   }
   if (l.stroke && l.stroke.width > 0) strokeShape(ctx, l.stroke);
 }
@@ -220,7 +269,8 @@ function imageComposite(l: ImageLayer, img: CanvasImageSource, env: RenderEnv, s
   const { width: w, height: h } = l;
   const k = Math.min(scale, MAX_SIDE / Math.max(w, h));
   const maskImg = l.paintMask ? env.getImage(l.paintMask) : undefined;
-  const key = JSON.stringify([l.src, w, h, l.fit, l.crop, l.filters, l.mask, l.radius, l.flipX, l.gradientFade, l.paintMask, !!maskImg, Math.round(k * 1000)]);
+  const adj = resolveAdjust(l.look, l.adjust);
+  const key = JSON.stringify([l.src, w, h, l.fit, l.crop, l.filters, l.mask, l.radius, l.flipX, l.flipY, adj, l.overlay, l.gradientFade, l.paintMask, !!maskImg, Math.round(k * 1000)]);
   const hit = imageCache.get(key);
   if (hit) return hit;
 
@@ -241,9 +291,31 @@ function imageComposite(l: ImageLayer, img: CanvasImageSource, env: RenderEnv, s
   if (l.mask !== 'none') { maskPath(c, l.mask, w, h); c.clip(); }
   else if (l.radius > 0) { roundRectPath(c, 0, 0, w, h, l.radius); c.clip(); }
   if (l.flipX) { c.translate(w, 0); c.scale(-1, 1); }
+  if (l.flipY) { c.translate(0, h); c.scale(1, -1); }
   if (filter) c.filter = filter;
   drawImageFit(c, img, l.fit, w, h, l.crop);
   c.restore();
+  if (adj) applyAdjust(out, adj, k, env.createCanvas);
+  if (l.overlay && l.overlay.opacity > 0) {
+    // Colour wash / gradient inside the photo's silhouette: blended on a copy, then kept where the photo is.
+    const o = env.createCanvas(out.width, out.height);
+    const oc = ctxOf(o);
+    oc.drawImage(out as unknown as CanvasImageSource, 0, 0);
+    oc.scale(k, k);
+    oc.globalAlpha = l.overlay.opacity;
+    oc.globalCompositeOperation = (l.overlay.blendMode === 'normal' ? 'source-over' : l.overlay.blendMode) as GlobalCompositeOperation;
+    oc.fillStyle = makePaint(oc, l.overlay.fill, { x: 0, y: 0, w, h });
+    oc.fillRect(0, 0, w, h);
+    oc.setTransform(1, 0, 0, 1, 0, 0);
+    oc.globalAlpha = 1;
+    oc.globalCompositeOperation = 'destination-in';
+    oc.drawImage(out as unknown as CanvasImageSource, 0, 0);
+    c.save();
+    c.setTransform(1, 0, 0, 1, 0, 0);
+    c.clearRect(0, 0, out.width, out.height);
+    c.drawImage(o as unknown as CanvasImageSource, 0, 0);
+    c.restore();
+  }
   if (l.gradientFade && l.gradientFade.intensity > 0) applyFade(c, l.gradientFade, w, h);
   // Painted mask: keep only where the mask image is opaque (hand eraser, or mask_image).
   if (maskImg) {
@@ -263,6 +335,7 @@ function drawImageLayer(ctx: Ctx, l: ImageLayer, env: RenderEnv, scale: number, 
   const { width: w, height: h } = l;
   if (!img) { missing.push(l.src); drawPlaceholder(ctx, w, h); return; }
   const comp = imageComposite(l, img, env, scale) as unknown as CanvasImageSource;
+  stackShadows(ctx, l.shadows, scale, () => ctx.drawImage(comp, 0, 0, w, h));
   // The shadow follows the composite's alpha: it hugs a cut-out subject and fades with gradientFade.
   if (l.shadow) {
     ctx.save();
@@ -326,6 +399,7 @@ type GlyphMode = 'fill' | 'stroke';
 function drawGlyphs(ctx: Ctx, l: TextLayer, size: number, line: PlacedLine, mode: GlyphMode) {
   const draw = (s: string, x: number, y: number) => (mode === 'fill' ? ctx.fillText(s, x, y) : ctx.strokeText(s, x, y));
   const ls = l.letterSpacing * size;
+  if (l.warp && l.warp.amount !== 0) { drawWarped(ctx, l, size, line, draw, ls); return; }
   if (l.curve !== 0) {
     const bend = l.curve / 100;
     const R = l.width / (Math.abs(bend) * Math.PI);
@@ -357,13 +431,60 @@ function drawGlyphs(ctx: Ctx, l: TextLayer, size: number, line: PlacedLine, mode
   }
 }
 
+/** Kittl-style text transforms: each glyph placed (and tilted) along a wave, a rising line, a flag or a circle. */
+function drawWarped(ctx: Ctx, l: TextLayer, size: number, line: PlacedLine, draw: (s: string, x: number, y: number) => void, ls: number) {
+  const w = l.warp!;
+  const k = w.amount / 100;
+  const chars = Array.from(line.text);
+  const adv = chars.map((ch) => ctx.measureText(ch).width + ls);
+  if (w.type === 'circle') {
+    // Text on a ring centred in the box; the line's distance from the box centre sets the ring radius.
+    const cx = l.width / 2, cy = l.height / 2;
+    const R = Math.max(size, Math.min(l.width, l.height) / 2 - size * 0.6) * (0.6 + 0.4 * Math.abs(k));
+    const total = adv.reduce((a, b) => a + b, 0);
+    const inside = k < 0;
+    let s = -total / 2;
+    chars.forEach((ch, i) => {
+      const phi = (s + adv[i] / 2) / R;
+      ctx.save();
+      if (!inside) { ctx.translate(cx + R * Math.sin(phi), cy - R * Math.cos(phi)); ctx.rotate(phi); }
+      else { ctx.translate(cx - R * Math.sin(phi), cy + R * Math.cos(phi)); ctx.rotate(-phi); }
+      ctx.textAlign = 'center';
+      draw(ch, 0, 0);
+      ctx.restore();
+      s += adv[i];
+    });
+    return;
+  }
+  let x = line.x;
+  chars.forEach((ch, i) => {
+    const xc = x + adv[i] / 2;
+    const u = l.width > 0 ? xc / l.width : 0.5; // 0..1 across the box
+    let dy = 0, rot = 0, sy = 1;
+    if (w.type === 'wave') { dy = Math.sin(u * Math.PI * 2) * size * 0.35 * k; }
+    else if (w.type === 'flag') {
+      const amp = size * 0.45 * k * (0.3 + 0.7 * u);
+      dy = Math.sin(u * Math.PI * 2.2) * amp;
+      rot = Math.atan(Math.cos(u * Math.PI * 2.2) * amp * Math.PI * 2.2 / Math.max(1, l.width)) ;
+    } else if (w.type === 'rise') { dy = -(u - 0.5) * size * 1.2 * k; rot = Math.atan(-size * 1.2 * k / Math.max(1, l.width)); }
+    else if (w.type === 'bulge') { sy = 1 + 0.6 * k * Math.sin(u * Math.PI); }
+    ctx.save();
+    ctx.translate(xc, line.y + dy);
+    if (rot) ctx.rotate(rot);
+    if (sy !== 1) ctx.scale(1, sy);
+    draw(ch, -adv[i] / 2 + ls / 2, 0);
+    ctx.restore();
+    x += adv[i];
+  });
+}
+
 function textPad(l: TextLayer, size: number) {
   const strokes = l.strokes.reduce((a, s) => a + s.width, 0);
   const ext = l.extrude ? l.extrude.depth : 0;
   const glow = l.glow ? l.glow.blur * 2 : 0;
   const sh = l.shadow ? l.shadow.blur * 2 + Math.max(Math.abs(l.shadow.x), Math.abs(l.shadow.y)) : 0;
   const bg = l.background ? Math.max(l.background.paddingX, l.background.paddingY) : 0;
-  const curve = l.curve ? l.width / 2 : 0;
+  const curve = l.curve || l.warp?.type === 'circle' ? l.width / 2 : l.warp ? size * 0.8 * Math.abs(l.warp.amount) / 100 + size * 0.3 : 0;
   return Math.ceil(strokes + ext + Math.max(glow, sh) + bg + curve + size * 0.6 + 4);
 }
 
@@ -371,7 +492,7 @@ const cache = new Map<string, AnyCanvas>();
 const CACHE_MAX = 96;
 
 /** Must be called when fonts finish loading (cached text was drawn with fallback fonts). */
-export function clearRenderCache() { cache.clear(); imageCache.clear(); }
+export function clearRenderCache() { cache.clear(); imageCache.clear(); bgCache.clear(); }
 
 // ---- Studio text effects (texture, bevel, inner stroke): all clipped to the glyph silhouette ----
 
@@ -439,7 +560,7 @@ function textureInGlyphs(env: RenderEnv, W: number, H: number, scale: number, pa
 function renderTextComposite(l: TextLayer, lay: TextLayout, env: RenderEnv, scale: number) {
   const pad = textPad(l, lay.fontSize);
   const key = JSON.stringify([l.text, l.fontFamily, l.fontWeight, lay.fontSize, l.lineHeight, l.letterSpacing,
-    l.align, l.verticalAlign, l.textTransform, l.fill, l.strokes, l.shadow, l.glow, l.extrude, l.curve,
+    l.align, l.verticalAlign, l.textTransform, l.fill, l.strokes, l.shadow, l.glow, l.extrude, l.curve, l.warp,
     l.background, l.gradientFill, l.textureFill, l.bevel, l.innerStroke, l.material3d, l.width, l.height, scale]);
   const hit = cache.get(key);
   if (hit) return { canvas: hit, pad };
@@ -728,7 +849,7 @@ function renderSpanComposite(l: TextLayer, sl: StyledLine[], lay: TextLayout, en
 
 function drawText(ctx: Ctx, l: TextLayer, env: RenderEnv, scale: number, results: RenderResult) {
   // Rich text: a different layout/draw path (several styles in one block), but not with curve/extrude.
-  if (l.spans && l.spans.length && !l.curve && !l.extrude) {
+  if (l.spans && l.spans.length && !l.curve && !l.extrude && !l.warp) {
     const { lay, lines } = spanLayout(ctx, l);
     results.text.set(l.id, lay);
     if (!lines.some((ln) => ln.text.trim())) return;
@@ -745,9 +866,29 @@ function drawText(ctx: Ctx, l: TextLayer, env: RenderEnv, scale: number, results
 
 // ---------------------------------------------------------------- document
 
-function drawBackground(ctx: Ctx, bg: Background, w: number, h: number, env: RenderEnv, missing: string[]) {
+const bgCache = new Map<string, AnyCanvas>();
+/** The background photo with its look/adjustments baked in (cached). */
+function adjustedBackground(img: CanvasImageSource, src: string, adj: Adjust, env: RenderEnv, w: number, h: number, scale: number): CanvasImageSource {
+  const k = Math.min(scale, MAX_SIDE / Math.max(w, h));
+  const key = JSON.stringify([src, adj, w, h, Math.round(k * 1000)]);
+  let c = bgCache.get(key);
+  if (!c) {
+    c = env.createCanvas(Math.max(1, Math.ceil(w * k)), Math.max(1, Math.ceil(h * k)));
+    const x = ctxOf(c);
+    x.scale(k, k);
+    drawImageFit(x, img, 'cover', w, h);
+    applyAdjust(c, adj, k, env.createCanvas);
+    if (bgCache.size > 8) bgCache.delete(bgCache.keys().next().value as string);
+    bgCache.set(key, c);
+  }
+  return c as unknown as CanvasImageSource;
+}
+
+function drawBackground(ctx: Ctx, bg: Background, w: number, h: number, env: RenderEnv, missing: string[], scale = 1) {
   if (bg.type === 'image') {
-    const img = env.getImage(bg.src);
+    const raw = env.getImage(bg.src);
+    const adj = raw ? resolveAdjust(bg.look, bg.adjust) : null;
+    const img = raw && adj ? adjustedBackground(raw, bg.src, adj, env, w, h, scale) : raw;
     if (img) {
       if (bg.blur > 0) {
         // Oversize + clip so the blur doesn't leak transparent edges into the canvas border.
@@ -770,14 +911,35 @@ function drawBackground(ctx: Ctx, bg: Background, w: number, h: number, env: Ren
   ctx.fillRect(0, 0, w, h);
 }
 
+/** A text layer cut to its first characters (typewriter), keeping the font size of the full text. */
+function typed(ctx: Ctx, l: TextLayer, frac: number): TextLayer {
+  if (frac >= 1) return l;
+  const full = layoutText(ctx, l);
+  const chars = Array.from(l.text);
+  const n = Math.floor(chars.length * frac);
+  return { ...l, text: chars.slice(0, n).join(''), spans: undefined, fit: 'none', fontSize: full.fontSize };
+}
+
 export function renderLayer(ctx: Ctx, layer: Layer, env: RenderEnv, scale: number, results: RenderResult) {
+  const m: MotionState = results.time !== undefined && layer.animation
+    ? evalMotion(layer.animation, results.time, results.canvasMin ?? 1080) : STILL;
+  if (m.opacity <= 0.001 || (m.reveal && m.reveal.amount <= 0.001) || m.scale <= 0.001) return;
   ctx.save();
-  ctx.globalAlpha = layer.opacity;
+  ctx.globalAlpha = layer.opacity * m.opacity;
   ctx.globalCompositeOperation = (layer.blendMode === 'normal' ? 'source-over' : layer.blendMode) as GlobalCompositeOperation;
-  ctx.translate(layer.x + layer.width / 2, layer.y + layer.height / 2);
-  if (layer.rotation) ctx.rotate(rad(layer.rotation));
+  ctx.translate(layer.x + layer.width / 2 + m.dx, layer.y + layer.height / 2 + m.dy);
+  if (layer.rotation || m.rotate) ctx.rotate(rad(layer.rotation + m.rotate));
+  if (m.scale !== 1) ctx.scale(m.scale, m.scale);
   ctx.translate(-layer.width / 2, -layer.height / 2);
-  if (layer.type === 'shape') drawShape(ctx, layer, scale);
+  if (m.blur > 0.2) ctx.filter = `blur(${m.blur * scale}px)`;
+  if (m.reveal) {
+    ctx.beginPath();
+    if (m.reveal.dir === 'right') ctx.rect(-layer.width, -layer.height, layer.width * (1 + m.reveal.amount), layer.height * 3);
+    else ctx.rect(-layer.width, layer.height * (1 - m.reveal.amount), layer.width * 3, layer.height * 2);
+    ctx.clip();
+  }
+  if (m.chars < 1 && layer.type === 'text') { drawText(ctx, typed(ctx, layer, m.chars), env, scale, results); ctx.restore(); return; }
+  if (layer.type === 'shape') drawShape(ctx, layer, scale, env);
   else if (layer.type === 'image') drawImageLayer(ctx, layer, env, scale, results.missingImages);
   else if (layer.type === 'group') drawGroup(ctx, layer, env, scale, results);
   else if (layer.type === 'icon') drawIcon(ctx, layer, env, scale, results.missingImages);
@@ -790,6 +952,7 @@ function drawIcon(ctx: Ctx, l: IconLayer, env: RenderEnv, scale: number, missing
   const src = iconSrc(l);
   const img = env.getImage(src);
   if (!img) { missing.push(src); drawPlaceholder(ctx, l.width, l.height); return; }
+  stackShadows(ctx, l.shadows, scale, () => drawImageFit(ctx, img, 'contain', l.width, l.height));
   ctx.save();
   applyShadow(ctx, l.shadow, scale);
   drawImageFit(ctx, img, 'contain', l.width, l.height);
@@ -846,11 +1009,15 @@ export function flattenLayers(layers: Layer[]): Exclude<Layer, GroupLayer>[] {
 
 export function renderDocument(ctx: Ctx, doc: Document, env: RenderEnv, opts: RenderOptions = {}): RenderResult {
   const scale = opts.scale ?? 1;
-  const results: RenderResult = { text: new Map(), missingImages: [] };
+  const results: RenderResult = { text: new Map(), missingImages: [], time: opts.time, canvasMin: Math.min(doc.canvas.width / (doc.slides ?? 1), doc.canvas.height) };
   ctx.save();
   ctx.scale(scale, scale);
+  if (opts.viewport) {
+    ctx.clearRect(0, 0, opts.viewport.width, opts.viewport.height);
+    ctx.translate(-opts.viewport.x, -opts.viewport.y);
+  }
   ctx.clearRect(0, 0, doc.canvas.width, doc.canvas.height);
-  if (opts.drawBackground !== false) drawBackground(ctx, doc.canvas.background, doc.canvas.width, doc.canvas.height, env, results.missingImages);
+  if (opts.drawBackground !== false) drawBackground(ctx, doc.canvas.background, doc.canvas.width, doc.canvas.height, env, results.missingImages, scale);
   for (const layer of doc.layers) {
     if (!layer.visible || opts.skip?.has(layer.id)) continue;
     paintLayer(ctx, layer, env, scale, results, doc.canvas.width, doc.canvas.height);

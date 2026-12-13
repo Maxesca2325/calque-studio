@@ -17,6 +17,9 @@ Version « prod » (un seul port) : `npm run build && npm start` → http://loca
 
 - **Sur ton téléphone** : même Wi-Fi que le PC, ouvre l'adresse « Sur ton téléphone » affichée au démarrage.
 - **Connecter Claude / ChatGPT / Cursor** : serveur MCP Streamable HTTP à `http://<hôte>:8787/mcp`.
+  En ligne, chaque personne a son **espace privé, créé tout seul, sans inscription** : l'IA se branche par OAuth
+  (une page Calque, un bouton « Continuer »), l'éditeur reçoit une clé à la première visite, et « Garder mes projets »
+  relie l'espace à Google pour le retrouver sur un autre appareil (voir « Espaces privés » plus bas).
   Pour une IA dans le cloud (claude.ai), expose le port avec un tunnel HTTPS et protège-le :
   `STUDIO_TOKEN=un-secret PUBLIC_URL=https://ton-tunnel npm start` (l'IA envoie `Authorization: Bearer un-secret`,
   le navigateur s'ouvre une fois avec `?token=un-secret`).
@@ -31,8 +34,26 @@ Pour un déploiement automatique à chaque push, reconnecte GitHub dans Vercel p
 
 
 En ligne, l'éditeur et le serveur MCP tournent sur **Vercel** ; les projets, images et exports sont dans **Supabase**
-(projet `calque-studio`, tables `projects` et `files`). Les lignes ne sont lisibles qu'avec le mot de passe du studio
-(politique RLS sur l'en-tête `x-studio-key`), donc la clé publique Supabase intégrée au code n'ouvre rien seule.
+(projet `calque-studio`, tables `projects` et `files`).
+
+### Espaces privés
+
+Chaque ligne de `projects` et `files` appartient à un espace (`owner`). La base elle-même (RLS) ne montre à une
+requête que les lignes de l'espace de sa clé (en-tête `x-calque-key`, seule l'empreinte SHA-256 est gardée dans
+`private.tokens`). La clé publique Supabase intégrée au code n'ouvre donc rien seule. L'ancien mot de passe du
+studio (`STUDIO_TOKEN`, en-tête `x-studio-key`) ouvre l'espace de Max, qui a reçu tous les projets d'avant.
+
+- **IA** : OAuth 2.1 standard (`/.well-known/oauth-protected-resource`, enregistrement dynamique, PKCE). La page
+  `/oauth/authorize` reprend l'espace du navigateur, ou en crée un. Jetons d'accès 24 h, renouvelables 180 jours.
+- **IA sans OAuth** : « Créer une adresse avec clé » dans l'éditeur donne `…/mcp?key=…`.
+- **Éditeur** : `POST /api/workspace` à la première visite ; les liens `editorUrl` des outils MCP ouvrent l'espace de l'IA (24 h).
+- **Google** (« Garder mes projets ») : actif quand `GOOGLE_CLIENT_ID` et `GOOGLE_CLIENT_SECRET` existent
+  (redirection autorisée : `https://<hôte>/auth/google/callback`). Relier un 2e appareil fusionne son espace dans le premier.
+- **Fichiers** : écrire et lister sont réservés au propriétaire ; lire se fait par nom exact (balises `<img>`, liens
+  d'export), et les nouveaux noms sont imprévisibles (128 bits pour les exports). 50 Mo par espace.
+- Les appels qui créent un espace ou donnent un jeton exigent `CALQUE_SERVER_KEY` (= `private.settings` `server_key`).
+
+Migration : `supabase/migrations/20261213160000_espaces_prives.sql`. Tests : `supabase/test/README.md`.
 
 1. https://vercel.com/signup → **Continue with GitHub** (plan Hobby, gratuit).
 2. **Add New… → Project** → importe le dépôt `calque-studio` (autorise Vercel à le voir si demandé).
@@ -51,6 +72,7 @@ Sur ton PC, `npm run dev` garde des fichiers locaux (`data/`). Pour travailler s
 `STUDIO_STORAGE=supabase STUDIO_TOKEN=… npm run dev`. Le `Dockerfile` reste utilisable sur tout hébergeur Docker.
 
 Variables : `PORT` (8787), `HOST` (0.0.0.0), `PUBLIC_URL`, `STUDIO_TOKEN`, `STUDIO_STORAGE` (`file` | `supabase`),
+`CALQUE_SERVER_KEY` (obligatoire avec Supabase), `GOOGLE_CLIENT_ID` + `GOOGLE_CLIENT_SECRET` (facultatifs),
 `SUPABASE_URL`, `SUPABASE_KEY`, `STUDIO_DATA` (dossier `data/`), photos stock : au moins une de `UNSPLASH_ACCESS_KEY`
 (https://unsplash.com/developers, « Access Key »), `PIXABAY_API_KEY` (https://pixabay.com/api/docs/) ou `PEXELS_API_KEY`
 (https://www.pexels.com/api/) — la première présente est utilisée dans cet ordre ; sans aucune, la recherche renvoie une

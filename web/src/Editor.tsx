@@ -14,7 +14,7 @@ import {
   ShadowEditor, ShapeKindPanel, SpacingPanel, StrokePanel, StylesPanel, TextPanel, PATH_PRESETS, swatchesFrom, type Bind, type GridSettings,
 } from './panels';
 
-import { CutoutPanel, FadePanel } from './imagePanels';
+import { CutoutPanel, FadePanel, LookPanel } from './imagePanels';
 import { IconColorPanel, IconsPanel, StockPanel } from './mediaPanels';
 import { onStale } from './version';
 
@@ -33,7 +33,7 @@ const TITLES: Record<string, string> = {
   kind: 'Forme', stroke: 'Contour', radius: 'Coins', adjust: 'Ajuster', background: 'Arrière-plan',
   layers: 'Calques et activité', export: 'Exporter', 'add-shape': 'Ajouter une forme', paste: 'Coller',
   'add-image': 'Ajouter une image', 'add-icon': 'Icônes', 'icon-color': 'Couleur de l’icône',
-  mask: 'Masque', crop: 'Recadrer', cutout: 'Détourage', fade: 'Fondu progressif', gradient: 'Dégradé du texte', group: 'Groupe', grid: 'Grille et guides',
+  mask: 'Masque', crop: 'Recadrer', cutout: 'Détourage', look: 'Look et retouche photo', fade: 'Fondu progressif', gradient: 'Dégradé du texte', group: 'Groupe', grid: 'Grille et guides',
   align: 'Aligner',
 };
 
@@ -370,7 +370,7 @@ export function Editor({ id, meta, onBack }: { id: string; meta: Meta; onBack: (
   } else {
     tools = [
       t('cutout', 'Détourer', Icons.cutout), t('fade', 'Fondu', Icons.fade),
-      t('adjust', 'Ajuster', Icons.sliders), t('crop', 'Recadrer', Icons.crop), t('mask', 'Masque', Icons.mask),
+      t('look', 'Look', Icons.sliders), t('adjust', 'Ajuster', Icons.sliders), t('crop', 'Recadrer', Icons.crop), t('mask', 'Masque', Icons.mask),
       t('radius', 'Coins', Icons.corner), t('stroke', 'Contour', Icons.outline),
       t('shadow', 'Ombre', Icons.shadow), t('flip', 'Retourner', Icons.flip, () => p.update(selected.id, { flipX: !(selected as ImageLayer).flipX })),
       t('replace', 'Remplacer', Icons.image, () => pickFile('replace')), t('layer', 'Calque', Icons.layer),
@@ -490,6 +490,7 @@ export function Editor({ id, meta, onBack }: { id: string; meta: Meta; onBack: (
         case 'adjust': return <AdjustPanel b={b} />;
         case 'cutout': return <CutoutPanel b={b} onError={onError} />;
         case 'fade': return <FadePanel b={b} />;
+        case 'look': return <LookPanel b={b} />;
         case 'crop': return <CropPanel b={b} />;
         case 'mask': return <MaskPanel b={b} />;
         case 'radius': return <RadiusPanel b={b} />;

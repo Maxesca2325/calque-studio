@@ -1,4 +1,4 @@
-import { createCanvas, type SKRSContext2D } from '@napi-rs/canvas';
+import { createCanvas, GlobalFonts, type SKRSContext2D } from '@napi-rs/canvas';
 import type { Document } from '../core/schema';
 import { renderDocument, imageSources, type RenderEnv, type RenderResult } from '../core/render';
 import { lintDocument, type Issue, type CutEdges } from '../core/lint';
@@ -7,6 +7,7 @@ import { getCanvasPreset, genericPreset, type Rect } from '../core/presets';
 import { textContentRect, flattenLayers } from '../core/render';
 import { layerBounds } from '../core/geometry';
 import { registerFonts, KNOWN_FONTS } from './fonts';
+import { carouselIssues } from '../core/carousel';
 import type { Assets } from './assets';
 import type { Ctx } from '../core/text';
 import type { RGBA } from '../core/color';
@@ -18,18 +19,49 @@ let assets: Assets | null = null;
 export function useAssets(a: Assets) { assets = a; }
 const preloadImages = async (srcs: string[]) => { await assets?.preload(srcs); };
 
-const env: RenderEnv = {
+export const serverEnv: RenderEnv = {
   createCanvas: (w, h) => createCanvas(w, h) as never,
   getImage: (src) => assets?.get(src) as unknown as CanvasImageSource | undefined,
 };
 
 export type ImageFormat = 'png' | 'jpeg' | 'webp';
 
-export async function renderToBuffer(doc: Document, scale: number, format: ImageFormat = 'png', quality = 92) {
+/** Catalogue fonts plus the fonts uploaded to this design (import_font). */
+function fontsOf(doc: Document) {
+  if (!doc.fonts?.length) return KNOWN_FONTS;
+  const m = new Map(KNOWN_FONTS);
+  for (const f of doc.fonts) m.set(f.family, [...new Set([...(m.get(f.family) ?? []), f.weight])]);
+  return m;
+}
+
+const registeredFonts = new Set<string>();
+/** Registers the design's uploaded fonts with the native canvas (once per process). */
+export async function ensureDocFonts(doc: Document) {
+  for (const f of doc.fonts ?? []) {
+    if (registeredFonts.has(f.src)) continue;
+    const buf = await assets?.getBuffer(f.src);
+    if (!buf) continue;
+    try { GlobalFonts.register(buf, f.family); registeredFonts.add(f.src); } catch { /* reported as unknown_font */ }
+  }
+}
+
+export interface RenderExtra {
+  /** Animation time in seconds (video frame). */
+  time?: number;
+  /** Carousel slide index (0-based): renders only that slide. */
+  slide?: number;
+}
+
+export async function renderToBuffer(doc: Document, scale: number, format: ImageFormat = 'png', quality = 92, extra: RenderExtra = {}) {
   await preloadImages(imageSources(doc));
-  const canvas = createCanvas(Math.max(1, Math.round(doc.canvas.width * scale)), Math.max(1, Math.round(doc.canvas.height * scale)));
+  await ensureDocFonts(doc);
+  const slides = doc.slides ?? 1;
+  const slideW = doc.canvas.width / slides;
+  const viewport = extra.slide !== undefined ? { x: Math.min(slides - 1, Math.max(0, extra.slide)) * slideW, y: 0, width: slideW, height: doc.canvas.height } : undefined;
+  const vw = viewport ? viewport.width : doc.canvas.width;
+  const canvas = createCanvas(Math.max(1, Math.round(vw * scale)), Math.max(1, Math.round(doc.canvas.height * scale)));
   const ctx = canvas.getContext('2d') as unknown as Ctx;
-  const result = renderDocument(ctx, doc, env, { scale });
+  const result = renderDocument(ctx, doc, serverEnv, { scale, time: extra.time, viewport });
   const buffer = format === 'png' ? await canvas.encode('png') : await canvas.encode(format, quality);
   return { buffer, result, canvas };
 }
@@ -54,7 +86,7 @@ function makeSampler(doc: Document) {
     const shot = (d: Document) => {
       const c = createCanvas(cw, chh);
       const ctx = c.getContext('2d') as unknown as Ctx;
-      renderDocument(ctx, d, env, { scale: k });
+      renderDocument(ctx, d, serverEnv, { scale: k });
       return c;
     };
     const below = shot({ ...doc, layers: flat.slice(0, Math.max(0, idx)) });
@@ -121,7 +153,7 @@ function makeDrawnCounter(doc: Document) {
     const shot = (layers: typeof flat) => {
       const c = createCanvas(Math.ceil(W * k), Math.ceil(H * k));
       const ctx = c.getContext('2d');
-      renderDocument(ctx as unknown as Ctx, { ...doc, layers }, env, { scale: k });
+      renderDocument(ctx as unknown as Ctx, { ...doc, layers }, serverEnv, { scale: k });
       return ctx.getImageData(Math.floor(x0 * k), Math.floor(y0 * k), Math.max(1, Math.ceil((x1 - x0) * k)), Math.max(1, Math.ceil((y1 - y0) * k))).data;
     };
     const before = shot(flat.slice(0, idx));
@@ -151,7 +183,7 @@ function makeInkBox(doc: Document) {
     const shot = (layers: typeof flat) => {
       const c = createCanvas(Math.ceil(W * k), Math.ceil(H * k));
       const ctx = c.getContext('2d');
-      renderDocument(ctx as unknown as Ctx, { ...doc, layers }, env, { scale: k });
+      renderDocument(ctx as unknown as Ctx, { ...doc, layers }, serverEnv, { scale: k });
       return ctx.getImageData(Math.floor(x0 * k), Math.floor(y0 * k), rw, rh).data;
     };
     const before = shot(flat.slice(0, idx));
@@ -190,7 +222,7 @@ function makeCutEdges(doc: Document) {
     const c = createCanvas(Math.ceil(W * k), Math.ceil(H * k));
     const ctx = c.getContext('2d');
     const alone = { ...layer, shadow: null } as typeof layer;
-    renderDocument(ctx as unknown as Ctx, { ...doc, layers: [alone] }, env, { scale: k, drawBackground: false });
+    renderDocument(ctx as unknown as Ctx, { ...doc, layers: [alone] }, serverEnv, { scale: k, drawBackground: false });
     const rx = Math.floor(x0 * k), ry = Math.floor(y0 * k);
     const rw = Math.max(1, Math.min(c.width - rx, Math.ceil((x1 - x0) * k))), rh = Math.max(1, Math.min(c.height - ry, Math.ceil((y1 - y0) * k)));
     const data = ctx.getImageData(rx, ry, rw, rh).data;
@@ -252,7 +284,7 @@ function makeFullSampler(doc: Document) {
     if (!data) {
       const c = createCanvas(Math.ceil(doc.canvas.width * k), Math.ceil(doc.canvas.height * k));
       const ctx = c.getContext('2d');
-      renderDocument(ctx as unknown as Ctx, doc, env, { scale: k });
+      renderDocument(ctx as unknown as Ctx, doc, serverEnv, { scale: k });
       cw = c.width; chh = c.height;
       data = ctx.getImageData(0, 0, cw, chh).data as unknown as Uint8ClampedArray;
     }
@@ -337,12 +369,13 @@ export function imageSoftness(src: string, crop: { x?: number; y?: number; width
 export function lint(doc: Document, result: RenderResult, nicheId?: string, styleId?: string): Issue[] {
   const niche = resolveNiche(nicheId ?? doc.art?.niche, styleId ?? (nicheId && nicheId !== doc.art?.niche ? undefined : doc.art?.style));
   const issues = lintDocument(doc, {
-    layouts: result.text, sampleBehind: makeSampler(doc), knownFonts: KNOWN_FONTS, drawnPixels: makeDrawnCounter(doc), inkBox: makeInkBox(doc), cutEdges: makeCutEdges(doc), sourceEdges,
+    layouts: result.text, sampleBehind: makeSampler(doc), knownFonts: fontsOf(doc), drawnPixels: makeDrawnCounter(doc), inkBox: makeInkBox(doc), cutEdges: makeCutEdges(doc), sourceEdges,
     sampleAll: makeFullSampler(doc), imageSize, imageSoftness, niche,
   });
   for (const src of new Set(result.missingImages)) {
     issues.push({ severity: 'error', code: 'missing_image', message: `Image introuvable : ${src}. Utilise import_image.` });
   }
+  issues.push(...carouselIssues(doc, result));
   return issues;
 }
 
@@ -374,7 +407,7 @@ export async function analyze(doc: Document, nicheId?: string, styleId?: string)
   await preloadImages(imageSources(doc));
   const k = Math.min(1, 480 / Math.max(doc.canvas.width, doc.canvas.height));
   const c = createCanvas(Math.ceil(doc.canvas.width * k), Math.ceil(doc.canvas.height * k));
-  const result = renderDocument(c.getContext('2d') as unknown as Ctx, doc, env, { scale: k });
+  const result = renderDocument(c.getContext('2d') as unknown as Ctx, doc, serverEnv, { scale: k });
   return { issues: lint(doc, result, nicheId, styleId), metrics: layerMetrics(doc, result) };
 }
 
@@ -391,6 +424,20 @@ export function drawGuides(ctx: SKRSContext2D, doc: Document, scale: number) {
   for (const z of p.unsafe) {
     ctx.fillStyle = 'rgba(255,0,60,0.28)';
     ctx.fillRect(z.x, z.y, z.width, z.height);
+  }
+  const slides = doc.slides ?? 1;
+  const sw = doc.canvas.width / slides;
+  if (doc.grid) {
+    const g = doc.grid;
+    const colW = (sw - 2 * g.margin - (g.columns - 1) * g.gutter) / g.columns;
+    ctx.fillStyle = 'rgba(80,140,255,0.10)';
+    for (let s = 0; s < slides; s++) for (let c = 0; c < g.columns; c++) ctx.fillRect(s * sw + g.margin + c * (colW + g.gutter), 0, colW, doc.canvas.height);
+  }
+  if (slides > 1) {
+    ctx.strokeStyle = 'rgba(255,200,0,0.95)';
+    ctx.setLineDash([16 / scale, 10 / scale]);
+    for (let s = 1; s < slides; s++) { ctx.beginPath(); ctx.moveTo(s * sw, 0); ctx.lineTo(s * sw, doc.canvas.height); ctx.stroke(); }
+    ctx.setLineDash([]);
   }
   ctx.font = `600 ${Math.max(12, 14 / scale)}px "Inter"`;
   ctx.textBaseline = 'top';

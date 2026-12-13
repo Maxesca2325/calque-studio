@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react';
 import { subjectEdgesFromFrac, type ImageLayer } from '../../core/schema';
 import { api } from './api';
 import { Seg, Slider, Switch } from './controls';
+import { LOOKS, type Adjust } from '../../core/adjust';
 import type { Bind } from './panels';
 
 /** Cut-outs still running, by layer id: survives the panel being closed and reopened. */
@@ -80,6 +81,53 @@ export function FadePanel({ b }: { b: Bind<ImageLayer> }) {
           <p className="hint">Début : jusqu’où l’image reste nette, depuis le bord opposé. Intensité : 100 % = totalement transparent au bord.</p>
         </>
       )}
+    </>
+  );
+}
+
+// ---------------------------------------------------------------- photo look (Lightroom-style)
+
+
+const LOOK_SLIDERS: { key: keyof Adjust; label: string; min: number; max: number; step?: number }[] = [
+  { key: 'exposure', label: 'Exposition', min: -2, max: 2, step: 0.05 },
+  { key: 'temperature', label: 'Température', min: -100, max: 100 },
+  { key: 'highlights', label: 'Hautes lumières', min: -100, max: 100 },
+  { key: 'shadows', label: 'Ombres', min: -100, max: 100 },
+  { key: 'vibrance', label: 'Vibrance', min: -100, max: 100 },
+  { key: 'clarity', label: 'Clarté', min: -100, max: 100 },
+  { key: 'sharpen', label: 'Netteté', min: 0, max: 100 },
+];
+
+export function LookPanel({ b }: { b: Bind<ImageLayer> }) {
+  const l = b.layer;
+  const adj = l.adjust ?? {};
+  const setAdj = (p: Partial<Adjust>, fn: (x: Partial<ImageLayer>) => void) => {
+    const next = { ...adj, ...p } as Record<string, unknown>;
+    for (const k of Object.keys(next)) if (next[k] === 0 || next[k] === undefined) delete next[k];
+    fn({ adjust: Object.keys(next).length ? (next as Adjust) : null });
+  };
+  return (
+    <>
+      <div className="field">
+        <div className="field-label"><span>Look</span></div>
+        <div className="seg" role="radiogroup" aria-label="Look" style={{ flexWrap: 'wrap' }}>
+          <button role="radio" aria-checked={!l.look} className={!l.look ? 'on' : ''} onClick={() => b.commit({ look: null })}>Aucun</button>
+          {Object.entries(LOOKS).map(([id, v]) => (
+            <button key={id} role="radio" aria-checked={l.look === id} className={l.look === id ? 'on' : ''} title={v.use} onClick={() => b.commit({ look: id })}>{v.label}</button>
+          ))}
+        </div>
+      </div>
+      {LOOK_SLIDERS.map((s) => (
+        <Slider key={s.key} label={s.label} value={(adj[s.key] as number | undefined) ?? 0} min={s.min} max={s.max} step={s.step}
+          onPreview={(v) => setAdj({ [s.key]: v }, b.preview)} onCommit={(v) => setAdj({ [s.key]: v }, b.commit)} />
+      ))}
+      <Slider label="Vignettage" value={adj.vignette?.amount ?? 0} min={-100} max={100}
+        onPreview={(v) => setAdj({ vignette: v ? { amount: v, size: 50, softness: 60 } : undefined }, b.preview)}
+        onCommit={(v) => setAdj({ vignette: v ? { amount: v, size: 50, softness: 60 } : undefined }, b.commit)} />
+      <Slider label="Grain" value={adj.grain?.amount ?? 0} min={0} max={100}
+        onPreview={(v) => setAdj({ grain: v ? { amount: v, size: 1.5, seed: 7 } : undefined }, b.preview)}
+        onCommit={(v) => setAdj({ grain: v ? { amount: v, size: 1.5, seed: 7 } : undefined }, b.commit)} />
+      <p className="hint">Le look donne l’ambiance de la niche ; les curseurs l’affinent. Un peu de grain relie la photo au reste du visuel.</p>
     </>
   );
 }

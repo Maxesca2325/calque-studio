@@ -44,7 +44,7 @@ function colorsFromPalette(colors: string[]) {
   return out;
 }
 
-export function registerBrandTools(server: McpServer, rt: Runtime, json: Json, guard: Guard, editorUrl: (id: string) => string) {
+export function registerBrandTools(server: McpServer, rt: Runtime, json: Json, guard: Guard, editorUrl: (id: string) => Promise<string>) {
   const { brands, assets, store } = rt;
 
   const toAsset = async (src: string) => (src.startsWith('/assets/') ? { src, ...(imageSize(src) ?? {}) } : await assets.importFromUrl(src));
@@ -135,7 +135,7 @@ export function registerBrandTools(server: McpServer, rt: Runtime, json: Json, g
     const kit = await brands.get(id);
     if (kit.logo) await assets.preload([kit.logo.src, ...(kit.logo.darkSrc ? [kit.logo.darkSrc] : [])]);
     const res = await applyKit(rt, doc, kit, add_logo);
-    return json({ projectId: project_id, editorUrl: editorUrl(project_id), ...res });
+    return json({ projectId: project_id, editorUrl: await editorUrl(project_id), ...res });
   }));
 }
 
