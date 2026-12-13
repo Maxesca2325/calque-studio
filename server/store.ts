@@ -39,6 +39,9 @@ export interface CreateInput {
   background?: Background;
   /** Initial layers (templates, .stak import, duplicate): validated with the rest of the document. */
   layers?: Layer[];
+  /** Art direction and brand kit carried over (templates, duplicates, other formats). */
+  art?: Document['art'];
+  brand?: string;
 }
 
 export type MutateResult = ApplyResult & { commit: Commit };
@@ -82,6 +85,8 @@ function newDoc(input: CreateInput): Document {
     preset: preset?.id ?? null,
     canvas: { width, height, background: input.background ?? { type: 'solid', color: '#ffffff' } },
     layers: input.layers ?? [],
+    ...(input.art && (input.art.niche || input.art.style) ? { art: input.art } : {}),
+    ...(input.brand ? { brand: input.brand } : {}),
     version: 0,
     createdAt: now,
     updatedAt: now,

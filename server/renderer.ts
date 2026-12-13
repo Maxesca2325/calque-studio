@@ -271,16 +271,74 @@ function makeFullSampler(doc: Document) {
   };
 }
 
-const imageSize = (src: string) => {
+export const imageSize = (src: string) => {
   const img = assets?.get(src) as unknown as { width?: number; height?: number } | undefined;
   return img && img.width && img.height ? { width: img.width, height: img.height } : null;
 };
+
+/** Laplacian energy of the sharpest tiles (90th percentile) of a grey image. */
+function tileSharpness(data: Uint8ClampedArray, w: number, h: number) {
+  const g = new Float32Array(w * h);
+  for (let i = 0; i < w * h; i++) {
+    const a = data[i * 4 + 3] / 255;
+    g[i] = (0.299 * data[i * 4] + 0.587 * data[i * 4 + 1] + 0.114 * data[i * 4 + 2]) * a + 255 * (1 - a);
+  }
+  const T = 32;
+  const tiles: number[] = [];
+  for (let ty = 1; ty + T < h - 1; ty += T) for (let tx = 1; tx + T < w - 1; tx += T) {
+    let s = 0, s2 = 0;
+    for (let y = ty; y < ty + T; y++) for (let x = tx; x < tx + T; x++) {
+      const i = y * w + x;
+      const lap = 4 * g[i] - g[i - 1] - g[i + 1] - g[i - w] - g[i + w];
+      s += lap; s2 += lap * lap;
+    }
+    const n = T * T;
+    tiles.push(s2 / n - (s / n) ** 2);
+  }
+  if (tiles.length < 4) return null;
+  tiles.sort((a, b) => a - b);
+  return tiles[Math.floor(tiles.length * 0.9)];
+}
+
+const softCache = new Map<string, number | null>();
+/**
+ * How much finer a photo's detail is than the same photo halved and enlarged back. A sharp photo loses most of
+ * its fine detail in that round trip (ratio 3 to 30); a photo that was already enlarged or blurred loses little
+ * (ratio under about 2.2). Scale-free, so smooth studio shots are not mistaken for blurry ones.
+ */
+export function imageSoftness(src: string, crop: { x?: number; y?: number; width: number; height: number } | null): number | null {
+  const key = `${src}|${crop ? [crop.x, crop.y, crop.width, crop.height].join(',') : ''}`;
+  if (softCache.has(key)) return softCache.get(key)!;
+  const img = assets?.get(src) as unknown as { width: number; height: number } | undefined;
+  let out: number | null = null;
+  if (img && img.width && img.height) {
+    const sx = (crop?.x ?? 0) * img.width, sy = (crop?.y ?? 0) * img.height;
+    const sw = (crop?.width ?? 1) * img.width, sh = (crop?.height ?? 1) * img.height;
+    const k = Math.min(1, 800 / Math.max(sw, sh));
+    const w = Math.round(sw * k), h = Math.round(sh * k);
+    if (w >= 96 && h >= 96) {
+      const base = createCanvas(w, h);
+      base.getContext('2d').drawImage(img as never, sx, sy, sw, sh, 0, 0, w, h);
+      const half = createCanvas(Math.round(w / 2), Math.round(h / 2));
+      half.getContext('2d').drawImage(base, 0, 0, half.width, half.height);
+      const back = createCanvas(w, h);
+      back.getContext('2d').drawImage(half, 0, 0, w, h);
+      const a = tileSharpness(base.getContext('2d').getImageData(0, 0, w, h).data, w, h);
+      const b = tileSharpness(back.getContext('2d').getImageData(0, 0, w, h).data, w, h);
+      // Flat images (a plain colour, a gradient) have no detail to judge.
+      if (a !== null && b !== null && a > 20) out = a / Math.max(1e-6, b);
+    }
+  }
+  if (softCache.size > 200) softCache.clear();
+  softCache.set(key, out);
+  return out;
+}
 
 export function lint(doc: Document, result: RenderResult, nicheId?: string, styleId?: string): Issue[] {
   const niche = resolveNiche(nicheId ?? doc.art?.niche, styleId ?? (nicheId && nicheId !== doc.art?.niche ? undefined : doc.art?.style));
   const issues = lintDocument(doc, {
     layouts: result.text, sampleBehind: makeSampler(doc), knownFonts: KNOWN_FONTS, drawnPixels: makeDrawnCounter(doc), inkBox: makeInkBox(doc), cutEdges: makeCutEdges(doc), sourceEdges,
-    sampleAll: makeFullSampler(doc), imageSize, niche,
+    sampleAll: makeFullSampler(doc), imageSize, imageSoftness, niche,
   });
   for (const src of new Set(result.missingImages)) {
     issues.push({ severity: 'error', code: 'missing_image', message: `Image introuvable : ${src}. Utilise import_image.` });

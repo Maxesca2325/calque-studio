@@ -20,6 +20,7 @@ import { StakError, toStak } from '../core/stak';
 import { searchStockPhotos, STOCK_PROVIDERS, StockError } from './stock';
 import { IconError, iconSvg, searchIcons, sizedSvg } from './icons';
 import { parseIconSrc } from '../core/icons';
+import { BRAND_PREFIX } from './brands';
 import { createFromTemplate, duplicateProject, importStak, listTemplates, templateDocument } from './stak';
 
 const MIME: Record<string, string> = {
@@ -218,7 +219,8 @@ export function createHandler(rt: Runtime) {
       }
       if (req.method !== 'GET' && req.method !== 'HEAD') throw new HttpError(405, 'Method not allowed');
       if (p.startsWith('/assets/')) return await serveStored(res, 'asset', p.slice(8));
-      if (p.startsWith('/exports/')) return await serveStored(res, 'export', p.slice(9));
+      // Brand kits are stored beside the exports but are not public files.
+      if (p.startsWith('/exports/') && !p.slice(9).startsWith(BRAND_PREFIX)) return await serveStored(res, 'export', p.slice(9));
       const icon = parseIconSrc(p);
       if (icon) {
         const svg = sizedSvg(await iconSvg(icon.prefix, icon.name, icon.color), 256);

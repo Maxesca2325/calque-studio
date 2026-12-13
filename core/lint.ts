@@ -35,6 +35,8 @@ export interface LintDeps {
   sampleAll?(rect: Rect): RGBA[];
   /** Natural size of an image asset. Optional: image resolution rules skipped if absent. */
   imageSize?(src: string): { width: number; height: number } | null;
+  /** Sharpness of a photo against itself halved then enlarged back (< 2.2 = soft). Optional. */
+  imageSoftness?(src: string, crop: { x?: number; y?: number; width: number; height: number } | null): number | null;
   /** Share of each side of an image asset that is fully opaque (cut by the photo frame). Optional. */
   sourceEdges?(src: string): { top: number; bottom: number; left: number; right: number } | null;
   /** Straightness of each side of a layer's silhouette, rendered alone. Optional. */

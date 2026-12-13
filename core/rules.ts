@@ -22,6 +22,8 @@ export interface RuleDeps {
   sampleAll?(rect: Rect): RGBA[];
   /** Natural pixel size of an image asset, or null if unknown. Optional. */
   imageSize?(src: string): { width: number; height: number } | null;
+  /** How much finer the photo's detail is than the same photo halved then enlarged back (< 2.2 = soft). Optional. */
+  imageSoftness?(src: string, crop: { x?: number; y?: number; width: number; height: number } | null): number | null;
   /** Tight box of the pixels a layer paints. Optional. */
   inkBox?(id: string): Rect | null;
   /** Share of each side of an image asset that is fully opaque (cut by the photo frame). Optional. */
@@ -352,19 +354,44 @@ export function designRules(
   if (big.length > 1 && preset.id !== 'carousel') issues.push({ severity: 'hint', code: 'competing_images',
     message: `${big.length} grandes images se disputent l'œil (${big.map((l) => l.id).join(', ')}) : une seule image forte raconte mieux (Saul Bass).` });
 
+  const toFill = images.filter((l) => l.fillIn);
+  if (toFill.length) issues.push({ severity: 'hint', code: 'fill_in_photo',
+    message: `${toFill.length} photo(s) à remplacer avant publication : ${toFill.map((l) => l.id).join(', ')}. Importe la photo du client (import_image) dans src et retire fillIn.` });
+
   if (deps.imageSize) {
-    for (const img of images) {
+    // Every photo shown on the canvas, the background image included (drawn "cover" over the whole canvas).
+    const shown: { id?: string; src: string; w: number; h: number; fit: 'cover' | 'contain' | 'fill'; crop: { width: number; height: number } | null; soft: boolean }[] = images
+      .filter((img) => !img.fillIn)
+      .map((img) => ({ id: img.id, src: img.src, w: img.width, h: img.height, fit: img.fit, crop: img.crop,
+        soft: !img.originalSrc && !(img.filters?.blur > 0) && !(img.blur && img.blur > 0) && area(layerBounds(img)) >= 0.2 * canvasArea }));
+    const bgImg = doc.canvas.background.type === 'image' ? doc.canvas.background : null;
+    if (bgImg) shown.push({ src: bgImg.src, w: W, h: H, fit: 'cover', crop: null, soft: !(bgImg.blur > 0) });
+    for (const img of shown) {
       const nat = deps.imageSize(img.src);
       if (!nat || !nat.width || !nat.height) continue;
       const cw = nat.width * (img.crop?.width ?? 1), chh = nat.height * (img.crop?.height ?? 1);
-      const k = img.fit === 'contain' ? Math.min(img.width / cw, img.height / chh)
-        : img.fit === 'fill' ? Math.max(img.width / cw, img.height / chh)
-        : Math.max(img.width / cw, img.height / chh);
-      const limit = preset.print ? 1 : 1.5;
-      if (k > limit) issues.push({ severity: 'warning', code: preset.print ? 'print_low_dpi' : 'image_upscaled', layerId: img.id,
-        message: preset.print
-          ? `Photo agrandie ${k.toFixed(1)}× : environ ${Math.round(300 / k)} dpi à l'impression, il en faut 300. Prends une image plus grande ou réduis le calque.`
-          : `Image agrandie ${k.toFixed(1)}× au-delà de sa taille réelle (${nat.width}×${nat.height}) : elle sera floue. Prends une image plus grande (search_stock_photos) ou réduis le calque.` });
+      const k = img.fit === 'contain' ? Math.min(img.w / cw, img.h / chh) : Math.max(img.w / cw, img.h / chh);
+      const what = img.id ? `le calque ${img.id}` : "l'image de fond";
+      const shownPx = `${Math.round(cw * k)}×${Math.round(chh * k)} px`;
+      if (preset.print) {
+        const dpi = Math.round(300 / k);
+        if (k > 1.5) issues.push({ severity: 'error', code: 'print_blurry', ...(img.id ? { layerId: img.id } : {}),
+          message: `Photo floue à l'impression : ${what} est agrandi ${k.toFixed(2)}× (environ ${dpi} dpi, il en faut 300, 200 au strict minimum). Export bloqué : prends une photo plus grande (search_stock_photos, ou demande l'original au client) ou réduis le calque.` });
+        else if (k > 1.05) issues.push({ severity: 'warning', code: 'print_low_dpi', ...(img.id ? { layerId: img.id } : {}),
+          message: `Photo agrandie ${k.toFixed(2)}× : environ ${dpi} dpi à l'impression, il en faut 300. Prends une image plus grande ou réduis le calque.` });
+      } else if (k >= 1.5) {
+        issues.push({ severity: 'error', code: 'image_blurry', ...(img.id ? { layerId: img.id } : {}),
+          message: `Image floue : ${what} est affiché en ${shownPx} alors que la photo ne fait que ${Math.round(cw)}×${Math.round(chh)} px (agrandie ${k.toFixed(2)}×). Export bloqué : prends une photo d'au moins ${Math.ceil(cw * k)} px de large (search_stock_photos, ou l'original du client) ou réduis le calque à ${Math.round(img.w / k * 1.2)} px de large au plus.` });
+      } else if (k > 1.2) {
+        issues.push({ severity: 'warning', code: 'image_upscaled', ...(img.id ? { layerId: img.id } : {}),
+          message: `Image agrandie ${k.toFixed(2)}× au-delà de sa taille réelle (${nat.width}×${nat.height}) : elle sera un peu molle. Prends une image plus grande ou réduis légèrement le calque.` });
+      }
+      // A photo can have enough pixels and still be soft: an upscaled WhatsApp picture, a zoomed screenshot.
+      if (img.soft && k <= 1.2 && deps.imageSoftness) {
+        const r = deps.imageSoftness(img.src, img.crop);
+        if (r !== null && r < 2.2) issues.push({ severity: 'warning', code: 'image_soft', ...(img.id ? { layerId: img.id } : {}),
+          message: `${img.id ? `La photo ${img.id}` : "L'image de fond"} manque de netteté : ses détails ne sont pas plus fins qu'à la moitié de sa taille (photo déjà agrandie, compressée ou floue). Elle paraîtra molle à côté du texte net : prends l'original ou une autre photo.` });
+      }
     }
   }
 

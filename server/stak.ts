@@ -37,6 +37,7 @@ export async function duplicateProject(id: string, store: Store, origin: Origin)
   return store.create({
     name: `${src.name} (copie)`.slice(0, 120), preset: src.preset ?? undefined,
     width: src.canvas.width, height: src.canvas.height, background: src.canvas.background, layers: structuredClone(src.layers) as Layer[],
+    art: src.art, brand: src.brand,
   }, origin);
 }
 

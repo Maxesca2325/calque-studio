@@ -41,6 +41,9 @@ import { publicUrl as checkPublicUrl } from './assets';
 import { analyzeImage, extractPalette } from './imageanalysis';
 import { searchStockPhotos, STOCK_PROVIDERS, StockError } from './stock';
 import { IconError, iconSvg, searchIcons } from './icons';
+import { applyKit, brandCheck, registerBrandTools } from './mcpBrand';
+import { brandBrief } from '../core/brand';
+import { BrandError } from './brands';
 
 
 const json = (data: unknown) => ({ content: [{ type: 'text' as const, text: JSON.stringify(data, null, 1) }] });
@@ -50,7 +53,7 @@ async function guard<T>(fn: () => Promise<T>) {
   try {
     return await fn();
   } catch (e) {
-    if (e instanceof OpError || e instanceof ConflictError || e instanceof NotFoundError || e instanceof StakError || e instanceof StockError || e instanceof IconError || e instanceof MaskError) return fail(e.message);
+    if (e instanceof OpError || e instanceof ConflictError || e instanceof NotFoundError || e instanceof StakError || e instanceof StockError || e instanceof IconError || e instanceof MaskError || e instanceof BrandError) return fail(e.message);
     if (e instanceof z.ZodError) return fail(e.issues.map((i) => `${i.path.join('.')}: ${i.message}`).join('; '));
     return fail(`Error: ${(e as Error).message}`);
   }
@@ -75,7 +78,8 @@ Paint: {type:"solid",color} | {type:"linear",angle,stops:[{offset,color}]} | {ty
 Background image: {type:"image", src, dim(0-1 darken), blur(px)} — blur it to drop a photo behind readable text.
 Colors: "#rrggbb", "#rrggbbaa", "rgba(r,g,b,a)".`;
 
-export function buildMcpServer({ store, publicUrl, assets, files }: Runtime) {
+export function buildMcpServer(rt: Runtime) {
+  const { store, publicUrl, assets, files, brands } = rt;
   const server = new McpServer(
     { name: 'calque-studio', version: '0.1.0' },
     { instructions: `${DESIGN_RULES_SUMMARY}\n${DESIGN_GUIDELINES}` },
@@ -148,14 +152,19 @@ export function buildMcpServer({ store, publicUrl, assets, files }: Runtime) {
       background: Background.optional().describe('Default solid white'),
       niche: NicheId.optional().describe('Exact sub-niche (get_design_guidelines niche): stored on the project, its checks apply to every render_preview and export.'),
       style: StyleId.optional(),
+      brand: z.string().max(40).optional().describe('Brand kit id of the client (list_brand_kits): attached to the project, its fonts, colours and logo come back in "brand" and are checked on every preview'),
     },
-  }, async ({ name, format, width, height, background, niche, style }) => guard(async () => {
+  }, async ({ name, format, width, height, background, niche, style, brand }) => guard(async () => {
+    const kit = brand ? await brands.get(brand) : null;
+    const n = niche ?? (kit?.niche && NICHES.some((x) => x.id === kit.niche) ? kit.niche : undefined);
+    const st = style ?? (n && n === kit?.niche ? kit?.style : undefined);
     let doc = await store.create({ name, preset: format, width, height, background }, 'agent');
-    if (niche || style) doc = (await store.mutate(doc.id, [{ op: 'set_canvas', art: { ...(niche ? { niche } : {}), ...(style ? { style } : {}) } }], 'agent')).doc;
+    if (n || st || kit) doc = (await store.mutate(doc.id, [{ op: 'set_canvas', ...(n || st ? { art: { ...(n ? { niche: n } : {}), ...(st ? { style: st } : {}) } } : {}), ...(kit ? { brand: kit.id } : {}) }], 'agent')).doc;
     const preset = CANVAS_PRESETS.find((p) => p.id === doc.preset);
     return json({
       projectId: doc.id, editorUrl: editorUrl(doc.id), version: doc.version, canvas: doc.canvas,
       margin: preset?.margin, unsafeZones: preset?.unsafe ?? [], tips: preset?.tips ?? [], art: doc.art ?? null,
+      ...(kit ? { brand: { kit, brief: brandBrief(kit) } } : {}),
       next: doc.art?.niche
         ? 'Build the first draft in the declared art style in one batch_mutate_layers call, then render_preview.'
         : 'Pick the exact niche and one of its art styles (get_design_guidelines niche), build the first draft in one batch_mutate_layers call with niche and style, then render_preview.',
@@ -208,7 +217,7 @@ ${LAYER_REFERENCE}`,
     const ops = niche || style ? [...operations, { op: 'set_canvas' as const, art: { ...(niche ? { niche } : {}), ...(style ? { style } : {}) } }] : operations;
     const res = await store.mutate(project_id, ops, 'agent', base_version);
     const { issues: found } = await analyze(res.doc);
-    const issues = [...found, ...artIssues(res.doc)];
+    const issues = [...found, ...artIssues(res.doc), ...await brandCheck(rt, res.doc)];
     return json({
       version: res.doc.version, created: res.created, changed: res.changed, removed: res.removed,
       ...summarizeIssues(issues), issues,
@@ -238,7 +247,7 @@ ${LAYER_REFERENCE}`,
       drawGuides(ctx, doc, scale);
       png = await c.encode('png');
     }
-    const issues = [...lint(doc, result, niche, style), ...artIssues(doc, niche, style)];
+    const issues = [...lint(doc, result, niche, style), ...artIssues(doc, niche, style), ...await brandCheck(rt, doc)];
     return {
       content: [
         { type: 'image' as const, data: png.toString('base64'), mimeType: 'image/png' },
@@ -468,10 +477,16 @@ ${LAYER_REFERENCE}`,
     inputSchema: {
       template_id: z.string().describe('Id from list_templates'),
       name: z.string().max(120).optional(),
+      brand: z.string().max(40).optional().describe('Brand kit id: the template is put in the client\'s fonts, colours and logo right away'),
     },
-  }, async ({ template_id, name }) => guard(async () => {
-    const doc = await createFromTemplate(template_id, assets, store, 'agent', name);
-    return json({ projectId: doc.id, editorUrl: editorUrl(doc.id), version: doc.version, layers: doc.layers.map((l) => ({ id: l.id, type: l.type })) });
+  }, async ({ template_id, name, brand }) => guard(async () => {
+    const kit = brand ? await brands.get(brand) : null;
+    let doc = await createFromTemplate(template_id, assets, store, 'agent', name);
+    const branded = kit ? await applyKit(rt, doc, kit) : null;
+    if (branded) doc = await store.doc(doc.id);
+    return json({ projectId: doc.id, editorUrl: editorUrl(doc.id), version: doc.version, art: doc.art ?? null,
+      layers: doc.layers.map((l) => ({ id: l.id, type: l.type, ...(l.role ? { role: l.role } : {}), ...('fillIn' in l && l.fillIn ? { fillIn: true } : {}), ...(l.type === 'text' ? { text: l.text } : {}) })),
+      ...(branded ? { brand: { id: branded.brand, changes: branded.changes, errors: branded.errors, warnings: branded.warnings } } : {}) });
   }));
 
   server.registerTool('mask_image', {
@@ -556,6 +571,8 @@ ${LAYER_REFERENCE}`,
       ...(errors.length ? { forced: true, issues: errors } : {}),
     });
   }));
+
+  registerBrandTools(server, rt, json, guard as never, editorUrl);
 
   server.registerTool('undo', {
     title: 'Undo',

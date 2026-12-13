@@ -38,6 +38,10 @@ export const BLEND_MODES = [
   'saturation', 'color', 'luminosity',
 ] as const;
 
+/** What a layer is in the design. Templates set it; apply_brand_kit and adapt_design read it. */
+export const LAYER_ROLES = ['title', 'subtitle', 'kicker', 'body', 'cta', 'price', 'contact', 'logo', 'photo', 'background', 'panel', 'accent', 'decor'] as const;
+export type LayerRole = typeof LAYER_ROLES[number];
+
 const base = {
   id: z.string().min(1).max(64).regex(/^[\w-]+$/, 'id: letters, digits, _ and - only'),
   name: z.string().max(80).optional(),
@@ -52,6 +56,7 @@ const base = {
   blendMode: z.enum(BLEND_MODES).default('normal'),
   blur: z.number().min(0).max(200).optional().describe('Gaussian blur of the whole layer, px'),
   backdropBlur: z.number().min(0).max(200).optional().describe('Frosted glass: blurs what is behind the layer, within its shape, px'),
+  role: z.enum(LAYER_ROLES).optional().describe('What the layer is in the design (title, cta, logo, photo, background…): used by apply_brand_kit to give it the brand font/colour, and by adapt_design to recompose the layout in another format'),
 };
 
 export const TextStroke = z.object({
@@ -197,6 +202,7 @@ export const ImageLayer = z.object({
     intensity: z.number().min(0).max(100).default(100).describe('Transparency reached at the faded edge, %'),
   }).nullable().default(null).describe('Progressive transparency towards one edge, to melt a cut-out into the background'),
   originalSrc: z.string().nullable().default(null).describe('Image before remove_background; set src back to it to undo the cut-out'),
+  fillIn: z.boolean().optional().describe('Photo to replace: a placeholder from a template ("[Ta photo]"). render_preview lists it as fill_in_photo; replace src with the client\'s photo (import_image) and drop fillIn'),
   subjectEdges: z.object({ top: z.boolean(), bottom: z.boolean(), left: z.boolean(), right: z.boolean() }).nullable().default(null)
     .describe('Set by remove_background: sides of the original photo frame that the cut-out subject touches (where the photo sliced it)'),
 });
@@ -262,6 +268,8 @@ export const Document = z.object({
   version: z.number().int().min(0),
   /** Art direction declared by the agent: niche and art style (niches.ts, artStyles.ts). Drives the niche checks. */
   art: z.object({ niche: z.string().max(40).optional(), style: z.string().max(40).optional() }).optional(),
+  /** Brand kit of the client (save_brand_kit): its fonts, colours and logo are checked on every preview. */
+  brand: z.string().max(40).optional(),
   createdAt: z.string(),
   updatedAt: z.string(),
 });

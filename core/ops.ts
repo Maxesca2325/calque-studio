@@ -50,6 +50,7 @@ export const Operation = z.discriminatedUnion('op', [
     name: z.string().max(120).optional(),
     art: z.object({ niche: z.string().max(40).optional(), style: z.string().max(40).optional() }).optional()
       .describe('Art direction of the design (niche + art style): stored on the project, checked by render_preview and export_design'),
+    brand: z.string().max(40).nullable().optional().describe('Brand kit id (list_brand_kits) of the client, or null to detach it'),
   }),
   z.object({
     op: z.literal('group'),
@@ -244,7 +245,8 @@ export function applyOps(input: Document, ops: Operation[]): ApplyResult {
         if (op.background) doc.canvas.background = op.background;
         if (op.name) doc.name = op.name;
         if (op.art) doc.art = { ...doc.art, ...op.art };
-        summary.push(op.background ? 'arrière-plan' : op.art ? 'direction artistique' : 'canevas');
+        if (op.brand !== undefined) { if (op.brand) doc.brand = op.brand; else delete doc.brand; }
+        summary.push(op.background ? 'arrière-plan' : op.art ? 'direction artistique' : op.brand !== undefined ? 'kit de marque' : 'canevas');
         break;
       }
       case 'group': {
