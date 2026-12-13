@@ -223,18 +223,26 @@ export function recompose(doc: Document, target: { preset?: string | null; width
   for (const band of bands) {
     const l = band.layer, b = band.box;
     const s = Math.max(sBase, Math.min(W2 / W, 1.4 * sBase));
-    const h = r1(b.height * s);
-    const y = band.edge === 'top' ? r1(b.y * s) : r1(H2 - (H - b.y) * s);
-    place(band, { ...scaleLayer(l, s), x: r1(b.x / W * W2), y, width: r1(b.width / W * W2), height: h } as Layer);
-    for (const [it, owner] of onBand) {
-      if (owner !== band) continue;
+    const members = [...onBand].filter(([, o]) => o === band).map(([it]) => it);
+    // Where the band's content starts and ends inside the band (source px).
+    const cTop = members.length ? Math.min(...members.map((m) => m.box.y)) - b.y : 0;
+    const cBot = members.length ? Math.max(...members.map((m) => m.box.y + m.box.height)) - b.y : b.height;
+    let y = band.edge === 'top' ? b.y * s : H2 - (H - b.y) * s;
+    let h = b.height * s;
+    // Content of the band stays out of the platform UI zones: the band grows towards the edge instead.
+    if (band.edge === 'bottom' && y + cBot * s > dst.y + dst.height) { y = dst.y + dst.height - cBot * s; h = H2 - y; }
+    if (band.edge === 'top' && y + cTop * s < dst.y) { const shift = dst.y - (y + cTop * s); h += shift; y = 0; (band as Item & { shift?: number }).shift = shift; }
+    place(band, { ...scaleLayer(l, s), x: r1(b.x / W * W2), y: r1(y), width: r1(b.width / W * W2), height: r1(h) } as Layer);
+    const shift = (band as Item & { shift?: number }).shift ?? 0;
+    for (const it of members) {
       const sc = scaleLayer(it.layer, s);
       const fx = (it.box.x + it.box.width / 2) / W;
-      let x = fx * W2 - sc.width / 2;
+      let x = fx < 0.3 ? dst.x + (it.box.x - src.x) * s : fx > 0.7 ? dst.x + dst.width - (src.x + src.width - it.box.x - it.box.width) * s - sc.width : fx * W2 - sc.width / 2;
       x = Math.max(dst.x, Math.min(dst.x + dst.width - sc.width, x));
-      place(it, { ...sc, x: r1(x), y: r1(y + (it.box.y - b.y) * s) } as Layer);
+      place(it, { ...sc, x: r1(x), y: r1(y + shift + (it.box.y - b.y) * s) } as Layer);
     }
   }
+
   // Corner marks (logo, badge): same corner of the new content area.
   const cornerItems = items.filter((i) => i.kind === 'corner' && !onBand.has(i));
   const reserved = { top: 0, bottom: 0 };

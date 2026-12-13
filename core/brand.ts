@@ -66,11 +66,14 @@ function hsl(c: RGBA) {
   return { s, l };
 }
 export function tone(color: string): Tone {
-  const c = parseColor(color);
-  const { s, l } = hsl(c);
-  if (s < 0.18 || (l < 0.12) || l > 0.95) return l < 0.35 ? 'dark' : l > 0.8 ? 'light' : 'mid';
+  const { s, l } = hsl(parseColor(color));
+  if (l > 0.85) return 'light';
+  if (l < 0.15) return 'dark';
+  if (s < 0.18) return l < 0.35 ? 'dark' : l > 0.8 ? 'light' : 'mid';
   return 'chroma';
 }
+/** A light or dark colour with a visible tint (cream paper, navy ink): part of the art direction, kept. */
+const tinted = (color: string) => { const { s, l } = hsl(parseColor(color)); return l > 0.85 ? s >= 0.25 && l < 0.97 : s >= 0.3; };
 const key = (color: string) => toHex(parseColor(color)).toLowerCase();
 const withAlpha = (hex: string, a: number) => {
   if (a >= 0.999) return hex;
@@ -115,6 +118,7 @@ export function colorMap(doc: Document, kit: BrandKit) {
   chroma.forEach((c, i) => map.set(c, key(targets[Math.min(i, targets.length - 1)])));
   for (const c of area.keys()) {
     const t = tone(c);
+    if (tinted(c)) continue;
     if (t === 'dark') map.set(c, key(kit.colors.dark));
     if (t === 'light') map.set(c, key(kit.colors.light));
   }

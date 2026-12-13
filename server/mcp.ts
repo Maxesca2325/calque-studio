@@ -32,7 +32,8 @@ import { TextLayer } from '../core/schema';
 import { PATH_CHARS } from '../core/path';
 import { ConflictError, NotFoundError } from './store';
 import type { Runtime } from './runtime';
-import { renderToBuffer, lint, layerMetrics, analyze, drawGuides } from './renderer';
+import { renderToBuffer, lint, layerMetrics, analyze, drawGuides, imageSize } from './renderer';
+import { renderPdf, photoDpi } from './pdf';
 import { FONT_CATALOGUE } from './fonts';
 import { StakError, StakFile, toStak } from '../core/stak';
 import { clearImageMask, invertImageMask, MaskError, maskImageFromLayer, maskImageFromPath } from './mask';
@@ -542,15 +543,39 @@ ${LAYER_REFERENCE}`,
 
   server.registerTool('export_design', {
     title: 'Export design',
-    description: 'Renders the final file and returns its download URL. Refused while render_preview still reports errors (the list comes back): fix them first. force=true exports anyway, only when the user explicitly accepts the remaining errors. YouTube thumbnails: export at least 1280 px wide (scale ≥ 1), ideally 3840 (scale 3).',
+    description: 'Renders the final file and returns its download URL. Refused while render_preview still reports errors (the list comes back): fix them first. force=true exports anyway, only when the user explicitly accepts the remaining errors. YouTube thumbnails: export at least 1280 px wide (scale ≥ 1), ideally 3840 (scale 3). For the printer: format "pdf" gives a print-ready PDF at 300 dpi with bleed (fond perdu, default 3 mm: backgrounds and photos touching an edge are extended past the cut), crop marks and TrimBox/BleedBox; photos under 300 dpi at the finished size are reported, under 150 dpi the export is refused. Print formats (flyer_a5, flyer_a4) know their size; for others give width_mm.',
     inputSchema: {
       project_id: z.string(),
-      format: z.enum(['png', 'jpeg', 'webp']).default('png'),
-      scale: z.number().min(0.25).max(4).default(1),
+      format: z.enum(['png', 'jpeg', 'webp', 'pdf']).default('png'),
+      scale: z.number().min(0.25).max(4).default(1).describe('png/jpeg/webp only'),
       force: z.boolean().default(false).describe('Export despite errors. Only when the user explicitly accepts them.'),
+      bleed_mm: z.number().min(0).max(10).default(3).describe('pdf: bleed around the cut, mm (printers usually ask 3 mm)'),
+      crop_marks: z.boolean().default(true).describe('pdf: crop marks and a slug line outside the bleed'),
+      width_mm: z.number().min(20).max(2000).optional().describe('pdf: finished width in mm (default: the canvas at 300 dpi, e.g. 148 mm for flyer_a5, 210 mm for flyer_a4)'),
     },
-  }, async ({ project_id, format, scale, force }) => guard(async () => {
+  }, async ({ project_id, format, scale, force, bleed_mm, crop_marks, width_mm }) => guard(async () => {
     const doc = await store.doc(project_id);
+    if (format === 'pdf') {
+      const pdf = await renderPdf(doc, assets, { widthMm: width_mm, bleedMm: bleed_mm, cropMarks: crop_marks });
+      const issues = [...lint(doc, pdf.result), ...await brandCheck(rt, doc)];
+      for (const p of photoDpi(doc, pdf.trim.widthMm, imageSize)) {
+        if (p.dpi < 150) issues.push({ severity: 'error', code: 'print_blurry', layerId: p.id, message: `Photo ${p.id} à ${p.dpi} dpi au format fini : elle sera floue à l'impression (300 dpi visés, 150 au strict minimum). Prends une photo plus grande ou réduis le calque.` });
+        else if (p.dpi < 280) issues.push({ severity: 'warning', code: 'print_low_dpi', layerId: p.id, message: `Photo ${p.id} à ${p.dpi} dpi au format fini (300 visés) : un peu molle de près.` });
+      }
+      const seen = new Set<string>();
+      const uniq = issues.filter((i) => { const k = `${i.code}|${i.layerId ?? ''}`; if (seen.has(k)) return false; seen.add(k); return true; });
+      const errors = uniq.filter((i) => i.severity === 'error');
+      if (errors.length && !force) return json({ exported: false, reason: 'Fix these errors first (render_preview), then export again.', ...summarizeIssues(uniq), issues: errors });
+      const file = `${doc.id}-v${doc.version}-print.pdf`;
+      await files.put('export', file, 'application/pdf', pdf.buffer);
+      return json({
+        url: `${publicUrl}/exports/${file}`, format: 'pdf', bytes: pdf.buffer.length, dpi: pdf.dpi,
+        trim: pdf.trim, bleedMm: pdf.bleedMm, cropMarks: pdf.cropMarks, page: pdf.page,
+        printerNote: `PDF RVB, ${pdf.dpi} dpi, format fini ${pdf.trim.widthMm} × ${pdf.trim.heightMm} mm, fond perdu ${pdf.bleedMm} mm${pdf.cropMarks ? ', traits de coupe' : ''}. Si l'imprimeur demande du CMJN, il convertit avec son profil.`,
+        ...summarizeIssues(uniq), warnings_list: uniq.filter((i) => i.severity === 'warning').map((i) => `${i.code}${i.layerId ? ` (${i.layerId})` : ''}`),
+        ...(errors.length ? { forced: true, issues: errors } : {}),
+      });
+    }
     const { buffer, result } = await renderToBuffer(doc, scale, format);
     const issues = lint(doc, result);
     const width = Math.round(doc.canvas.width * scale);
