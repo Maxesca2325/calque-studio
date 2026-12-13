@@ -39,6 +39,8 @@ export interface CreateInput {
   background?: Background;
   /** Initial layers (templates, .stak import, duplicate): validated with the rest of the document. */
   layers?: Layer[];
+  /** Document settings carried over by duplicates and batch creation. */
+  extra?: Partial<Pick<Document, 'art' | 'slides' | 'grid' | 'motion' | 'fonts'>>;
 }
 
 export type MutateResult = ApplyResult & { commit: Commit };
@@ -82,6 +84,7 @@ function newDoc(input: CreateInput): Document {
     preset: preset?.id ?? null,
     canvas: { width, height, background: input.background ?? { type: 'solid', color: '#ffffff' } },
     layers: input.layers ?? [],
+    ...(input.extra ?? {}),
     version: 0,
     createdAt: now,
     updatedAt: now,

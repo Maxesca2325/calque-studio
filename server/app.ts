@@ -1,3 +1,4 @@
+import { handleReview, PRIVATE_EXPORT } from './review';
 import { createServer, type IncomingMessage, type ServerResponse } from 'node:http';
 import { createReadStream } from 'node:fs';
 import { stat } from 'node:fs/promises';
@@ -216,7 +217,10 @@ export function createHandler(rt: Runtime) {
         if (p === '/mcp') return await handleMcp(req, res);
         return await handleApi(req, res, url);
       }
+      // Client approval links: public, secured by their unguessable token (server/review.ts).
+      if (p.startsWith('/r/') && await handleReview(req, res, url, files)) return;
       if (req.method !== 'GET' && req.method !== 'HEAD') throw new HttpError(405, 'Method not allowed');
+      if (p.startsWith('/exports/') && PRIVATE_EXPORT.test(p.slice(9))) throw new HttpError(404, 'Not found');
       if (p.startsWith('/assets/')) return await serveStored(res, 'asset', p.slice(8));
       if (p.startsWith('/exports/')) return await serveStored(res, 'export', p.slice(9));
       const icon = parseIconSrc(p);

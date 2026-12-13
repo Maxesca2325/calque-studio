@@ -54,10 +54,25 @@ export function loadFont(family: string, weight?: number): Promise<void> {
   })).then(() => undefined);
 }
 
+/** Fonts uploaded to the design (import_font), served from its assets. */
+function loadDocFonts(doc: Document) {
+  const out: Promise<void>[] = [];
+  for (const f of doc.fonts ?? []) {
+    if (fontLoads.has(f.src)) continue;
+    const p = new FontFace(f.family, `url(${f.src})`, { weight: String(f.weight) }).load()
+      .then((face) => { document.fonts.add(face); }).catch(() => undefined);
+    fontLoads.set(f.src, p);
+    out.push(p);
+  }
+  return out;
+}
+
 let pending = 0;
 /** Starts loading every font and image `doc` needs; re-renders when they arrive. */
 export function prepare(doc: Document) {
   for (const src of imageSources(doc)) requestImage(src);
+  const custom = loadDocFonts(doc);
+  if (custom.length) { pending++; void Promise.all(custom).then(() => { pending--; clearRenderCache(); notify(); }); }
   const missing = fontFaces(doc).filter(({ family }) => !catalogue.length || catalogue.some((f) => f.family === family));
   const loads = missing.map(({ family, weight }) => {
     const before = fontLoads.size;

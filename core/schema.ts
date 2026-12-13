@@ -1,5 +1,8 @@
 import { z } from 'zod';
 import { isValidPath, PATH_CHARS } from './path';
+import { Adjust, LOOKS } from './adjust';
+import { Pattern } from './pattern';
+import { Animation, Motion } from './animation';
 
 export const SCHEMA_VERSION = 1;
 
@@ -32,6 +35,12 @@ export const Shadow = z.object({
 });
 export type Shadow = z.infer<typeof Shadow>;
 
+/** Extra stacked shadows (contact + ambient) for a realistic depth; drawn under the layer with its main shadow. */
+const Shadows = z.array(Shadow).max(4).optional()
+  .describe('Extra stacked shadows for realistic depth, e.g. contact [{color:"rgba(0,0,0,.28)",blur:6,x:0,y:3}] + ambient [{color:"rgba(0,0,0,.16)",blur:48,x:0,y:24}]. A single big soft shadow looks fake; two or three layered ones look photographed');
+
+const LookId = z.string().refine((v) => v in LOOKS, { message: `look: one of ${Object.keys(LOOKS).join(', ')}` });
+
 export const BLEND_MODES = [
   'normal', 'multiply', 'screen', 'overlay', 'darken', 'lighten', 'color-dodge',
   'color-burn', 'hard-light', 'soft-light', 'difference', 'exclusion', 'hue',
@@ -52,6 +61,7 @@ const base = {
   blendMode: z.enum(BLEND_MODES).default('normal'),
   blur: z.number().min(0).max(200).optional().describe('Gaussian blur of the whole layer, px'),
   backdropBlur: z.number().min(0).max(200).optional().describe('Frosted glass: blurs what is behind the layer, within its shape, px'),
+  animation: Animation.optional(),
 };
 
 export const TextStroke = z.object({
@@ -91,6 +101,10 @@ export const TextLayer = z.object({
       .describe('Extra darkening of the extrusion from front (0) to back (this amount), for a rounder metallic/arcade 3D'),
   }).nullable().default(null),
   curve: z.number().min(-100).max(100).default(0).describe('Arc bend. >0 arches up, <0 down'),
+  warp: z.object({
+    type: z.enum(['wave', 'rise', 'flag', 'circle', 'bulge']).describe('wave: letters ride a sine wave · rise: baseline climbs left→right · flag: waving flag (wave + letters tilt) · circle: text around a full circle (badge, stamp, seal) · bulge: middle letters taller'),
+    amount: z.number().min(-100).max(100).default(50).describe('Strength; negative flips the direction (circle: <0 reads inside the bottom of the ring)'),
+  }).nullable().optional().describe('Text transform (Kittl-style). Replaces curve when set; no effect with spans'),
   fillIn: z.boolean().optional().describe('Fill-in zone: a field the client writes later (price, date, phone). Its text may keep a visible marker like [Prix] or "Jusqu\'au [date]"; render_preview lists it as fill_in_zone instead of reporting slop_placeholder'),
   background: z.object({
     color: Color,
@@ -164,6 +178,8 @@ export const ShapeLayer = z.object({
   }).nullable().default(null),
   radius: z.number().min(0).max(5000).default(0).describe('Corner radius for rect'),
   shadow: Shadow.nullable().default(null),
+  shadows: Shadows,
+  pattern: Pattern.nullable().optional(),
 });
 export type ShapeLayer = z.infer<typeof ShapeLayer>;
 
@@ -174,8 +190,17 @@ export const ImageLayer = z.object({
   fit: z.enum(['cover', 'contain', 'fill']).default('cover'),
   radius: z.number().min(0).max(5000).default(0),
   flipX: z.boolean().default(false),
+  flipY: z.boolean().optional(),
   stroke: z.object({ color: Color, width: z.number().min(0).max(200) }).nullable().default(null),
   shadow: Shadow.nullable().default(null),
+  shadows: Shadows,
+  look: LookId.nullable().optional().describe('Finished photo look (list_photo_looks): natural_pop, warm_film, cinematic, moody_dark, bright_airy, clean_clinical, food_warm, sport_punch, luxury_muted, bw_classic, bw_contrast, vintage_fade. adjust values override it'),
+  adjust: Adjust.nullable().optional(),
+  overlay: z.object({
+    fill: Paint,
+    blendMode: z.enum(BLEND_MODES).default('multiply'),
+    opacity: z.number().min(0).max(1).default(0.5),
+  }).nullable().optional().describe('Colour or gradient laid over the photo, inside its silhouette: brand colour wash (multiply/color), gradient to dark for text (normal), light leak (screen)'),
   filters: z.object({
     brightness: z.number().min(0).max(3).default(1),
     contrast: z.number().min(0).max(3).default(1),
@@ -210,6 +235,7 @@ export const IconLayer = z.object({
   color: z.string().regex(/^#([0-9a-f]{3}|[0-9a-f]{6})$/i, 'color: #rgb or #rrggbb').default('#111111')
     .describe('Replaces the icon\'s single color (multicolor logos keep theirs)'),
   shadow: Shadow.nullable().default(null),
+  shadows: Shadows,
 });
 export type IconLayer = z.infer<typeof IconLayer>;
 
@@ -242,12 +268,13 @@ export type LayerType = Layer['type'];
 
 export const Background = z.union([
   Paint,
-  z.object({ type: z.literal('image'), src: z.string().min(1), dim: z.number().min(0).max(1).default(0), blur: z.number().min(0).max(200).default(0) }),
+  z.object({ type: z.literal('image'), src: z.string().min(1), dim: z.number().min(0).max(1).default(0), blur: z.number().min(0).max(200).default(0),
+    look: LookId.nullable().optional(), adjust: Adjust.nullable().optional() }),
 ]);
 export type Background = z.infer<typeof Background>;
 
 export const Canvas = z.object({
-  width: z.number().int().min(16).max(8000),
+  width: z.number().int().min(16).max(10800).describe('Max 8000, or 10800 for a carousel strip (slides × slide width)'),
   height: z.number().int().min(16).max(8000),
   background: Background,
 });
@@ -262,6 +289,18 @@ export const Document = z.object({
   version: z.number().int().min(0),
   /** Art direction declared by the agent: niche and art style (niches.ts, artStyles.ts). Drives the niche checks. */
   art: z.object({ niche: z.string().max(40).optional(), style: z.string().max(40).optional() }).optional(),
+  /** Carousel: the canvas is a strip of N equal slides side by side (seamless carousel); export cuts it into N files. */
+  slides: z.number().int().min(1).max(10).optional(),
+  /** Layout grid shown by render_preview guides and used by the "snap" option of batch_mutate_layers. */
+  grid: z.object({
+    columns: z.number().int().min(1).max(24),
+    gutter: z.number().min(0).max(400),
+    margin: z.number().min(0).max(800),
+    baseline: z.number().min(0).max(200).optional(),
+  }).optional(),
+  /** Fonts uploaded by the user (import_font): family → asset path per weight. */
+  fonts: z.array(z.object({ family: z.string().max(60), weight: z.number().int().min(100).max(900), src: z.string() })).max(20).optional(),
+  motion: Motion.optional(),
   createdAt: z.string(),
   updatedAt: z.string(),
 });

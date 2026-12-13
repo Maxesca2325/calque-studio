@@ -44,12 +44,30 @@ export const Operation = z.discriminatedUnion('op', [
   }),
   z.object({
     op: z.literal('set_canvas'),
-    width: z.number().int().min(16).max(8000).optional(),
+    width: z.number().int().min(16).max(10800).optional(),
     height: z.number().int().min(16).max(8000).optional(),
     background: Background.optional(),
+    slides: z.number().int().min(1).max(10).optional().describe('Carousel: number of slides side by side. Width becomes slides × slide width (the slide width is the current width / current slides). Design across the seams for a seamless carousel; export_design cuts one file per slide'),
+    grid: z.object({ columns: z.number().int().min(1).max(24), gutter: z.number().min(0).max(400), margin: z.number().min(0).max(800), baseline: z.number().min(0).max(200).optional() }).nullable().optional()
+      .describe('Layout grid (columns + gutter + outer margin, per slide). Shown by render_preview guides=true; snap_to_grid uses it'),
+    motion: z.object({ duration: z.number().min(1).max(30), fps: z.union([z.literal(24), z.literal(25), z.literal(30)]).default(30) }).nullable().optional()
+      .describe('Video settings for export_video: duration (s) and fps'),
+    fonts: z.array(z.object({ family: z.string().max(60), weight: z.number().int().min(100).max(900), src: z.string().startsWith('/assets/') })).max(20).optional()
+      .describe('Uploaded fonts (set by import_font)'),
     name: z.string().max(120).optional(),
     art: z.object({ niche: z.string().max(40).optional(), style: z.string().max(40).optional() }).optional()
       .describe('Art direction of the design (niche + art style): stored on the project, checked by render_preview and export_design'),
+  }),
+  z.object({
+    op: z.literal('distribute'),
+    ids: z.array(z.string()).min(3).max(50),
+    axis: z.enum(['horizontal', 'vertical']),
+    gap: z.number().min(0).max(4000).optional().describe('Fixed gap in px; without it the first and last layers stay put and the space is shared equally'),
+  }),
+  z.object({
+    op: z.literal('snap_to_grid'),
+    ids: z.array(z.string()).min(1).max(50).describe('Layers whose left edge and width snap to the nearest grid columns (set_canvas grid first) and whose top snaps to the baseline'),
+    span: z.boolean().default(true).describe('Also snap the width to whole columns'),
   }),
   z.object({
     op: z.literal('group'),
@@ -244,7 +262,58 @@ export function applyOps(input: Document, ops: Operation[]): ApplyResult {
         if (op.background) doc.canvas.background = op.background;
         if (op.name) doc.name = op.name;
         if (op.art) doc.art = { ...doc.art, ...op.art };
-        summary.push(op.background ? 'arrière-plan' : op.art ? 'direction artistique' : 'canevas');
+        if (op.slides !== undefined) {
+          const slideW = doc.canvas.width / (doc.slides ?? 1);
+          const w = Math.round(slideW * op.slides);
+          if (w > 10800) throw new OpError(index, `carousel too wide: ${op.slides} × ${Math.round(slideW)} px > 10800`);
+          doc.canvas.width = w;
+          if (op.slides > 1) doc.slides = op.slides; else delete doc.slides;
+        }
+        if (op.grid !== undefined) { if (op.grid) doc.grid = op.grid; else delete doc.grid; }
+        if (op.motion !== undefined) { if (op.motion) doc.motion = op.motion; else delete doc.motion; }
+        if (op.fonts !== undefined) { if (op.fonts.length) doc.fonts = op.fonts; else delete doc.fonts; }
+        summary.push(op.background ? 'arrière-plan' : op.art ? 'direction artistique' : op.slides ? `carrousel ${op.slides} slides` : 'canevas');
+        break;
+      }
+      case 'distribute': {
+        const items = op.ids.map((id) => { const i = find(doc, index, id); return { i, b: layerBounds(doc.layers[i]) }; });
+        const h = op.axis === 'horizontal';
+        items.sort((a, b) => (h ? a.b.x - b.b.x : a.b.y - b.b.y));
+        const size = (b: { width: number; height: number }) => (h ? b.width : b.height);
+        const pos = (b: { x: number; y: number }) => (h ? b.x : b.y);
+        const first = items[0].b, last = items[items.length - 1].b;
+        const total = items.reduce((a, it) => a + size(it.b), 0);
+        const gap = op.gap ?? ((pos(last) + size(last) - pos(first)) - total) / (items.length - 1);
+        let cur = pos(first);
+        for (const it of items) {
+          const l = doc.layers[it.i];
+          const d = cur - pos(it.b);
+          doc.layers[it.i] = { ...l, ...(h ? { x: Math.round(l.x + d) } : { y: Math.round(l.y + d) }) } as Layer;
+          changed.add(l.id);
+          cur += size(it.b) + gap;
+        }
+        summary.push(`répartition ${op.ids.length} calques`);
+        break;
+      }
+      case 'snap_to_grid': {
+        if (!doc.grid) throw new OpError(index, 'no grid: set_canvas {grid:{columns,gutter,margin}} first');
+        const g = doc.grid;
+        const slideW = doc.canvas.width / (doc.slides ?? 1);
+        const colW = (slideW - 2 * g.margin - (g.columns - 1) * g.gutter) / g.columns;
+        for (const id of op.ids) {
+          const i = find(doc, index, id);
+          const l = doc.layers[i];
+          const slide = Math.max(0, Math.floor((l.x + l.width / 2) / slideW));
+          const ox = slide * slideW + g.margin;
+          const col = Math.max(0, Math.min(g.columns - 1, Math.round((l.x - ox) / (colW + g.gutter))));
+          const x = ox + col * (colW + g.gutter);
+          const n = Math.max(1, Math.min(g.columns - col, Math.round((l.width + g.gutter) / (colW + g.gutter))));
+          const width = op.span && l.type !== 'group' ? n * colW + (n - 1) * g.gutter : l.width;
+          const y = g.baseline ? Math.round(l.y / g.baseline) * g.baseline : l.y;
+          doc.layers[i] = parseLayer(index, { ...l, x: Math.round(x), y: Math.round(y), width: Math.round(width) });
+          changed.add(id);
+        }
+        summary.push(`grille ${op.ids.join(', ')}`);
         break;
       }
       case 'group': {

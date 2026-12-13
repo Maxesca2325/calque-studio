@@ -41,6 +41,7 @@ import { publicUrl as checkPublicUrl } from './assets';
 import { analyzeImage, extractPalette } from './imageanalysis';
 import { searchStockPhotos, STOCK_PROVIDERS, StockError } from './stock';
 import { IconError, iconSvg, searchIcons } from './icons';
+import { registerWorkTools, WORK_TOOLS_REFERENCE } from './workTools';
 
 
 const json = (data: unknown) => ({ content: [{ type: 'text' as const, text: JSON.stringify(data, null, 1) }] });
@@ -72,8 +73,9 @@ icon: iconName (Iconify id from search_icons, e.g. "mdi:whatsapp"), color (#rrgg
 group: created by op "group" (not "add"); clip (bool) — see Clipping above; children = text/shape/image layers with x/y relative to the group's top-left. Moving, rotating, hiding, locking or resizing the group applies to all children (resize scales them). Edit a child by ungrouping, or by updating the group's "children" array.
 group auto-layout: layout(none|row|column — row=left→right, column=top→bottom), gap(px between children), padding(px inside the group box), align(start|center|end|stretch — cross axis; stretch makes children fill the group's width in a column / height in a row), justify(start|center|end|space-between — main axis). With a layout the engine computes every child's x/y (and, with align:stretch, the cross size) from the group box; children's stored x/y are ignored. Use it for badges, phone pills, service lists, bottom docks, button rows — set the group box + layout once instead of positioning each child by hand.
 Paint: {type:"solid",color} | {type:"linear",angle,stops:[{offset,color}]} | {type:"radial",stops}
-Background image: {type:"image", src, dim(0-1 darken), blur(px)} — blur it to drop a photo behind readable text.
-Colors: "#rrggbb", "#rrggbbaa", "rgba(r,g,b,a)".`;
+Background image: {type:"image", src, dim(0-1 darken), blur(px), look?, adjust?} — blur it to drop a photo behind readable text.
+Colors: "#rrggbb", "#rrggbbaa", "rgba(r,g,b,a)".
+${WORK_TOOLS_REFERENCE}`;
 
 export function buildMcpServer({ store, publicUrl, assets, files }: Runtime) {
   const server = new McpServer(
@@ -224,17 +226,25 @@ ${LAYER_REFERENCE}`,
       guides: z.boolean().default(false),
       niche: NicheId.optional().describe('Sub-niche of the design (get_design_guidelines niche): adds its checks (title font and case, background, calm effects, colours, empty space, photo treatment). Default: the niche stored on the project.'),
       style: StyleId.optional(),
+      slide: z.number().int().min(1).max(10).optional().describe('Carousel: show only this slide (1 = first). Issues still cover the whole carousel'),
+      time: z.number().min(0).max(60).optional().describe('Animated design: the frame at this time in seconds (checks motion before export_video)'),
     },
     annotations: { readOnlyHint: true },
-  }, async ({ project_id, size, guides, niche, style }) => guard(async () => {
+  }, async ({ project_id, size, guides, niche, style, slide, time }) => guard(async () => {
     const doc = await store.doc(project_id);
-    const scale = size / Math.max(doc.canvas.width, doc.canvas.height);
-    const { buffer, result, canvas } = await renderToBuffer(doc, scale, 'png');
+    const slides = doc.slides ?? 1;
+    const viewW = slide && slides > 1 ? doc.canvas.width / slides : doc.canvas.width;
+    const scale = size / Math.max(viewW, doc.canvas.height);
+    const shot = await renderToBuffer(doc, scale, 'png', 92, { ...(slide && slides > 1 ? { slide: slide - 1 } : {}), ...(time !== undefined ? { time } : {}) });
+    const { buffer, canvas } = shot;
+    // Issues are measured on the whole still design, whatever is shown.
+    const result = slide && slides > 1 || time !== undefined ? (await renderToBuffer(doc, Math.min(1, 1024 / Math.max(doc.canvas.width, doc.canvas.height)), 'png')).result : shot.result;
     let png = buffer;
     if (guides) {
       const c = createCanvas(canvas.width, canvas.height);
       const ctx = c.getContext('2d');
       ctx.drawImage(canvas, 0, 0);
+      if (slide && slides > 1) ctx.translate(-(slide - 1) * viewW * scale, 0);
       drawGuides(ctx, doc, scale);
       png = await c.encode('png');
     }
@@ -548,7 +558,19 @@ ${LAYER_REFERENCE}`,
     if (errors.length && !force) {
       return json({ exported: false, reason: 'Fix these errors first (render_preview), then export again.', ...summarizeIssues(issues), issues: errors });
     }
-    const file = `${doc.id}-v${doc.version}-${scale}x.${format === 'jpeg' ? 'jpg' : format}`;
+    const ext = format === 'jpeg' ? 'jpg' : format;
+    if ((doc.slides ?? 1) > 1) {
+      // Carousel: one file per slide, in order.
+      const urls: string[] = [];
+      for (let s = 0; s < doc.slides!; s++) {
+        const part = await renderToBuffer(doc, scale, format, 92, { slide: s });
+        const name = `${doc.id}-v${doc.version}-${scale}x-s${s + 1}.${ext}`;
+        await files.put('export', name, `image/${format}`, part.buffer);
+        urls.push(`${publicUrl}/exports/${name}`);
+      }
+      return json({ url: urls[0], slides: urls, width: Math.round(width / doc.slides!), height, ...summarizeIssues(issues), ...(errors.length ? { forced: true, issues: errors } : {}) });
+    }
+    const file = `${doc.id}-v${doc.version}-${scale}x.${ext}`;
     await files.put('export', file, `image/${format}`, buffer);
     return json({
       url: `${publicUrl}/exports/${file}`, width, height,
@@ -575,5 +597,6 @@ ${LAYER_REFERENCE}`,
     return r ? json({ version: r.doc.version, redone: r.undone.summary }) : fail('Nothing to redo');
   }));
 
+  registerWorkTools(server, { store, publicUrl, assets, files } as Runtime);
   return server;
 }

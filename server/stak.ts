@@ -37,7 +37,15 @@ export async function duplicateProject(id: string, store: Store, origin: Origin)
   return store.create({
     name: `${src.name} (copie)`.slice(0, 120), preset: src.preset ?? undefined,
     width: src.canvas.width, height: src.canvas.height, background: src.canvas.background, layers: structuredClone(src.layers) as Layer[],
+    extra: docExtra(src),
   }, origin);
+}
+
+/** Settings beyond canvas and layers that a copy keeps (art direction, carousel, grid, video, uploaded fonts). */
+export function docExtra(d: Document) {
+  const out: Record<string, unknown> = {};
+  for (const k of ['art', 'slides', 'grid', 'motion', 'fonts'] as const) if (d[k] !== undefined) out[k] = structuredClone(d[k]);
+  return out as Partial<Pick<Document, 'art' | 'slides' | 'grid' | 'motion' | 'fonts'>>;
 }
 
 // ---------------------------------------------------------------- templates (showcase .stak files shipped with the app)
