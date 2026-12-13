@@ -60,6 +60,16 @@ export const HOLLOW_COPY: [RegExp, string][] = [
   [/ce n'est pas (que |juste |seulement )?[^.]{1,40}, c'est\b|\bit'?s not (just )?[^.]{1,40}, it'?s\b/i, '« ce n\'est pas X, c\'est Y »'],
 ];
 
+/** Separator glyph between two words, or " / " between two words (not 24/7, 1/2). Line-start list bullets are not separators. */
+const SEPARATOR = /\S[ \t\u00a0]+[•·∙●⋅◦|][ \t\u00a0]+\S|[\p{L}\d][•|][\p{L}\d]|\p{L}[ \t\u00a0]+\/[ \t\u00a0]+\p{L}/u;
+/** Abbreviations whose final dot is not a full stop (U.S., etc., Inc.). */
+const ABBREV = /(?:^|[\s(])(?:\p{L}\.){2,}$|\b(?:etc|inc|ltd|co|corp|av|ave|st|dr|mr|mrs|ms|jr|sr|no|vs|cie|bd|réf|ref|min|max|env|approx)\.$/iu;
+export function endsWithPeriod(line: string): boolean {
+  const l = line.trim();
+  if (!/[^.…]\.$/u.test(l) && !/^[^.]\.$/u.test(l)) return false;
+  return !ABBREV.test(l);
+}
+
 const PLACEHOLDER = /lorem ipsum|votre (texte|titre|slogan) ici|your (text|title) here|coming soon|\[[^\]]{2,30}\]|xxx+\b/i;
 
 function paintStops(p: unknown): Stop[] {
@@ -254,6 +264,43 @@ export function antiSlop(
   if (/—/.test(all) || /\s–\s/.test(all)) issues.push({ severity: 'warning', code: 'slop_long_dash',
     message: `Tiret long dans le texte : signe typique d'écriture IA (et règle de Max). Remplace par une virgule, deux-points, un point ou un retour à la ligne.` });
 
+  // Full stop at the end of a headline, a kicker, a button or a short label ("Capital For Scale.").
+  // The headline full stop was Helmut Krone's 1958 trademark (DDB, VW "Think Small") and is now mostly an inherited
+  // habit (Apple) or an AI tic; spacing, line breaks and size already separate the ideas (Gregory Schmidt,
+  // "Full stops on Apple ads"). Max's rule: never on a display text.
+  {
+    const visibleTexts = texts.filter((t) => t.visible && textOf(t).trim());
+    const sizes = visibleTexts.map(size).sort((a, b) => a - b);
+    const median = sizes.length ? sizes[Math.floor(sizes.length / 2)] : 0;
+    const biggest = sizes.length ? sizes[sizes.length - 1] : 0;
+    const offenders: string[] = [];
+    for (const t of visibleTexts) {
+      const s = size(t);
+      const lines = (deps.layouts.get(t.id)?.lines?.map((l) => l.text) ?? textOf(t).split('\n'))
+        .map((l) => l.trim()).filter(Boolean);
+      const words = textOf(t).split(/\s+/).filter((w) => /[\p{L}\d]/u.test(w)).length;
+      const display = s >= Math.max(48, 1.6 * median) || (s === biggest && sizes.length > 1 && s >= 1.3 * median);
+      const shortLabel = words <= 5 && lines.length <= 1;
+      if (!display && !shortLabel) continue;
+      const hit = (display ? lines : [textOf(t).trim()]).some((l) => endsWithPeriod(l));
+      if (hit) offenders.push(`« ${t.id} »`);
+    }
+    if (offenders.length) issues.push({ severity: 'warning', code: 'slop_headline_period',
+      message: `Point final sur un titre ou un libellé court : ${offenders.join(', ')}. Un titre d'affiche ne prend pas de point, c'est un tic IA (et une mode publicitaire des années 60). Retire-le ; l'espace, le retour à la ligne et la taille séparent déjà les idées. Le point reste normal dans une phrase de texte courant.` });
+  }
+
+  // Separator dots or bars between short labels ("NEW YORK • CHICAGO", "Brand | Tagline", "Lun · Mar").
+  {
+    const offenders: string[] = [];
+    for (const t of texts) {
+      if (!t.visible) continue;
+      const lines = textOf(t).split('\n');
+      if (lines.some((l) => SEPARATOR.test(l))) offenders.push(`« ${t.id} » (${textOf(t).replace(/\s+/g, ' ').trim().slice(0, 40)})`);
+    }
+    if (offenders.length) issues.push({ severity: 'warning', code: 'slop_separator',
+      message: `Séparateur décoratif entre deux libellés : ${offenders.join(', ')}. Le point « • », le point médian « · » ou la barre « | » entre deux mots est un tic IA. Sépare par l'espace (deux calques texte alignés sur la grille, ou un grand écart dans la même ligne), par un retour à la ligne, ou écris-le comme une phrase (virgule, « et », « & »).` });
+  }
+
   {
     const words = all.split(/\s+/).filter((w) => /\p{L}{2,}/u.test(w));
     const caps = words.filter((w) => { const s = w.replace(/[^\p{L}]/gu, ''); return s.length >= 2 && s === s.toUpperCase(); });
@@ -327,9 +374,12 @@ Visual (measured):
 - slop_all_centered: more than 4 texts, over 70% centred on the axis. slop_perfect_symmetry: every element on the central axis. Prefer a flush-left grid and an asymmetric tension (unless the niche is central).
 - slop_icon_headers: 3+ icons stacked above headings. slop_cliche_icon: sparkles, magic wand, robot, light bulb, rocket, brain. slop_icon_overload: more than 6 icons.
 - slop_default_font: only default fonts (Inter, Roboto, Arial, Open Sans, Poppins) with no niche reason. slop_pure_bw: flat #000000 or #FFFFFF background outside the bright tech showroom.
+- cutout_hard_edge (rules.ts): a cut-out whose silhouette ends on a straight cut inside the canvas (a torso stopped in mid-air, or flush on a panel edge while spilling out on the sides). Bleed it off the canvas edge, gradientFade the cut, hide it behind an opaque band in front, or keep the whole photo framed. Never put a drop shadow on the cut.
 - image_stretched (error): photo with fit "fill" whose ratio differs from the source by more than 3%. Exact photo ratios, zero crushing.
 - slop_score: 4+ slop signs at once (Pixelslop bands: 0-1 clean, 2-3 mild, 4-6 sloppy warning, 7+ terminal error).
 Text (measured):
+- slop_headline_period: no full stop at the end of a headline, kicker, button or short label (Helmut Krone's 1958 DDB trademark, now an inherited habit; Gregory Schmidt, "Full stops on Apple ads"). Running sentences keep their period.
+- slop_separator: no "•", "·" or "|" (or " / ") between two labels ("NEW YORK • CHICAGO"). Separate with space, a line break, or write it as a phrase ("New York & Chicago").
 - slop_long_dash: no long dash in any text. slop_exclamation: 1 exclamation mark at most on the whole visual. slop_caps_overuse: more than 60% of words in capitals.
 - slop_hollow_copy: inflated or empty formulas (révolutionnaire, boostez, élevez votre, sans effort, de pointe, tout-en-un, partenaire de confiance, joue un rôle clé, témoigne de, plongez dans, dans un monde où, non seulement… mais, ce n'est pas X c'est Y, Build faster, Get started, Learn more). Replace with a concrete fact from the brief.
 - slop_placeholder (error): Lorem ipsum, "votre texte ici", [brackets], XXX left visible. A field the client fills in later (price, date, phone you must not invent) is a text layer with fillIn: true: its marker ([Prix], "Jusqu'au [date]") is allowed and render_preview lists it as fill_in_zone (hint). slop_redundant: a subtitle that repeats more than 40% of the title's words.

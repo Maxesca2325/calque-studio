@@ -166,8 +166,8 @@ const templates = [
     { op: 'add', layer: { type: 'shape', id: 'faisceau', name: 'Faisceau (Écran)', x: -200, y: 520, width: 1500, height: 160, rotation: -14, blendMode: 'screen',
       fill: { type: 'linear', angle: 90, stops: [{ offset: 0, color: '#3ff3ff00' }, { offset: 0.5, color: '#3ff3ff66' }, { offset: 1, color: '#3ff3ff00' }] } } },
     { op: 'add', style: 'sport_bold', layer: { type: 'text', id: 'titre', text: 'FINALE', x: 64, y: 720, width: 952, height: 330, fontSize: 330 } },
-    { op: 'add', style: 'news_banner', layer: { type: 'text', id: 'date', text: 'SAMEDI 14 JUIN · 20H', x: 170, y: 1080, width: 740, height: 90, fontSize: 52 } },
-    { op: 'add', layer: { type: 'text', id: 'lieu', text: 'Palais des sports · Entrée libre', x: 120, y: 1196, width: 840, height: 70, fontSize: 40, fontFamily: 'Inter', fontWeight: 600,
+    { op: 'add', style: 'news_banner', layer: { type: 'text', id: 'date', text: 'SAMEDI 14 JUIN, 20H', x: 170, y: 1080, width: 740, height: 90, fontSize: 52 } },
+    { op: 'add', layer: { type: 'text', id: 'lieu', text: 'Palais des sports, entrée libre', x: 120, y: 1196, width: 840, height: 70, fontSize: 40, fontFamily: 'Inter', fontWeight: 600,
       fill: { type: 'solid', color: '#c9d6ff' }, letterSpacing: 0.02 } },
   ]), { 'tpl:ball.jpg': b.original, 'tpl:ball-cut.png': b.cut }),
 

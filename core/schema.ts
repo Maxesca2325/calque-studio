@@ -197,6 +197,8 @@ export const ImageLayer = z.object({
     intensity: z.number().min(0).max(100).default(100).describe('Transparency reached at the faded edge, %'),
   }).nullable().default(null).describe('Progressive transparency towards one edge, to melt a cut-out into the background'),
   originalSrc: z.string().nullable().default(null).describe('Image before remove_background; set src back to it to undo the cut-out'),
+  subjectEdges: z.object({ top: z.boolean(), bottom: z.boolean(), left: z.boolean(), right: z.boolean() }).nullable().default(null)
+    .describe('Set by remove_background: sides of the original photo frame that the cut-out subject touches (where the photo sliced it)'),
 });
 export type ImageLayer = z.infer<typeof ImageLayer>;
 
@@ -258,9 +260,17 @@ export const Document = z.object({
   canvas: Canvas,
   layers: z.array(Layer).max(200),
   version: z.number().int().min(0),
+  /** Art direction declared by the agent: niche and art style (niches.ts, artStyles.ts). Drives the niche checks. */
+  art: z.object({ niche: z.string().max(40).optional(), style: z.string().max(40).optional() }).optional(),
   createdAt: z.string(),
   updatedAt: z.string(),
 });
 export type Document = z.infer<typeof Document>;
 
 export const MAX_LAYERS = 200;
+
+/** Sides of the photo frame a cut-out touches, from its opaque bounds as fractions of the untrimmed image. */
+export function subjectEdgesFromFrac(f: { x: number; y: number; width: number; height: number }) {
+  const e = 0.004;
+  return { top: f.y <= e, left: f.x <= e, right: f.x + f.width >= 1 - e, bottom: f.y + f.height >= 1 - e };
+}

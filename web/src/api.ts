@@ -101,7 +101,7 @@ export const api = {
     setTimeout(() => URL.revokeObjectURL(a.href), 5000);
   },
   removeBackground: (src: string) =>
-    call<{ src: string; width: number; height: number }>('/api/remove-background', { method: 'POST', body: JSON.stringify({ src }) }),
+    call<{ src: string; width: number; height: number; frac?: { x: number; y: number; width: number; height: number } }>('/api/remove-background', { method: 'POST', body: JSON.stringify({ src }) }),
   upload: async (file: Blob) => call<{ src: string; width: number; height: number }>('/api/assets', { method: 'POST', body: await shrinkForUpload(file) }),
   events(id: string, realtime: Realtime, onEvent: (e: DocEvent) => void, onStatus: (online: boolean) => void) {
     if (realtime.type === 'sse') {

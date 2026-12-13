@@ -1,8 +1,8 @@
 import { createCanvas, type SKRSContext2D } from '@napi-rs/canvas';
 import type { Document } from '../core/schema';
 import { renderDocument, imageSources, type RenderEnv, type RenderResult } from '../core/render';
-import { lintDocument, type Issue } from '../core/lint';
-import { getNiche } from '../core/niches';
+import { lintDocument, type Issue, type CutEdges } from '../core/lint';
+import { resolveNiche } from '../core/niches';
 import { getCanvasPreset, genericPreset, type Rect } from '../core/presets';
 import { textContentRect, flattenLayers } from '../core/render';
 import { layerBounds } from '../core/geometry';
@@ -168,6 +168,81 @@ function makeInkBox(doc: Document) {
   };
 }
 
+/**
+ * How straight each side of a layer's silhouette is: the layer is rendered alone (no shadow, no background) and, on
+ * each side of its opaque box, we measure the share of that side that is opaque in its outermost rows. A cut-out
+ * person ends in a curve on top (head) but in a straight cut at the bottom when the photo framed the body: that
+ * straight side reads as a hard edge if it stops inside the canvas.
+ */
+function makeCutEdges(doc: Document) {
+  const flat = flattenLayers(doc.layers);
+  const W = doc.canvas.width;
+  const H = doc.canvas.height;
+  let budget = 12;
+  return (id: string): CutEdges | null => {
+    const layer = flat.find((l) => l.id === id);
+    if (!layer || budget-- <= 0) return null;
+    const b = layerBounds(layer);
+    const x0 = Math.max(0, Math.floor(b.x)), y0 = Math.max(0, Math.floor(b.y));
+    const x1 = Math.min(W, Math.ceil(b.x + b.width)), y1 = Math.min(H, Math.ceil(b.y + b.height));
+    if (x1 - x0 < 8 || y1 - y0 < 8) return null;
+    const k = Math.min(1, 480 / Math.max(x1 - x0, y1 - y0));
+    const c = createCanvas(Math.ceil(W * k), Math.ceil(H * k));
+    const ctx = c.getContext('2d');
+    const alone = { ...layer, shadow: null } as typeof layer;
+    renderDocument(ctx as unknown as Ctx, { ...doc, layers: [alone] }, env, { scale: k, drawBackground: false });
+    const rx = Math.floor(x0 * k), ry = Math.floor(y0 * k);
+    const rw = Math.max(1, Math.min(c.width - rx, Math.ceil((x1 - x0) * k))), rh = Math.max(1, Math.min(c.height - ry, Math.ceil((y1 - y0) * k)));
+    const data = ctx.getImageData(rx, ry, rw, rh).data;
+    const op = (x: number, y: number) => data[(y * rw + x) * 4 + 3] >= 140;
+    let minX = rw, minY = rh, maxX = -1, maxY = -1;
+    for (let y = 0; y < rh; y++) for (let x = 0; x < rw; x++) if (op(x, y)) {
+      if (x < minX) minX = x; if (x > maxX) maxX = x; if (y < minY) minY = y; if (y > maxY) maxY = y;
+    }
+    if (maxX < 0) return null;
+    const iw = maxX - minX + 1, ih = maxY - minY + 1;
+    const row = (y: number) => { let n = 0; for (let x = minX; x <= maxX; x++) if (op(x, y)) n++; return n / iw; };
+    const col = (x: number) => { let n = 0; for (let y = minY; y <= maxY; y++) if (op(x, y)) n++; return n / ih; };
+    const depth = Math.max(1, Math.round(Math.min(iw, ih) * 0.01));
+    const side = (f: (i: number) => number, from: number, dir: 1 | -1) => {
+      let best = 0;
+      for (let i = 0; i <= depth; i++) best = Math.max(best, f(from + dir * i));
+      return best;
+    };
+    return {
+      ink: { x: (rx + minX) / k, y: (ry + minY) / k, width: iw / k, height: ih / k },
+      top: side(row, minY, 1), bottom: side(row, maxY, -1), left: side(col, minX, 1), right: side(col, maxX, -1),
+    };
+  };
+}
+
+/**
+ * For an image asset: on each side, the share of the outermost rows/columns that is fully opaque. A matted subject
+ * keeps soft, partly transparent edges where its own outline is, but stays fully opaque where the photo frame
+ * sliced it: those sides are cuts. Cached per asset.
+ */
+const sourceEdgeCache = new Map<string, { top: number; bottom: number; left: number; right: number } | null>();
+function sourceEdges(src: string) {
+  if (sourceEdgeCache.has(src)) return sourceEdgeCache.get(src)!;
+  const img = assets?.get(src) as unknown as { width?: number; height?: number } | undefined;
+  if (!img?.width || !img.height) return null;
+  const k = Math.min(1, 1200 / Math.max(img.width, img.height));
+  const w = Math.max(1, Math.round(img.width * k)), h = Math.max(1, Math.round(img.height * k));
+  const c = createCanvas(w, h);
+  const ctx = c.getContext('2d');
+  ctx.drawImage(img as never, 0, 0, w, h);
+  const d = ctx.getImageData(0, 0, w, h).data;
+  const full = (x: number, y: number) => d[(y * w + x) * 4 + 3] >= 250;
+  const row = (y: number) => { let n = 0; for (let x = 0; x < w; x++) if (full(x, y)) n++; return n / w; };
+  const col = (x: number) => { let n = 0; for (let y = 0; y < h; y++) if (full(x, y)) n++; return n / h; };
+  const r = {
+    top: Math.max(row(0), row(Math.min(1, h - 1))), bottom: Math.max(row(h - 1), row(Math.max(0, h - 2))),
+    left: Math.max(col(0), col(Math.min(1, w - 1))), right: Math.max(col(w - 1), col(Math.max(0, w - 2))),
+  };
+  sourceEdgeCache.set(src, r);
+  return r;
+}
+
 /** Pixels of the whole design (all layers) inside a rect, from one low-resolution render reused for every call. */
 function makeFullSampler(doc: Document) {
   const k = Math.min(1, 360 / Math.max(doc.canvas.width, doc.canvas.height));
@@ -201,10 +276,11 @@ const imageSize = (src: string) => {
   return img && img.width && img.height ? { width: img.width, height: img.height } : null;
 };
 
-export function lint(doc: Document, result: RenderResult, nicheId?: string): Issue[] {
+export function lint(doc: Document, result: RenderResult, nicheId?: string, styleId?: string): Issue[] {
+  const niche = resolveNiche(nicheId ?? doc.art?.niche, styleId ?? (nicheId && nicheId !== doc.art?.niche ? undefined : doc.art?.style));
   const issues = lintDocument(doc, {
-    layouts: result.text, sampleBehind: makeSampler(doc), knownFonts: KNOWN_FONTS, drawnPixels: makeDrawnCounter(doc), inkBox: makeInkBox(doc),
-    sampleAll: makeFullSampler(doc), imageSize, niche: getNiche(nicheId),
+    layouts: result.text, sampleBehind: makeSampler(doc), knownFonts: KNOWN_FONTS, drawnPixels: makeDrawnCounter(doc), inkBox: makeInkBox(doc), cutEdges: makeCutEdges(doc), sourceEdges,
+    sampleAll: makeFullSampler(doc), imageSize, niche,
   });
   for (const src of new Set(result.missingImages)) {
     issues.push({ severity: 'error', code: 'missing_image', message: `Image introuvable : ${src}. Utilise import_image.` });
@@ -236,12 +312,12 @@ export function layerMetrics(doc: Document, result: RenderResult) {
 }
 
 /** Analysis-only render at small size: layouts for lint without encoding an image. */
-export async function analyze(doc: Document, nicheId?: string) {
+export async function analyze(doc: Document, nicheId?: string, styleId?: string) {
   await preloadImages(imageSources(doc));
   const k = Math.min(1, 480 / Math.max(doc.canvas.width, doc.canvas.height));
   const c = createCanvas(Math.ceil(doc.canvas.width * k), Math.ceil(doc.canvas.height * k));
   const result = renderDocument(c.getContext('2d') as unknown as Ctx, doc, env, { scale: k });
-  return { issues: lint(doc, result, nicheId), metrics: layerMetrics(doc, result) };
+  return { issues: lint(doc, result, nicheId, styleId), metrics: layerMetrics(doc, result) };
 }
 
 /** Draws margins, platform UI zones and layer ids on top of a preview. */

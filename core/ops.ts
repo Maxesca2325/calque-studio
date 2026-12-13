@@ -48,6 +48,8 @@ export const Operation = z.discriminatedUnion('op', [
     height: z.number().int().min(16).max(8000).optional(),
     background: Background.optional(),
     name: z.string().max(120).optional(),
+    art: z.object({ niche: z.string().max(40).optional(), style: z.string().max(40).optional() }).optional()
+      .describe('Art direction of the design (niche + art style): stored on the project, checked by render_preview and export_design'),
   }),
   z.object({
     op: z.literal('group'),
@@ -241,7 +243,8 @@ export function applyOps(input: Document, ops: Operation[]): ApplyResult {
         if (op.height) doc.canvas.height = op.height;
         if (op.background) doc.canvas.background = op.background;
         if (op.name) doc.name = op.name;
-        summary.push(op.background ? 'arrière-plan' : 'canevas');
+        if (op.art) doc.art = { ...doc.art, ...op.art };
+        summary.push(op.background ? 'arrière-plan' : op.art ? 'direction artistique' : 'canevas');
         break;
       }
       case 'group': {

@@ -42,7 +42,7 @@ Anchors, pills and micro-typography
 - Three reading distances: 5 m (one visual shock, sub-niche recognisable), 2 m (promise/range), 50 cm (practical details, contrast ≥ 4.5:1, clean CTA anchor).
 
 AI tics, banned (the linter flags them)
-- No decorative bar "—" or "|" before a brand, at most ONE "•" separator on the whole visual, no gratuitous star "✦", no system emoji, no neon frame, no repeated 1 px rules.
+- No decorative bar "—" or "|" before a brand, no "•", "·" or "|" between two labels and no full stop at the end of a headline or label, no gratuitous star "✦", no system emoji, no neon frame, no repeated 1 px rules.
 - Never a dark ellipse shape under a cut-out subject: use image.shadow or gradientFade.
 - No pure #000000 or #FFFFFF flat background except a bright high-tech showroom. One saturated colour dominates; the rest stays neutral (cold or warm by sub-niche).
 - Faces and products look toward the title or CTA (flipX). Same stroke width and corner radius everywhere.

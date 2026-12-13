@@ -2,15 +2,31 @@ import { z } from 'zod';
 import { createCanvas } from '@napi-rs/canvas';
 import { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
 import { Operation, OpError } from '../core/ops';
-import { Background, BLEND_MODES, ICON_NAME, Shadow } from '../core/schema';
+import { Background, BLEND_MODES, ICON_NAME, Shadow, subjectEdgesFromFrac } from '../core/schema';
 import { CANVAS_PRESETS, TEXT_STYLE_PRESETS, PALETTES, getCanvasPreset, genericPreset } from '../core/presets';
 import { flattenLayers } from '../core/render';
 import { intersection, layerBounds } from '../core/geometry';
 import { DESIGN_GUIDELINES, DESIGN_RULES_SUMMARY, FORMAT_GUIDELINES, guidelinesFor } from '../core/guidelines';
 import { KIND_PLAYBOOKS } from '../core/playbook';
-import { NICHES } from '../core/niches';
+import { NICHES, getNiche } from '../core/niches';
+import type { Issue } from '../core/lint';
 import { SKILL_RULES, SKILL_TITLES, skillRulesPart } from '../core/skillRules';
 const NicheId = z.enum(NICHES.map((n) => n.id) as [string, ...string[]]);
+const StyleId = z.string().max(40).describe(`Art style of the niche, carried to the end (get_design_guidelines niche → "Art styles"). Ids per niche: ${NICHES.map((n) => `${n.id}: ${(n.styles ?? []).map((s) => s.id).join(', ')}`).join('; ')}.`);
+
+/** Art direction issues: no niche declared, no style chosen, or a style that is not one of the niche's. */
+function artIssues(doc: { art?: { niche?: string; style?: string } }, niche?: string, style?: string): Issue[] {
+  const n = getNiche(niche ?? doc.art?.niche);
+  const st = style ?? (niche && niche !== doc.art?.niche ? undefined : doc.art?.style);
+  if (!n) return [{ severity: 'warning', code: 'niche_missing',
+    message: `Aucune niche déclarée : un designer pro choisit d'abord la sous-niche exacte et un style artistique, puis les tient jusqu'au bout. Appelle get_design_guidelines(niche) puis passe niche et style à batch_mutate_layers (ils sont mémorisés sur le projet). Niches : ${NICHES.map((x) => x.id).join(', ')}.` }];
+  const ids = (n.styles ?? []).map((x) => x.id);
+  if (!st && ids.length) return [{ severity: 'hint', code: 'style_missing',
+    message: `Niche ${n.id} sans style artistique : choisis-en un (${ids.join(', ')}) et passe style à batch_mutate_layers. Chaque style a sa palette, sa typo, son traitement photo et sa mise en page.` }];
+  if (st && !ids.includes(st)) return [{ severity: 'warning', code: 'style_unknown',
+    message: `Style « ${st} » inconnu pour la niche ${n.id}. Styles possibles : ${ids.join(', ')}.` }];
+  return [];
+}
 import { layoutText, type Ctx } from '../core/text';
 import { TextLayer } from '../core/schema';
 import { PATH_CHARS } from '../core/path';
@@ -130,14 +146,19 @@ export function buildMcpServer({ store, publicUrl, assets, files }: Runtime) {
       width: z.number().int().min(16).max(8000).optional().describe('Custom size (ignored if format given unless both set)'),
       height: z.number().int().min(16).max(8000).optional(),
       background: Background.optional().describe('Default solid white'),
+      niche: NicheId.optional().describe('Exact sub-niche (get_design_guidelines niche): stored on the project, its checks apply to every render_preview and export.'),
+      style: StyleId.optional(),
     },
-  }, async ({ name, format, width, height, background }) => guard(async () => {
-    const doc = await store.create({ name, preset: format, width, height, background }, 'agent');
+  }, async ({ name, format, width, height, background, niche, style }) => guard(async () => {
+    let doc = await store.create({ name, preset: format, width, height, background }, 'agent');
+    if (niche || style) doc = (await store.mutate(doc.id, [{ op: 'set_canvas', art: { ...(niche ? { niche } : {}), ...(style ? { style } : {}) } }], 'agent')).doc;
     const preset = CANVAS_PRESETS.find((p) => p.id === doc.preset);
     return json({
       projectId: doc.id, editorUrl: editorUrl(doc.id), version: doc.version, canvas: doc.canvas,
-      margin: preset?.margin, unsafeZones: preset?.unsafe ?? [], tips: preset?.tips ?? [],
-      next: 'Build the first draft in one batch_mutate_layers call, then render_preview.',
+      margin: preset?.margin, unsafeZones: preset?.unsafe ?? [], tips: preset?.tips ?? [], art: doc.art ?? null,
+      next: doc.art?.niche
+        ? 'Build the first draft in the declared art style in one batch_mutate_layers call, then render_preview.'
+        : 'Pick the exact niche and one of its art styles (get_design_guidelines niche), build the first draft in one batch_mutate_layers call with niche and style, then render_preview.',
     });
   }));
 
@@ -180,11 +201,14 @@ ${LAYER_REFERENCE}`,
       project_id: z.string(),
       operations: z.array(Operation).min(1).max(100),
       base_version: z.number().int().optional().describe('If set, fails when the project changed since (user edits)'),
-      niche: NicheId.optional().describe('Sub-niche of the design: adds its checks to the returned issues.'),
+      niche: NicheId.optional().describe('Sub-niche of the design: stored on the project (later calls and export_design use it) and adds its checks to the returned issues.'),
+      style: StyleId.optional(),
     },
-  }, async ({ project_id, operations, base_version, niche }) => guard(async () => {
-    const res = await store.mutate(project_id, operations, 'agent', base_version);
-    const { issues } = await analyze(res.doc, niche);
+  }, async ({ project_id, operations, base_version, niche, style }) => guard(async () => {
+    const ops = niche || style ? [...operations, { op: 'set_canvas' as const, art: { ...(niche ? { niche } : {}), ...(style ? { style } : {}) } }] : operations;
+    const res = await store.mutate(project_id, ops, 'agent', base_version);
+    const { issues: found } = await analyze(res.doc);
+    const issues = [...found, ...artIssues(res.doc)];
     return json({
       version: res.doc.version, created: res.created, changed: res.changed, removed: res.removed,
       ...summarizeIssues(issues), issues,
@@ -198,10 +222,11 @@ ${LAYER_REFERENCE}`,
       project_id: z.string(),
       size: z.number().int().min(128).max(2048).default(1024).describe('Longest side in px'),
       guides: z.boolean().default(false),
-      niche: NicheId.optional().describe('Sub-niche of the design (get_design_guidelines niche): adds its checks (title font, background, calm effects, colours, empty space).'),
+      niche: NicheId.optional().describe('Sub-niche of the design (get_design_guidelines niche): adds its checks (title font and case, background, calm effects, colours, empty space, photo treatment). Default: the niche stored on the project.'),
+      style: StyleId.optional(),
     },
     annotations: { readOnlyHint: true },
-  }, async ({ project_id, size, guides, niche }) => guard(async () => {
+  }, async ({ project_id, size, guides, niche, style }) => guard(async () => {
     const doc = await store.doc(project_id);
     const scale = size / Math.max(doc.canvas.width, doc.canvas.height);
     const { buffer, result, canvas } = await renderToBuffer(doc, scale, 'png');
@@ -213,12 +238,12 @@ ${LAYER_REFERENCE}`,
       drawGuides(ctx, doc, scale);
       png = await c.encode('png');
     }
-    const issues = lint(doc, result, niche);
+    const issues = [...lint(doc, result, niche, style), ...artIssues(doc, niche, style)];
     return {
       content: [
         { type: 'image' as const, data: png.toString('base64'), mimeType: 'image/png' },
         { type: 'text' as const, text: JSON.stringify({
-          version: doc.version, canvas: { width: doc.canvas.width, height: doc.canvas.height, preset: doc.preset },
+          version: doc.version, canvas: { width: doc.canvas.width, height: doc.canvas.height, preset: doc.preset }, art: doc.art ?? null,
           ...summarizeIssues(issues), issues, layers: layerMetrics(doc, result),
         }, null, 1) },
       ],
@@ -357,11 +382,11 @@ ${LAYER_REFERENCE}`,
     if (!layer || layer.type !== 'image') return fail(`"${layer_id}" is not a top-level image layer`);
     if (restore) {
       if (!layer.originalSrc) return fail('This layer has no original image to restore');
-      const r = await store.mutate(project_id, [{ op: 'update', id: layer_id, props: { src: layer.originalSrc, originalSrc: null } }], 'agent', doc.version);
+      const r = await store.mutate(project_id, [{ op: 'update', id: layer_id, props: { src: layer.originalSrc, originalSrc: null, subjectEdges: null } }], 'agent', doc.version);
       return json({ version: r.doc.version, src: layer.originalSrc, restored: true });
     }
     const cut = await assets.removeBackground(layer.src);
-    const props: Record<string, unknown> = { src: cut.src, originalSrc: layer.originalSrc ?? layer.src };
+    const props: Record<string, unknown> = { src: cut.src, originalSrc: layer.originalSrc ?? layer.src, subjectEdges: subjectEdgesFromFrac(cut.frac) };
     // Transparent margins were cropped: move/resize the layer box so the subject stays exactly where it was on
     // the canvas (centre/align at the pixel), whatever the fit mode or rotation. fit becomes "fill": the box now
     // matches the subject's aspect, so fill == cover == contain with no distortion.
@@ -387,7 +412,9 @@ ${LAYER_REFERENCE}`,
       props.fit = 'fill';
     }
     const r = await store.mutate(project_id, [{ op: 'update', id: layer_id, props }], 'agent');
-    return json({ version: r.doc.version, src: cut.src, originalSrc: layer.originalSrc ?? layer.src, width: cut.width, height: cut.height, trimmed: cut.trimmed });
+    const sliced = Object.entries(subjectEdgesFromFrac(cut.frac)).filter(([, v]) => v).map(([k]) => k);
+    return json({ version: r.doc.version, src: cut.src, originalSrc: layer.originalSrc ?? layer.src, width: cut.width, height: cut.height, trimmed: cut.trimmed,
+      ...(sliced.length ? { sliced, tip: `The photo frame slices the subject on the ${sliced.join(', ')} side: bleed that side off the canvas edge, melt it with gradientFade, or hide it behind an opaque band in front, never stop it in mid-canvas.` } : {}) });
   }));
 
   // Resolve an image reference (a stored /assets/... src, or an http(s) URL which is imported first) to its bytes.

@@ -5,6 +5,8 @@
  * improved with the references.
  */
 
+import { ART_STYLES, styleCard, STYLE_FINISHING, type ArtStyle } from './artStyles';
+
 export type FontClass = 'serif' | 'sans' | 'condensed' | 'heavy' | 'display' | 'script';
 
 /** Class of each font in the Calque catalogue (list_fonts). Unknown fonts are not judged. */
@@ -33,18 +35,30 @@ export interface Niche {
   blueprints: string;
   avoid: string;
   /** What the linter expects when the agent passes this niche. */
-  expect: {
-    background?: 'light' | 'dark';
-    titleClasses?: FontClass[];
-    minWhitespace?: number;
-    maxColors?: number;
-    /** No glow, extrude, 3D material or neon on text: calm, premium niches. */
-    calm?: boolean;
-    /** Background hues that break the niche (warm beige for a tech showroom…). */
-    forbidWarmBeige?: boolean;
-    /** Off-thirds is expected (central, symmetric compositions). */
-    central?: boolean;
-  };
+  expect: NicheExpect;
+  /** Art directions of the niche (artStyles.ts): the agent picks one and carries it to the end. */
+  styles?: ArtStyle[];
+  /** The style the agent declared, when resolved with resolveNiche(niche, style). */
+  activeStyle?: ArtStyle;
+}
+
+export interface NicheExpect {
+  background?: 'light' | 'dark';
+  titleClasses?: FontClass[];
+  /** Case of the main title: capitals (fight bills, matchday) or mixed case (editorial, health, finance). */
+  titleCase?: 'caps' | 'mixed';
+  /** Photo treatment: a cut-out subject, a full-bleed photo, a framed photo, or no photo (typographic). */
+  photo?: 'cutout' | 'full_bleed' | 'framed' | 'none';
+  /** Share of the canvas the main image must cover (0-1). */
+  minImageShare?: number;
+  minWhitespace?: number;
+  maxColors?: number;
+  /** No glow, extrude, 3D material or neon on text: calm, premium niches. */
+  calm?: boolean;
+  /** Background hues that break the niche (warm beige for a tech showroom…). */
+  forbidWarmBeige?: boolean;
+  /** Off-thirds is expected (central, symmetric compositions). */
+  central?: boolean;
 }
 
 const R = {
@@ -82,7 +96,7 @@ export const NICHES: Niche[] = [
     composition: 'Emptiness as the main element (Hara): 40% or more of the canvas empty, one photo in an arch or tall block, title and footer quietly aligned on the grid. Aesop: nothing shouts; the offer is a line, not a badge.',
     blueprints: 'I (airy editorial / arch), H (Swiss grid), C for skincare (magazine portrait).',
     avoid: 'Dark docks, neon, glow, 3D text, discount stickers, more than 3 colours, aggressive caps.',
-    expect: { background: 'light', titleClasses: ['serif', 'sans'], minWhitespace: 0.35, maxColors: 3, calm: true },
+    expect: { background: 'light', titleClasses: ['serif', 'sans'], titleCase: 'mixed', minWhitespace: 0.35, maxColors: 3, calm: true },
   },
   {
     id: 'combat_sport', label: 'Boxing, MMA, CrossFit, bodybuilding',
@@ -94,7 +108,7 @@ export const NICHES: Niche[] = [
     composition: 'Fight-poster hierarchy: names in a stacked block, "VS" small, date/place in a band. Title behind the athlete (C) or bold columns (D).',
     blueprints: 'D (dynamic columns), C (title behind athlete), F (bands).',
     avoid: 'Pastels, soft beige, delicate serif, script fonts, more than 3 inks.',
-    expect: { background: 'dark', titleClasses: ['condensed', 'heavy'], maxColors: 3 },
+    expect: { background: 'dark', titleClasses: ['condensed', 'heavy'], titleCase: 'caps', maxColors: 3 },
   },
   {
     id: 'field_sport', label: 'Football, running, athletics, outdoor, sport events',
@@ -142,7 +156,7 @@ export const NICHES: Niche[] = [
     composition: 'Silence: 45% or more empty. One dish or one bottle, small type aligned to a margin (Tanaka puts the text block in a corner and lets the image breathe).',
     blueprints: 'J (full frame + cartouche), C (magazine), F (fine rules).',
     avoid: 'Promo docks, bursts of colour, text-heavy menus, display fonts.',
-    expect: { titleClasses: ['serif'], minWhitespace: 0.4, maxColors: 3, calm: true },
+    expect: { titleClasses: ['serif'], titleCase: 'mixed', minWhitespace: 0.4, maxColors: 3, calm: true },
   },
   {
     id: 'luxury_fashion', label: 'Luxury fashion, jewellery, perfume, haute coiffure, African fashion',
@@ -250,7 +264,7 @@ export const NICHES: Niche[] = [
     composition: 'Geometric, logical, functional (Wollner): one geometric mark, a strict grid, no ornament. Pure form (Bierut).',
     blueprints: 'H (Swiss grid), A (sober footer on the grid).',
     avoid: 'Fluo colours, script fonts, effects, stock handshake clichés.',
-    expect: { background: 'light', titleClasses: ['serif', 'sans'], maxColors: 3, calm: true },
+    expect: { background: 'light', titleClasses: ['serif', 'sans'], titleCase: 'mixed', maxColors: 3, calm: true },
   },
   {
     id: 'auto_trades', label: 'Auto, moto, garage, paint, mechanics, construction',
@@ -286,11 +300,37 @@ export const NICHES: Niche[] = [
     composition: 'Clear, calm, legible: simple pictograms for services (Aicher), generous space (Hara), information that reassures.',
     blueprints: 'A (soft curve), H, I.',
     avoid: 'Anxious black backgrounds, blood-red, crowded text.',
-    expect: { background: 'light', titleClasses: ['sans', 'serif'], minWhitespace: 0.3, maxColors: 3, calm: true },
+    expect: { background: 'light', titleClasses: ['sans', 'serif'], titleCase: 'mixed', minWhitespace: 0.3, maxColors: 3, calm: true },
+  },
+  {
+    id: 'retail_promo', label: 'Supermarket, shop, boutique, market, general store, sales',
+    matches: ['supermarché', 'supermarche', 'boutique', 'magasin', 'market', 'mache', 'marché', 'épicerie', 'soldes', 'promo', 'shopping', 'achat', 'dépôt', 'quincaillerie'],
+    references: [R.vignelli, R.rams],
+    palette: 'White dominant (Beaumont for Sainsbury\'s), one brand colour from the logo, prices in one strong accent; or flat bright blocks for a lively local shop.',
+    type: 'Big bold lettering for the offer (Archivo Black, Montserrat 900, Anton), clean sans for products and prices.',
+    photo: 'Real products cut out with intact ratios, welded in one cluster or a tidy grid on one ground; or the owner/the shop front for a boutique.',
+    composition: 'Offer first, products second, prices next to their product, store and phone in a clean base. Never products scattered in four corners.',
+    blueprints: 'A (curve base), B (split), G (product cluster), typographic sale.',
+    avoid: 'Starbursts everywhere, mismatched product backgrounds, exclamation marks, invented prices (use fill-in zones).',
+    expect: { titleClasses: ['heavy', 'condensed', 'sans', 'display'], maxColors: 4 },
   },
 ];
 
+for (const n of NICHES) n.styles = ART_STYLES[n.id] ?? [];
+
 export const getNiche = (id: string | undefined) => (id ? NICHES.find((n) => n.id === id) : undefined);
+
+/**
+ * The niche with the declared art style applied: the style's expectations override the niche's. Unknown style ids
+ * are ignored here (the MCP layer reports them).
+ */
+export function resolveNiche(nicheId: string | undefined, styleId?: string): Niche | undefined {
+  const n = getNiche(nicheId);
+  if (!n) return undefined;
+  const st = styleId ? n.styles?.find((s) => s.id === styleId) : undefined;
+  if (!st) return n;
+  return { ...n, expect: { ...n.expect, ...st.expect }, activeStyle: st };
+}
 
 /** Global references that apply to every niche (bilingual text, logos, thumbnails). */
 export const GLOBAL_REFERENCES = `## References from around the world for every niche
@@ -310,7 +350,13 @@ export function nicheCard(n: Niche): string {
     e.maxColors && `≤ ${e.maxColors} strong colours`,
     e.calm && 'no glow, 3D or neon on text',
     e.forbidWarmBeige && 'no warm beige/cream background',
+    e.titleCase && `title in ${e.titleCase === 'caps' ? 'capitals' : 'mixed case'}`,
+    e.photo && `photo ${e.photo.replace('_', ' ')}`,
+    e.minImageShare !== undefined && `main image ≥ ${Math.round(e.minImageShare * 100)}%`,
   ].filter(Boolean).join('; ');
+  const styles = n.styles?.length
+    ? `\n## Art styles of this niche: pick ONE, declare it (render_preview and batch_mutate_layers style="…"), carry it to the end\n${n.styles.map((st) => styleCard(st, n.id)).join('\n')}\n${STYLE_FINISHING}\n`
+    : '';
   return `## Niche: ${n.label} (niche="${n.id}")
 References
 ${refs}
@@ -321,5 +367,5 @@ ${refs}
 - Blueprints: ${n.blueprints}
 - Avoid: ${n.avoid}
 - render_preview(niche="${n.id}") checks: ${checks}.
-`;
+${styles}`;
 }

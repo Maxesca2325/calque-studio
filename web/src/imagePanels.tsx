@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import type { ImageLayer } from '../../core/schema';
+import { subjectEdgesFromFrac, type ImageLayer } from '../../core/schema';
 import { api } from './api';
 import { Seg, Slider, Switch } from './controls';
 import type { Bind } from './panels';
@@ -26,7 +26,7 @@ export function CutoutPanel({ b, onError }: { b: Bind<ImageLayer>; onError: (m: 
     setStartedAt(t0);
     try {
       const a = await api.removeBackground(l.src);
-      b.commit({ src: a.src, originalSrc: l.originalSrc ?? l.src });
+      b.commit({ src: a.src, originalSrc: l.originalSrc ?? l.src, subjectEdges: a.frac ? subjectEdgesFromFrac(a.frac) : null });
     } catch (e) {
       onError(`Détourage impossible : ${(e as Error).message}`);
     } finally {
@@ -54,7 +54,7 @@ export function CutoutPanel({ b, onError }: { b: Bind<ImageLayer>; onError: (m: 
       )}
       <p className="hint">Retire l’arrière-plan (personne, produit, animal). L’image d’origine est conservée : tu peux revenir en arrière à tout moment.</p>
       {l.originalSrc && !startedAt && (
-        <button className="btn" onClick={() => b.commit({ src: l.originalSrc!, originalSrc: null })}>Revenir à l’image d’origine</button>
+        <button className="btn" onClick={() => b.commit({ src: l.originalSrc!, originalSrc: null, subjectEdges: null })}>Revenir à l’image d’origine</button>
       )}
     </>
   );

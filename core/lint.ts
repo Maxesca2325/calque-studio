@@ -19,6 +19,9 @@ export interface Issue {
   message: string;
 }
 
+/** Straightness of each side of a layer's silhouette (share of the side that is opaque), and its opaque box. */
+export interface CutEdges { ink: Rect; top: number; bottom: number; left: number; right: number }
+
 export interface LintDeps {
   layouts: Map<string, TextLayout>;
   /** Colors of the composited design behind `rect`, rendered without layer `id`. */
@@ -32,6 +35,10 @@ export interface LintDeps {
   sampleAll?(rect: Rect): RGBA[];
   /** Natural size of an image asset. Optional: image resolution rules skipped if absent. */
   imageSize?(src: string): { width: number; height: number } | null;
+  /** Share of each side of an image asset that is fully opaque (cut by the photo frame). Optional. */
+  sourceEdges?(src: string): { top: number; bottom: number; left: number; right: number } | null;
+  /** Straightness of each side of a layer's silhouette, rendered alone. Optional. */
+  cutEdges?(id: string): CutEdges | null;
   /** Niche declared by the agent: niche-specific checks and thresholds. Optional. */
   niche?: import('./niches').Niche;
 }

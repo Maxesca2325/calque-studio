@@ -24,10 +24,21 @@ export interface RuleDeps {
   imageSize?(src: string): { width: number; height: number } | null;
   /** Tight box of the pixels a layer paints. Optional. */
   inkBox?(id: string): Rect | null;
+  /** Share of each side of an image asset that is fully opaque (cut by the photo frame). Optional. */
+  sourceEdges?(src: string): { top: number; bottom: number; left: number; right: number } | null;
+  /** Straightness of each side of a layer's silhouette, rendered alone. Optional. */
+  cutEdges?(id: string): import('./lint').CutEdges | null;
   /** The niche the agent declared (render_preview niche=…): its expectations override the generic thresholds. */
   niche?: Niche;
 }
 
+/** A layer that hides what is behind it: an opaque filled shape or a photo that is not a cut-out. */
+const coversOpaque = (l: FlatLayer) => {
+  if (l.opacity < 0.95) return false;
+  if (l.type === 'shape') return !!l.fill && (l.fill.type !== 'solid' || parseColor(l.fill.color).a >= 0.95);
+  if (l.type === 'image') return !l.originalSrc && !l.gradientFade;
+  return false;
+};
 const area = (r: Rect) => Math.max(0, r.width) * Math.max(0, r.height);
 const contains = (outer: Rect, inner: Rect) =>
   inner.x >= outer.x - 0.5 && inner.y >= outer.y - 0.5 && inner.x + inner.width <= outer.x + outer.width + 0.5 && inner.y + inner.height <= outer.y + outer.height + 0.5;
@@ -388,6 +399,45 @@ export function designRules(
       message: `Tics IA à retirer : ${tics.join(' ; ')}.` });
   }
 
+  // Cut-out that ends on a straight cut inside the canvas: the body of a portrait stops in mid-air, or sits flush on
+  // the edge of a panel while spilling out of it on the sides (Stak: "aucun bord coupé droit flottant au milieu du
+  // canevas : coller au bord, fondre via gradientFade ou remplacer").
+  if (deps.cutEdges) {
+    const order = flat.map((l) => l.id);
+    for (const subj of images.filter((l) => !!l.originalSrc)) {
+      const e = deps.cutEdges(subj.id);
+      if (!e) continue;
+      const above = visible.filter((l) => order.indexOf(l.id) > order.indexOf(subj.id) && l.id !== subj.id && coversOpaque(l));
+      const { ink } = e;
+      const sides: [string, number, Rect, boolean][] = [
+        ['bas', e.bottom, { x: ink.x, y: ink.y + ink.height - 3, width: ink.width, height: 6 }, ink.y + ink.height >= H - 2],
+        ['haut', e.top, { x: ink.x, y: ink.y - 3, width: ink.width, height: 6 }, ink.y <= 2],
+        ['gauche', e.left, { x: ink.x - 3, y: ink.y, width: 6, height: ink.height }, ink.x <= 2],
+        ['droit', e.right, { x: ink.x + ink.width - 3, y: ink.y, width: 6, height: ink.height }, ink.x + ink.width >= W - 2],
+      ];
+      for (const [name, share, line, atEdge] of sides) {
+        const len = share * (name === 'bas' || name === 'haut' ? ink.width : ink.height);
+        const dir = name === 'bas' ? 'bottom' : name === 'haut' ? 'top' : name === 'gauche' ? 'left' : 'right';
+        const faded = subj.gradientFade?.direction === dir && (subj.gradientFade.intensity ?? 0) >= 60;
+        if (share < 0.3 || len < Math.max(48, 0.05 * Math.min(W, H)) || atEdge || faded || subj.rotation % 360 !== 0) continue;
+        // Was this side cut by the photo frame (or by a crop), or is it the subject's own straight outline (a box,
+        // a bottle, a trophy base)? remove_background records the frame sides the subject touches; for older
+        // cut-outs, a side that stays fully opaque in the asset was sliced.
+        const srcSide = subj.flipX && (dir === 'left' || dir === 'right') ? (dir === 'left' ? 'right' : 'left') : dir;
+        const cropped = !!subj.crop && (srcSide === 'top' ? subj.crop.y > 0.001 : srcSide === 'left' ? subj.crop.x > 0.001
+          : srcSide === 'bottom' ? subj.crop.y + subj.crop.height < 0.999 : subj.crop.x + subj.crop.width < 0.999);
+        const sliced = subj.subjectEdges ? subj.subjectEdges[srcSide] : (deps.sourceEdges?.(subj.src)?.[srcSide] ?? 0) >= 0.15;
+        if (!sliced && !cropped) continue;
+        const hidden = above.some((l) => contains(layerBounds(l), { x: line.x + 0.05 * line.width, y: line.y, width: 0.9 * line.width, height: line.height })
+          || contains(layerBounds(l), { x: line.x, y: line.y + 0.05 * line.height, width: line.width, height: 0.9 * line.height }));
+        if (hidden) continue;
+        const where = name === 'bas' || name === 'haut' ? `y = ${Math.round(line.y + 3)}` : `x = ${Math.round(line.x + 3)}`;
+        issues.push({ severity: 'warning', code: 'cutout_hard_edge', layerId: subj.id,
+          message: `Le détourage « ${subj.id} » se termine par une coupe droite côté ${name} (${where}, ${Math.round(len)} px) au milieu du canevas : le sujet a l'air tranché et collé, ce n'est pas pro. Fais-le sortir franchement par le bord du canevas (agrandis ou descends la photo jusqu'au bord), fonds la coupe avec gradientFade {direction:"${name === 'bas' ? 'bottom' : name === 'haut' ? 'top' : name === 'gauche' ? 'left' : 'right'}"}, cache-la derrière un aplat opaque posé devant (bandeau, dock), ou garde la photo entière dans un cadre net sans détourage. Une ombre portée sur cette coupe la rend encore plus visible. Seule exception : la base plate d'un objet posé sur un sol visible.` });
+      }
+    }
+  }
+
   // Fake shadow: a dark ellipse right under a cut-out subject. Use image.shadow or gradientFade.
   for (const subj of images.filter((l) => !!l.originalSrc)) {
     const sb = layerBounds(subj);
@@ -475,6 +525,41 @@ export function designRules(
       const cls = FONT_CLASS[title.fontFamily];
       if (cls && !e.titleClasses.includes(cls)) issues.push({ severity: 'warning', code: 'niche_title_font', layerId: title.id,
         message: `Titre en ${title.fontFamily} (${cls}) : pour la niche ${niche.label}, prends une police ${e.titleClasses.join(' ou ')} (voir get_design_guidelines niche="${niche.id}").` });
+    }
+    const styleName = niche.activeStyle ? ` (style « ${niche.activeStyle.name} »)` : '';
+    if (title && e.titleCase && size(title) >= 40) {
+      const caps = isCaps(title);
+      if (e.titleCase === 'caps' && !caps) issues.push({ severity: 'warning', code: 'niche_title_case', layerId: title.id,
+        message: `Titre en casse mixte : ${niche.label}${styleName} se compose en capitales (affiche de combat, matchday, gig poster). Mets textTransform "uppercase" et une police condensée.` });
+      if (e.titleCase === 'mixed' && caps) issues.push({ severity: 'warning', code: 'niche_title_case', layerId: title.id,
+        message: `Titre en capitales : ${niche.label}${styleName} se compose en casse mixte, plus calme et plus lisible. Garde les capitales pour les petits libellés.` });
+    }
+    if (e.photo || e.minImageShare !== undefined) {
+      const canvasArea = W * H;
+      const bgImage = doc.canvas.background.type === 'image';
+      const shares = images.map((l) => {
+        const b = layerBounds(l);
+        const x0 = Math.max(0, b.x), y0 = Math.max(0, b.y), x1 = Math.min(W, b.x + b.width), y1 = Math.min(H, b.y + b.height);
+        const box = Math.max(0, x1 - x0) * Math.max(0, y1 - y0);
+        const ink = l.originalSrc ? deps.inkBox?.(l.id) : null;
+        return { l, share: (ink ? Math.min(box, area(ink)) : box) / canvasArea };
+      }).sort((a, b) => b.share - a.share);
+      const main = shares[0];
+      const mainShare = bgImage ? 1 : main?.share ?? 0;
+      if (e.minImageShare !== undefined && mainShare < e.minImageShare) issues.push({ severity: 'warning', code: 'niche_image_share', layerId: main?.l.id,
+        message: `L'image principale couvre ${Math.round(mainShare * 100)} % du canevas : ${niche.label}${styleName} demande au moins ${Math.round(e.minImageShare * 100)} %. Agrandis la photo ou le produit (c'est elle qui vend), retire du texte.` });
+      if (e.photo) {
+        const fullBleed = bgImage || shares.some((x) => !x.l.originalSrc && x.share >= 0.6);
+        const cutout = images.some((l) => !!l.originalSrc && (shares.find((x) => x.l === l)?.share ?? 0) >= 0.08);
+        const framed = shares.some((x) => !x.l.originalSrc && x.share >= 0.08 && x.share < 0.85);
+        const ok = e.photo === 'full_bleed' ? fullBleed
+          : e.photo === 'cutout' ? cutout
+          : e.photo === 'framed' ? framed && !cutout
+          : mainShare < 0.15;
+        const want = { full_bleed: 'une photo plein cadre (bord à bord, 60 % du canevas ou plus, ou une image de fond)', cutout: 'un sujet détouré grand format (remove_background), qui sort par un bord du canevas', framed: 'une photo cadrée dans un rectangle net (sans détourage), alignée sur la grille', none: 'aucune photo : la typographie fait l\'image' }[e.photo];
+        if (!ok) issues.push({ severity: 'warning', code: 'niche_photo', layerId: main?.l.id,
+          message: `Traitement photo hors style : ${niche.label}${styleName} demande ${want}. Change le traitement ou déclare un autre style de la niche (get_design_guidelines niche="${niche.id}").` });
+      }
     }
     if (e.calm) {
       for (const t of texts) {
