@@ -77,10 +77,19 @@ Background image: {type:"image", src, dim(0-1 darken), blur(px), look?, adjust?}
 Colors: "#rrggbb", "#rrggbbaa", "rgba(r,g,b,a)".
 ${WORK_TOOLS_REFERENCE}`;
 
+const FINISHING = `# Designer finishing (what separates "made by AI" from "made by a designer")
+- Every photo gets a look that fits the niche (list_photo_looks): warm_film for food and family, clean_clinical for health, sport_punch for match day, luxury_muted for premium. Stock photos never stay raw.
+- Tie photo and graphics together: a little grain (adjust.grain 8-15, or a full-canvas rect with pattern noise in overlay), the same colour cast (adjust.temperature or overlay in multiply with the brand colour).
+- Depth: cut-outs and cards take stacked shadows (contact + ambient), never one big soft blur.
+- Human touch, sparingly: one hand-drawn element (underline_brush, scribble_circle, arrow_hand) on the key word or price, not three.
+- Shapes with character: arch or blob photo masks (add_element as_mask_for), a burst for the price; not rounded rectangles everywhere.
+- Workflow tools: create_carousel (seamless carousels), batch_create (catalogue from a list), create_mockup (show the client), export_video (reels and statuses), share_for_review then get_review (client approval), add_qr_code (only with data the user gave).
+`;
+
 export function buildMcpServer({ store, publicUrl, assets, files }: Runtime) {
   const server = new McpServer(
     { name: 'calque-studio', version: '0.1.0' },
-    { instructions: `${DESIGN_RULES_SUMMARY}\n${DESIGN_GUIDELINES}` },
+    { instructions: `${DESIGN_RULES_SUMMARY}\n${DESIGN_GUIDELINES}\n${FINISHING}` },
   );
   const editorUrl = (id: string) => `${publicUrl}/#/p/${id}`;
 

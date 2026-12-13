@@ -80,12 +80,13 @@ function tile(p: Pattern, k: number, createCanvas: (w: number, h: number) => Can
         if (p.kind === 'noise') n = hashNoise((xx / cell) | 0, (yy / cell) | 0, p.seed);
         else {
           // Paper: soft blotches + horizontal fibres.
-          const blot = smoothNoise(xx / (cell * 6), yy / (cell * 6), p.seed) * 0.6 + smoothNoise(xx / (cell * 2), yy / (cell * 2), p.seed + 1) * 0.4;
-          const fibre = hashNoise((xx / (cell * 4)) | 0, yy, p.seed + 2) > 0.985 ? 0.6 : 0;
-          n = Math.min(1, blot * 0.8 + fibre);
+          // Paper: soft blotches at two scales plus a fine tooth, no visible repeat lines.
+          const blot = smoothNoise(xx / (cell * 6), yy / (cell * 6), p.seed) * 0.55 + smoothNoise(xx / (cell * 2), yy / (cell * 2), p.seed + 1) * 0.3;
+          const tooth = hashNoise(xx, yy, p.seed + 2) * 0.15;
+          n = Math.min(1, blot + tooth);
         }
         d[i] = r; d[i + 1] = g; d[i + 2] = b;
-        d[i + 3] = Math.round(255 * Math.pow(n, p.kind === 'noise' ? 1 : 1.4) * Math.min(1, t * 2.2));
+        d[i + 3] = Math.round(255 * Math.pow(n, p.kind === 'noise' ? 1 : 2) * Math.min(1, t * 2.2));
       }
       x.putImageData(img, 0, 0);
       break;

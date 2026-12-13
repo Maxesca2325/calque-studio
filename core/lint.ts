@@ -61,11 +61,13 @@ function invisibility(l: FlatLayer, W: number, H: number, deps: LintDeps): strin
   if (l.type === 'shape') {
     if (l.shape === 'path' && (!l.d || isEmptyPath(l.d))) return 'tracé "d" vide : rien à dessiner.';
     const stroked = !!l.stroke && l.stroke.width > 0 && !inkless(l.stroke.color);
-    if (l.shape !== 'line' && invisiblePaint(l.fill) && !stroked) return 'forme sans remplissage ni contour visible (fill null ou transparent, stroke absent).';
+    if (l.shape !== 'line' && invisiblePaint(l.fill) && !stroked && !(l.pattern && l.pattern.opacity > 0.01)) return 'forme sans remplissage ni contour visible (fill null ou transparent, stroke absent).';
   }
   const b = layerBounds(l);
   if (b.x + b.width <= 0 || b.y + b.height <= 0 || b.x >= W || b.y >= H) return 'entièrement hors du canevas.';
-  if (l.type !== 'text' && deps.drawnPixels && deps.drawnPixels(l.id) === 0) {
+  // A grain or paper texture is meant to be barely visible: its pixel change is too subtle to count.
+  const subtleTexture = l.type === 'shape' && !!l.pattern && (l.pattern.kind === 'noise' || l.pattern.kind === 'paper') && invisiblePaint(l.fill);
+  if (l.type !== 'text' && !subtleTexture && deps.drawnPixels && deps.drawnPixels(l.id) === 0) {
     return 'ne change aucun pixel : même couleur que ce qui est dessous, ou transparent.';
   }
   return null;

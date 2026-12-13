@@ -18,7 +18,7 @@ const shadowStack = (k: number) => [
   { color: 'rgba(0,0,0,0.12)', blur: 60 * k, x: 0, y: 34 * k },
 ];
 
-const TSHIRT = 'M30 4 C36 9 43 11 50 11 C57 11 64 9 70 4 L93 15 L100 35 L84 42 L82 37 L82 96 C82 98 80 100 78 100 L22 100 C20 100 18 98 18 96 L18 37 L16 42 L0 35 L7 15 Z';
+const TSHIRT = 'M31 3 C37 8 44 10 50 10 C56 10 63 8 69 3 L92 13 C95 14 97 17 98 20 L100 34 L84 41 L82 36 C81 55 82 78 83 99 C72 100 61 100 50 100 C39 100 28 100 17 99 C18 78 19 55 18 36 L16 41 L0 34 L2 20 C3 17 5 14 8 13 Z';
 
 export interface MockupInput {
   src: string;
@@ -45,14 +45,16 @@ export function buildMockup(kind: MockupKind, d: MockupInput): { width: number; 
       const pw = 560, ph = 1140, px = (W - pw) / 2, py = (H - ph) / 2;
       const bezel = 22, sw = pw - bezel * 2, sh = ph - bezel * 2;
       const scr = fit(d.width, d.height, sw, sh);
+      const full = scr.w >= sw - 2 && scr.h >= sh - 2;
       return { width: W, height: H, background: soft, layers: [
         { type: 'shape', id: 'phone_body', name: 'Téléphone', shape: 'rect', x: px, y: py, width: pw, height: ph, radius: 86, fill: { type: 'solid', color: '#16171a' }, stroke: { color: '#3a3c42', width: 3 }, shadows: shadowStack(1.4) },
-        { type: 'shape', id: 'phone_screen', name: 'Écran', shape: 'rect', x: px + bezel, y: py + bezel, width: sw, height: sh, radius: 66, fill: { type: 'solid', color: '#000000' } },
-        { type: 'image', id: 'design', name: 'Visuel', src: d.src, x: px + bezel + (sw - scr.w) / 2, y: py + bezel + (sh - scr.h) / 2, width: scr.w, height: scr.h, fit: 'cover', radius: scr.w >= sw - 2 && scr.h >= sh - 2 ? 66 : 0 },
-        { type: 'shape', id: 'island', name: 'Encoche', shape: 'rect', x: W / 2 - 62, y: py + bezel + 18, width: 124, height: 36, radius: 18, fill: { type: 'solid', color: '#000000' } },
+        // A post that is not full screen sits in a light app screen, like in the Instagram feed.
+        { type: 'shape', id: 'phone_screen', name: 'Écran', shape: 'rect', x: px + bezel, y: py + bezel, width: sw, height: sh, radius: 66, fill: { type: 'solid', color: full ? '#000000' : '#ffffff' } },
+        { type: 'image', id: 'design', name: 'Visuel', src: d.src, x: px + bezel + (sw - scr.w) / 2, y: py + bezel + (sh - scr.h) / 2, width: scr.w, height: scr.h, fit: 'cover', radius: full ? 66 : 0 },
+        ...(full ? [{ type: 'shape', id: 'island', name: 'Encoche', shape: 'rect', x: W / 2 - 62, y: py + bezel + 18, width: 124, height: 36, radius: 18, fill: { type: 'solid', color: '#000000' } }] : []),
         { type: 'shape', id: 'button_side', name: 'Bouton', shape: 'rect', x: px + pw - 1, y: py + 250, width: 6, height: 110, radius: 3, fill: { type: 'solid', color: '#2a2c31' } },
-        { type: 'shape', id: 'glare', name: 'Reflet', shape: 'rect', x: px + bezel, y: py + bezel, width: sw, height: sh, radius: 66, blendMode: 'screen', opacity: 0.35,
-          fill: { type: 'linear', angle: 60, stops: [{ offset: 0, color: 'rgba(255,255,255,0.18)' }, { offset: 0.35, color: 'rgba(255,255,255,0)' }, { offset: 1, color: 'rgba(255,255,255,0)' }] } },
+        ...(full ? [{ type: 'shape', id: 'glare', name: 'Reflet', shape: 'rect', x: px + bezel, y: py + bezel, width: sw, height: sh, radius: 66, blendMode: 'screen', opacity: 0.35,
+          fill: { type: 'linear', angle: 60, stops: [{ offset: 0, color: 'rgba(255,255,255,0.18)' }, { offset: 0.35, color: 'rgba(255,255,255,0)' }, { offset: 1, color: 'rgba(255,255,255,0)' }] } }] : []),
       ] };
     }
     case 'instagram_post': {
@@ -93,7 +95,7 @@ export function buildMockup(kind: MockupKind, d: MockupInput): { width: number; 
       return { width: W, height: H, background: soft, layers: [
         { type: 'shape', id: 'tshirt', name: 'T-shirt', shape: 'path', d: TSHIRT, x: tx, y: ty, width: tw, height: th, fill: { type: 'solid', color: tee }, shadows: shadowStack(1.2),
           pattern: { kind: 'noise', color: '#000000', size: 10, thickness: 0.25, blendMode: 'multiply', opacity: 0.18 } },
-        { type: 'shape', id: 'collar', name: 'Col', shape: 'path', d: 'M0 0 C20 70 80 70 100 0', x: tx + tw * 0.3, y: ty + th * 0.04, width: tw * 0.4, height: th * 0.07, fill: null, stroke: { color: shade(tee, -0.12), width: 6, lineCap: 'round' } },
+        { type: 'shape', id: 'collar', name: 'Col', shape: 'path', d: 'M0 0 C20 70 80 70 100 0', x: tx + tw * 0.3, y: ty + th * 0.04, width: tw * 0.4, height: th * 0.07, fill: null, stroke: { color: isDark(tee) ? shade(tee, 0.18) : shade(tee, -0.14), width: 6, lineCap: 'round' } },
         { type: 'image', id: 'design', name: 'Impression', src: d.src, x: W / 2 - print.w / 2, y: ty + th * 0.24, width: print.w, height: print.h, fit: 'cover', blendMode: isDark(tee) ? 'screen' : 'multiply', opacity: 0.94 },
         { type: 'shape', id: 'folds', name: 'Plis du tissu', shape: 'path', d: TSHIRT, x: tx, y: ty, width: tw, height: th, blendMode: 'soft-light', opacity: 0.6,
           fill: { type: 'linear', angle: 0, stops: [{ offset: 0, color: 'rgba(0,0,0,0.35)' }, { offset: 0.2, color: 'rgba(255,255,255,0.25)' }, { offset: 0.5, color: 'rgba(0,0,0,0.08)' }, { offset: 0.8, color: 'rgba(255,255,255,0.25)' }, { offset: 1, color: 'rgba(0,0,0,0.35)' }] } },
