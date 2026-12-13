@@ -16,7 +16,11 @@ Moteur de design graphique **100 % pilotable par IA via MCP**, avec un éditeur 
 - **Médias autonomes** : import_image, search_stock_photos, remove_background, mask_image, search_icons, add_icon
 - **« Yeux » de l'IA** : extract_palette, analyze_image
 - **Catalogues** : list_fonts, list_formats, list_palettes, list_text_styles
-- **Templates / .stak** : list_templates, create_from_template, import_stak, export_stak
+- **Templates / .stak** : list_templates (filtres niche, style, format), create_from_template (avec kit de marque), import_stak, export_stak. 41 modèles prêts à remplir, un par style artistique de chaque niche, plus 4 vitrines (scripts/make-style-templates.mts)
+- **Kit de marque** : save_brand_kit, list_brand_kits, get_brand_kit, delete_brand_kit, apply_brand_kit (polices, couleurs, logo, coordonnées du client)
+- **Déclinaison** : adapt_design recompose un design dans d'autres formats (story, statut WhatsApp, miniature YouTube, flyer A4/A5…) sans l'étirer
+- **Image floue** : render_preview et export_design signalent une photo trop agrandie (bloquant à 1,5x) ou molle
+- **Impression** : export_design format pdf avec fond perdu (3 mm par défaut), traits de coupe, contrôle 300 dpi
 
 ## Types de calques
 - **text** — multi-lignes, `fit:"shrink"`, interligne, letterSpacing, align H/V, textTransform, remplissage (solid/linéaire/radial), dégradé dans les lettres (`gradientFill`), contours multiples, ombre, glow, 3D (`extrude`), courbe, bandeau (`background`), texte riche (`spans`), **et les effets studio ci-dessous**.

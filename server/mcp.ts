@@ -469,9 +469,14 @@ ${LAYER_REFERENCE}`,
 
   server.registerTool('list_templates', {
     title: 'List templates',
-    description: 'Ready-made showcase designs (.stak) to start from: YouTube thumbnail, sport poster, product flyer, TikTok/Reels cover… Each uses the studio\'s signature effects. Start from one with create_from_template, then adapt texts and images with batch_mutate_layers.',
+    description: 'Finished designs (.stak) to start from: one ready-to-fill template per art style of every niche (get_design_guidelines lists them), plus 4 showcases (YouTube thumbnail, sport poster, product flyer, TikTok cover). Filter by niche, style or format. Every text the client must write is a fill-in zone ([Prix], [Date], [Téléphone]) and every photo is marked to replace (fill_in_photo). Start from one with create_from_template (pass brand to put it in the client\'s kit), replace the zones and photos, then adapt_design for other formats.',
+    inputSchema: {
+      niche: z.string().max(40).optional().describe('Niche id, e.g. fast_food, field_sport, haitian_culture'),
+      style: z.string().max(40).optional().describe('Art style id of that niche'),
+      format: z.string().max(40).optional().describe('Format preset, e.g. instagram_portrait'),
+    },
     annotations: { readOnlyHint: true },
-  }, async () => guard(async () => json(await listTemplates())));
+  }, async ({ niche, style, format }) => guard(async () => json(await listTemplates({ niche, style, format }))));
 
   server.registerTool('create_from_template', {
     title: 'Create from template',

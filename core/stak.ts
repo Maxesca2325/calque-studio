@@ -24,6 +24,8 @@ export const StakFile = z.object({
     description: z.string().max(500).optional(),
     category: z.string().max(40).optional(),
     tags: z.array(z.string().max(30)).max(12).optional(),
+    niche: z.string().max(40).optional().describe('Niche of the design (get_design_guidelines), for templates'),
+    style: z.string().max(40).optional().describe('Art style of the niche the design follows'),
     createdAt: z.string().optional(),
     exportedAt: z.string(),
     generator: z.string().max(60).default('Calque Studio'),

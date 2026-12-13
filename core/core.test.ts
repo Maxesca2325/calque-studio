@@ -192,7 +192,8 @@ test('existing .stak templates gain no clip/lineCap/lineJoin keys and round-trip
   for (const f of readdirSync('templates').filter((x) => x.endsWith('.stak'))) {
     const raw = JSON.parse(readFileSync(`templates/${f}`, 'utf8'));
     const parsed = JSON.stringify(parseStak(raw).document.layers);
-    assert.doesNotMatch(parsed, /"(clip|lineCap|lineJoin)"/, `${f}: no new key written`);
+    // A key the file does not hold is never added by the parser (a template may set one on purpose).
+    for (const k of ['clip', 'lineCap', 'lineJoin']) if (!JSON.stringify(raw).includes(`"${k}"`)) assert.ok(!parsed.includes(`"${k}"`), `${f}: no new key written`);
     assert.equal(JSON.stringify(parseStak(JSON.parse(JSON.stringify(parseStak(raw)))).document.layers), parsed, `${f}: stable round trip`);
   }
 });

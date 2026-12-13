@@ -1,6 +1,6 @@
 import { test, before, after } from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdtemp, rm } from 'node:fs/promises';
+import { mkdtemp, readFile, rm } from 'node:fs/promises';
 import { existsSync } from 'node:fs';
 import { createCanvas, loadImage } from '@napi-rs/canvas';
 import { tmpdir } from 'node:os';
@@ -11,6 +11,7 @@ import type { Server } from 'node:http';
 process.env.STUDIO_DATA = await mkdtemp(join(tmpdir(), 'calque-test-'));
 const { createRuntime } = await import('./runtime');
 const { createApp } = await import('./app');
+const { TEMPLATES_DIR } = await import('./paths');
 const { Client } = await import('@modelcontextprotocol/sdk/client/index.js');
 const { StreamableHTTPClientTransport } = await import('@modelcontextprotocol/sdk/client/streamableHttp.js');
 
@@ -240,14 +241,20 @@ test('get_safe_zones gives the forbidden zones and the texts inside them', async
 test('templates, .stak export/import and duplicate keep the whole design', async () => {
   const c = await client();
   const list = JSON.parse(text(await c.callTool({ name: 'list_templates', arguments: {} })));
-  assert.deepEqual(list.map((t: { id: string }) => t.id), ['01-youtube-miniature', '02-affiche-sport', '03-flyer-produit', '04-cover-tiktok']);
+  for (const id of ['01-youtube-miniature', '02-affiche-sport', '03-flyer-produit', '04-cover-tiktok', 'fast_food--appetite_hero']) assert.ok(list.some((t: { id: string }) => t.id === id), id);
+  const promo = JSON.parse(text(await c.callTool({ name: 'list_templates', arguments: { niche: 'retail_promo' } })));
+  assert.ok(promo.length >= 3 && promo.every((t: { niche: string }) => t.niche === 'retail_promo'));
+  // The template's photos are already in the studio (as on the hosted one): no download.
+  const tpl = JSON.parse(await readFile(join(TEMPLATES_DIR, '03-flyer-produit.stak'), 'utf8'));
+  for (const a of tpl.assets) await rt.files.put('asset', a.src.slice('/assets/'.length), 'image/png', await createCanvas(a.width ?? 64, a.height ?? 64).encode('png'));
   const made = JSON.parse(text(await c.callTool({ name: 'create_from_template', arguments: { template_id: '03-flyer-produit', name: 'Ma promo' } })));
   const doc = await store.doc(made.projectId);
   assert.equal(doc.name, 'Ma promo');
-  const img = doc.layers.find((l) => l.id === 'produit');
-  assert.ok(img?.type === 'image' && img.src.startsWith('/assets/') && img.originalSrc?.startsWith('/assets/'));
+  assert.deepEqual(doc.art, { niche: 'retail_promo', style: 'clean_shelf' });
+  const img = doc.layers.find((l) => l.id === 'product');
+  assert.ok(img?.type === 'image' && img.src.startsWith('/assets/') && img.originalSrc?.startsWith('/assets/') && img.fillIn);
   assert.ok(await rt.assets.has(img.src));
-  assert.ok(doc.layers.some((l) => l.type === 'group' && l.id === 'badge-offre'));
+  assert.ok(made.layers.some((l: { id: string; fillIn?: boolean; role?: string }) => l.id === 'price' && l.fillIn && l.role === 'price'));
 
   const stak = JSON.parse(text(await c.callTool({ name: 'export_stak', arguments: { project_id: made.projectId } })));
   assert.equal(stak.format, 'calque.stak');

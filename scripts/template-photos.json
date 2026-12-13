@@ -1,0 +1,284 @@
+{
+ "wellness/quiet_editorial": {
+  "src": "/assets/66b462300396e19cfa16.jpg",
+  "width": 1200,
+  "height": 1800,
+  "credit": "Polina Khaiko, Unsplash"
+ },
+ "wellness/sunlit_full_bleed": {
+  "src": "/assets/8d781e9dafe63c5d1d56.jpg",
+  "width": 1400,
+  "height": 2100,
+  "credit": "Marisa Harris, Unsplash"
+ },
+ "combat_sport/fight_night": {
+  "src": "/assets/fb1a4f7f0ba1e3605155.png",
+  "width": 1202,
+  "height": 1799,
+  "originalSrc": "/assets/82423b4d69fa9f6cc5aa.jpg",
+  "edges": {
+   "bottom": true
+  },
+  "credit": "jose aljovin, Unsplash",
+  "cut": true
+ },
+ "combat_sport/chiaroscuro": {
+  "src": "/assets/61b00cb86511d8a92ddf.jpg",
+  "width": 1400,
+  "height": 2100,
+  "credit": "Sander Sammy, Unsplash"
+ },
+ "field_sport/matchday": {
+  "src": "/assets/d150a5f5939d865fbc7a.png",
+  "width": 736,
+  "height": 754,
+  "originalSrc": "/assets/3873672e525ab01086db.jpg",
+  "edges": {},
+  "credit": "Sven Kucinic, Unsplash",
+  "cut": true
+ },
+ "field_sport/play_new": {
+  "src": "/assets/b4a8892d87cf4515fb61.png",
+  "width": 884,
+  "height": 1056,
+  "originalSrc": "/assets/9a1c32feb7e66cb876cf.jpg",
+  "edges": {},
+  "credit": "Franco Alani, Unsplash",
+  "cut": true
+ },
+ "fast_food/appetite_hero": {
+  "src": "/assets/e0316bf8e91e7ece8a99.png",
+  "width": 1098,
+  "height": 959,
+  "originalSrc": "/assets/45276a4521d42106b954.jpg",
+  "edges": {},
+  "credit": "David Foodphototasty, Unsplash",
+  "cut": true
+ },
+ "fast_food/street_painted": {
+  "src": "/assets/b6dedb30b270401b1ee2.png",
+  "width": 961,
+  "height": 826,
+  "originalSrc": "/assets/2cc917817020b7803954.jpg",
+  "edges": {},
+  "credit": "Huynh Quyet, Unsplash",
+  "cut": true
+ },
+ "cafe_bakery/warm_editorial": {
+  "src": "/assets/cbb694c1b8dc64a1ab8b.jpg",
+  "width": 1200,
+  "height": 1800,
+  "credit": "Silvana Carlos, Unsplash"
+ },
+ "cafe_bakery/hand_drawn_bistro": {
+  "src": "/assets/b96af46c81e99c5ac944.jpg",
+  "width": 1600,
+  "height": 1064,
+  "credit": "Wesual Click, Unsplash"
+ },
+ "fine_dining/dark_still_life": {
+  "src": "/assets/4e91cfaf52e87ba9596a.jpg",
+  "width": 1400,
+  "height": 2100,
+  "credit": "Mads Eneqvist, Unsplash"
+ },
+ "luxury_fashion/monochrome_silence": {
+  "src": "/assets/2ed28e1deffd67a37229.jpg",
+  "width": 1400,
+  "height": 1750,
+  "credit": "Chyntia Juls, Unsplash"
+ },
+ "luxury_fashion/studio_portrait": {
+  "src": "/assets/4c093d740a7eb375ba22.jpg",
+  "width": 1400,
+  "height": 2100,
+  "credit": "Prince Akachi, Unsplash"
+ },
+ "streetwear/drop_flash": {
+  "src": "/assets/b9fddf1f143738c57c9e.jpg",
+  "width": 1400,
+  "height": 2100,
+  "credit": "The Ian, Unsplash"
+ },
+ "streetwear/zine_print": {
+  "src": "/assets/41ee17e266d869f58144.jpg",
+  "width": 1400,
+  "height": 2100,
+  "credit": "Ilya Yarmosh, Unsplash"
+ },
+ "tech_showroom/studio_white": {
+  "src": "/assets/8fe810bd5cdcd45dc6f0.png",
+  "width": 918,
+  "height": 1003,
+  "originalSrc": "/assets/795f30e4718abb122e8d.jpg",
+  "edges": {},
+  "credit": "Luke Peterson, Unsplash",
+  "cut": true
+ },
+ "tech_showroom/graphite_macro": {
+  "src": "/assets/a9ae42e17b3eaf9f8967.jpg",
+  "width": 2000,
+  "height": 1333,
+  "credit": "ubeyonroad, Unsplash"
+ },
+ "saas_fintech/swiss_product": {
+  "src": "/assets/5b900caea3f2d07144fa.jpg",
+  "width": 1400,
+  "height": 933,
+  "credit": "Luke Chesser, Unsplash"
+ },
+ "saas_fintech/human_proof": {
+  "src": "/assets/a12ca6f78c566d927c42.jpg",
+  "width": 1400,
+  "height": 2100,
+  "credit": "Christina @ wocintechchat.com, Unsplash"
+ },
+ "finance_b2b/editorial_portrait": {
+  "src": "/assets/e0f8ccbcdfb7e23b589a.jpg",
+  "width": 1400,
+  "height": 2212,
+  "credit": "Isaiah McClean, Unsplash"
+ },
+ "concert_festival/psychedelic_pop": {
+  "src": "/assets/6afba61d7cc064aae1ab.png",
+  "width": 537,
+  "height": 1693,
+  "originalSrc": "/assets/7206682c3a53169d1fa1.jpg",
+  "edges": {
+   "bottom": true
+  },
+  "credit": "Daniel Robert Dinu, Unsplash",
+  "cut": true
+ },
+ "haitian_culture/tap_tap": {
+  "src": "/assets/e1ece0cc5f1ef6cafb06.png",
+  "width": 1295,
+  "height": 2100,
+  "originalSrc": "/assets/06ce71463217aeab488b.jpg",
+  "edges": {
+   "top": true,
+   "bottom": true,
+   "left": true
+  },
+  "credit": "Wanyoike Mbugua, Unsplash",
+  "cut": true
+ },
+ "haitian_culture/drapo": {
+  "src": "/assets/1c191922030e699bc0fc.jpg",
+  "width": 1200,
+  "height": 1705,
+  "credit": "Sam te Kiefte, Unsplash"
+ },
+ "haitian_culture/solemn_church": {
+  "src": "/assets/cf4d2ff43d25ec661fa8.jpg",
+  "width": 1200,
+  "height": 1800,
+  "credit": "John Towner, Unsplash"
+ },
+ "conference/swiss_speakers#1": {
+  "src": "/assets/3661d100b408fe6c618d.jpg",
+  "width": 800,
+  "height": 800,
+  "credit": "Michael Proctor, Unsplash"
+ },
+ "conference/swiss_speakers#2": {
+  "src": "/assets/8ca2f542d1fd3d95cc6a.jpg",
+  "width": 800,
+  "height": 800,
+  "credit": "Giorgio Trovato, Unsplash"
+ },
+ "conference/swiss_speakers#3": {
+  "src": "/assets/4c9397b816fd5e3d742f.jpg",
+  "width": 800,
+  "height": 800,
+  "credit": "Judith Ejike, Unsplash"
+ },
+ "real_estate/architectural_full_bleed": {
+  "src": "/assets/e6a5f43a71a1e1d8fc41.jpg",
+  "width": 1400,
+  "height": 1865,
+  "credit": "Felix, Unsplash"
+ },
+ "real_estate/residential_clean": {
+  "src": "/assets/1ca8ac3e19c82fab2102.jpg",
+  "width": 1600,
+  "height": 1067,
+  "credit": "Danilo Rios, Unsplash"
+ },
+ "finance_b2b/swiss_corporate": {
+  "src": "/assets/2ec53c8db58a7279a108.jpg",
+  "width": 1200,
+  "height": 1477,
+  "credit": "Vincenzo De Simone, Unsplash"
+ },
+ "auto_trades/garage_industrial": {
+  "src": "/assets/acfce43d324f83f17328.jpg",
+  "width": 1400,
+  "height": 2100,
+  "credit": "Sten Rademaker, Unsplash"
+ },
+ "auto_trades/clean_service": {
+  "src": "/assets/1f0919dba142173722e8.jpg",
+  "width": 1400,
+  "height": 2100,
+  "credit": "Jimmy Nilsson Masth, Unsplash"
+ },
+ "coaching_freelance/personal_brand": {
+  "src": "/assets/6c9704584d5a7d8f584d.png",
+  "width": 1400,
+  "height": 2061,
+  "originalSrc": "/assets/7dc1aa6311dbf293a829.jpg",
+  "edges": {
+   "left": true,
+   "right": true,
+   "bottom": true
+  },
+  "credit": "Jurica Koletić, Unsplash",
+  "cut": true
+ },
+ "health_clinic/clinical_calm": {
+  "src": "/assets/f4e30c6067a4e0747797.jpg",
+  "width": 1400,
+  "height": 1750,
+  "credit": "Bruno Rodrigues, Unsplash"
+ },
+ "retail_promo/clean_shelf": {
+  "src": "/assets/e235a02aa9358af23cf0.png",
+  "width": 955,
+  "height": 1113,
+  "originalSrc": "/assets/162b98af5bda124f683b.jpg",
+  "edges": {},
+  "credit": "Josh Marshall, Unsplash",
+  "cut": true
+ },
+ "retail_promo/market_colour": {
+  "src": "/assets/2c76add7045c0ecadeda.png",
+  "width": 820,
+  "height": 1420,
+  "originalSrc": "/assets/9930dbdc41192e0c1712.jpg",
+  "edges": {
+   "bottom": true
+  },
+  "credit": "Polina Kuzovkova, Unsplash",
+  "cut": true
+ },
+ "showcase/thumbnail": {
+  "src": "/assets/20f707c9e0165c8a5243.png",
+  "width": 1400,
+  "height": 2489,
+  "originalSrc": "/assets/264432549a81cca0fd80.jpg",
+  "edges": {
+   "bottom": true,
+   "left": true,
+   "right": true
+  },
+  "credit": "Vitaly Gariev, Unsplash",
+  "cut": true
+ },
+ "showcase/tiktok": {
+  "src": "/assets/6b7eed7302137d4950b5.jpg",
+  "width": 1400,
+  "height": 2100,
+  "credit": "Valentina Kondrasyuk, Unsplash"
+ }
+}

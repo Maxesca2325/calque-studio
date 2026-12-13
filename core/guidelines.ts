@@ -11,7 +11,7 @@ export const DESIGN_GUIDELINES = `# Calque — how to produce professional desig
 3. render_preview → LOOK at the image and read "issues". Fix every error, then warnings, in one batch.
 4. Repeat 3 until there are no errors. Only then tell the user it is ready / export_design.
 Give layers readable ids ("title", "subtitle", "photo", "badge") so later edits are easy.
-Shortcut: list_templates + create_from_template starts from a finished showcase design; then edit its texts/images.
+Shortcut: list_templates(niche, style) + create_from_template(brand) starts from a finished, ready-to-fill design in the right art style (one per style of every niche); replace its fill-in zones and photos, then adapt_design for the other formats.
 Before placing text, get_safe_zones gives the exact rectangles hidden by platform UI for this project.
 Use the "eyes": extract_palette(src) builds your colours from the brand logo/photo (dominant colours + a WCAG-safe
 text colour); analyze_image(src) tells you where the subject is and which band is calm — place titles there, never on

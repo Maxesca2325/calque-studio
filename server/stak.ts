@@ -49,6 +49,10 @@ export interface TemplateInfo {
   description?: string;
   category?: string;
   tags?: string[];
+  niche?: string;
+  style?: string;
+  /** Number of fill-in zones (texts and photos the client replaces). */
+  fillIn: number;
   format: string | null;
   width: number;
   height: number;
@@ -67,11 +71,15 @@ function templates() {
 
 const info = (id: string, s: StakFile): TemplateInfo => ({
   id, name: s.meta.name, description: s.meta.description, category: s.meta.category, tags: s.meta.tags,
+  ...(s.meta.niche ? { niche: s.meta.niche } : {}), ...(s.meta.style ? { style: s.meta.style } : {}),
+  fillIn: s.document.layers.filter((l) => 'fillIn' in l && l.fillIn).length,
   format: s.document.preset, width: s.document.canvas.width, height: s.document.canvas.height,
 });
 
-export async function listTemplates(): Promise<TemplateInfo[]> {
-  return [...(await templates())].map(([id, s]) => info(id, s));
+export interface TemplateFilter { niche?: string; style?: string; format?: string }
+export async function listTemplates(f: TemplateFilter = {}): Promise<TemplateInfo[]> {
+  return [...(await templates())].map(([id, s]) => info(id, s))
+    .filter((t) => (!f.niche || t.niche === f.niche) && (!f.style || t.style === f.style) && (!f.format || t.format === f.format));
 }
 
 const ready = new Map<string, Promise<StakFile['document']>>();
@@ -88,5 +96,6 @@ export async function createFromTemplate(id: string, assets: Assets, store: Stor
   return store.create({
     name: name ?? t.name, preset: d.preset ?? undefined,
     width: d.canvas.width, height: d.canvas.height, background: d.canvas.background, layers: structuredClone(d.layers),
+    ...(t.niche ? { art: { niche: t.niche, ...(t.style ? { style: t.style } : {}) } } : {}),
   }, origin);
 }

@@ -231,7 +231,7 @@ export const ART_STYLES: Record<string, ArtStyle[]> = {
       refine: 'Keep the drawing loose; do not add glossy effects.',
       avoid: 'Stock flat-lays, glass cards, gradients.',
       sources: [S.mina],
-      expect: { titleClasses: ['serif', 'sans', 'script'], titleCase: 'mixed' },
+      expect: { background: undefined, titleClasses: ['serif', 'sans', 'script'], titleCase: 'mixed' },
     },
   ],
   fine_dining: [
@@ -397,7 +397,7 @@ export const ART_STYLES: Record<string, ArtStyle[]> = {
       refine: 'Make the headliner bigger; cut the rest.',
       avoid: 'Sage corporate layouts, small titles.',
       sources: [S.scher, S.hatch],
-      expect: { titleClasses: ['condensed', 'heavy', 'display'], titleCase: 'caps', minWhitespace: 0.1 },
+      expect: { background: undefined, titleClasses: ['condensed', 'heavy', 'display'], titleCase: 'caps', minWhitespace: 0.1 },
     },
     {
       id: 'psychedelic_pop', name: 'Psychedelic pop (Tadanori Yokoo)',
@@ -411,7 +411,7 @@ export const ART_STYLES: Record<string, ArtStyle[]> = {
       refine: 'Keep one clear reading order despite density.',
       avoid: 'Empty minimalism, pastel corporate.',
       sources: [S.yokoo, S.memphis],
-      expect: { titleClasses: ['display', 'condensed', 'heavy'], titleCase: 'caps', minWhitespace: 0.05, maxColors: 6, central: true },
+      expect: { background: undefined, titleClasses: ['display', 'condensed', 'heavy'], titleCase: 'caps', minWhitespace: 0.05, maxColors: 6, central: true },
     },
   ],
   haitian_culture: [
@@ -485,7 +485,7 @@ export const ART_STYLES: Record<string, ArtStyle[]> = {
       refine: 'Cut words from the title.',
       avoid: 'Clip-art icons.',
       sources: [S.vignelli],
-      expect: { titleClasses: ['sans', 'heavy'], photo: 'none' },
+      expect: { background: undefined, titleClasses: ['sans', 'heavy'], photo: 'none' },
     },
   ],
   real_estate: [
