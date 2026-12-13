@@ -1,3 +1,4 @@
+import { randomBytes } from 'node:crypto';
 import { z } from 'zod';
 import { createCanvas } from '@napi-rs/canvas';
 import { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
@@ -59,12 +60,13 @@ Paint: {type:"solid",color} | {type:"linear",angle,stops:[{offset,color}]} | {ty
 Background image: {type:"image", src, dim(0-1 darken), blur(px)} — blur it to drop a photo behind readable text.
 Colors: "#rrggbb", "#rrggbbaa", "rgba(r,g,b,a)".`;
 
-export function buildMcpServer({ store, publicUrl, assets, files }: Runtime) {
+export function buildMcpServer({ store, publicUrl, assets, files, editorUrl: linkFor }: Runtime) {
   const server = new McpServer(
     { name: 'calque-studio', version: '0.1.0' },
     { instructions: `${DESIGN_RULES_SUMMARY}\n${DESIGN_GUIDELINES}` },
   );
-  const editorUrl = (id: string) => `${publicUrl}/#/p/${id}`;
+  // Hosted: the link also opens the caller's private workspace in the browser (valid 24 h).
+  const editorUrl = (id: string) => linkFor ? linkFor(id) : Promise.resolve(`${publicUrl}/#/p/${id}`);
 
   server.registerTool('get_design_guidelines', {
     title: 'Design guidelines',
@@ -119,7 +121,7 @@ export function buildMcpServer({ store, publicUrl, assets, files }: Runtime) {
     title: 'List projects',
     description: 'Projects in the editor, most recently edited first.',
     annotations: { readOnlyHint: true },
-  }, async () => guard(async () => json((await store.list()).map((p) => ({ ...p, editorUrl: editorUrl(p.id) })))));
+  }, async () => guard(async () => json(await Promise.all((await store.list()).map(async (p) => ({ ...p, editorUrl: await editorUrl(p.id) }))))));
 
   server.registerTool('create_project', {
     title: 'Create project',
@@ -135,7 +137,7 @@ export function buildMcpServer({ store, publicUrl, assets, files }: Runtime) {
     const doc = await store.create({ name, preset: format, width, height, background }, 'agent');
     const preset = CANVAS_PRESETS.find((p) => p.id === doc.preset);
     return json({
-      projectId: doc.id, editorUrl: editorUrl(doc.id), version: doc.version, canvas: doc.canvas,
+      projectId: doc.id, editorUrl: await editorUrl(doc.id), version: doc.version, canvas: doc.canvas,
       margin: preset?.margin, unsafeZones: preset?.unsafe ?? [], tips: preset?.tips ?? [],
       next: 'Build the first draft in one batch_mutate_layers call, then render_preview.',
     });
@@ -148,7 +150,7 @@ export function buildMcpServer({ store, publicUrl, assets, files }: Runtime) {
   }, async ({ project_id, name }) => guard(async () => {
     const doc = await duplicateProject(project_id, store, 'agent');
     if (name) await store.mutate(doc.id, [{ op: 'set_canvas', name }], 'agent');
-    return json({ projectId: doc.id, editorUrl: editorUrl(doc.id) });
+    return json({ projectId: doc.id, editorUrl: await editorUrl(doc.id) });
   }));
 
   server.registerTool('delete_project', {
@@ -444,7 +446,7 @@ ${LAYER_REFERENCE}`,
     },
   }, async ({ template_id, name }) => guard(async () => {
     const doc = await createFromTemplate(template_id, assets, store, 'agent', name);
-    return json({ projectId: doc.id, editorUrl: editorUrl(doc.id), version: doc.version, layers: doc.layers.map((l) => ({ id: l.id, type: l.type })) });
+    return json({ projectId: doc.id, editorUrl: await editorUrl(doc.id), version: doc.version, layers: doc.layers.map((l) => ({ id: l.id, type: l.type })) });
   }));
 
   server.registerTool('mask_image', {
@@ -494,7 +496,7 @@ ${LAYER_REFERENCE}`,
       raw = await res.text();
     }
     const doc = await importStak(raw, assets, store, 'agent', name);
-    return json({ projectId: doc.id, editorUrl: editorUrl(doc.id), layers: doc.layers.length });
+    return json({ projectId: doc.id, editorUrl: await editorUrl(doc.id), layers: doc.layers.length });
   }));
 
   server.registerTool('export_design', {
@@ -521,7 +523,8 @@ ${LAYER_REFERENCE}`,
     if (errors.length && !force) {
       return json({ exported: false, reason: 'Fix these errors first (render_preview), then export again.', ...summarizeIssues(issues), issues: errors });
     }
-    const file = `${doc.id}-v${doc.version}-${scale}x.${format === 'jpeg' ? 'jpg' : format}`;
+    // 128 random bits: an export link cannot be guessed from the project id.
+    const file = `${doc.id}-v${doc.version}-${scale}x-${randomBytes(16).toString('hex')}.${format === 'jpeg' ? 'jpg' : format}`;
     await files.put('export', file, `image/${format}`, buffer);
     return json({
       url: `${publicUrl}/exports/${file}`, width, height,

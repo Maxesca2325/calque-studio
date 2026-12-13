@@ -32,16 +32,23 @@ export function publicUrl(url: string): URL {
 
 export interface StoredAsset { src: string; width: number; height: number; bytes: number }
 
+// Decoded images, shared by every workspace: an asset name is a content hash, so the same name is the same image.
+const images = new Map<string, Image>();
+
 export class Assets {
-  private images = new Map<string, Image>();
-  constructor(private files: FileStorage) {}
+  private images = images;
+  /**
+   * salt: the workspace id in hosted mode. Names then depend on the workspace too, so nobody can find
+   * out whether another workspace holds a given image, and nobody can guess a name from the picture.
+   */
+  constructor(private files: FileStorage, private salt = '') {}
 
   async save(buf: Buffer): Promise<StoredAsset> {
     if (buf.length > MAX_ASSET_BYTES) throw new Error(`Image too large (max ${MAX_ASSET_BYTES / 1024 / 1024} MB)`);
     const ext = sniff(buf);
     if (!ext) throw new Error('Unsupported image: PNG, JPEG, WebP or GIF only');
     const img = await loadImage(buf);
-    const name = `${createHash('sha1').update(buf).digest('hex').slice(0, 20)}.${ext}`;
+    const name = `${createHash('sha1').update(this.salt).update(buf).digest('hex').slice(0, this.salt ? 32 : 20)}.${ext}`;
     await this.files.put('asset', name, MIME_BY_EXT[ext], buf, { width: img.width, height: img.height });
     const src = `/assets/${name}`;
     this.images.set(src, img);

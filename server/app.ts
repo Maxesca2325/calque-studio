@@ -16,6 +16,8 @@ import { analyze, useAssets } from './renderer';
 import { FONTS_DIR, WEB_DIST, safeJoin } from './paths';
 import { SupabaseError } from './supabase';
 import type { Runtime } from './runtime';
+import { createAuth, clientIp } from './auth';
+import { AccountError } from './accounts';
 import { StakError, toStak } from '../core/stak';
 import { searchStockPhotos, STOCK_PROVIDERS, StockError } from './stock';
 import { IconError, iconSvg, searchIcons, sizedSvg } from './icons';
@@ -77,19 +79,43 @@ const CreateBody = z.object({
 const OpsBody = z.object({ ops: z.array(Operation).min(1).max(200), baseVersion: z.number().int().optional() });
 
 /** Request handler shared by the local server and the hosted (serverless) function. */
-export function createHandler(rt: Runtime) {
-  const { store, publicUrl, token, files } = rt;
-  useAssets(rt.assets);
+export function createHandler(base: Runtime) {
+  const { publicUrl, token, files, accounts } = base;
+  // Images are read by exact name (see calque_file), so the shared renderer cache can load any of them.
+  useAssets(base.assets);
+  const auth = accounts ? createAuth({ accounts, publicUrl, google: base.google }) : null;
 
-  const authorized = (req: IncomingMessage, url: URL) => {
+  /** The secret a request carries: Authorization: Bearer, or ?key= / ?token= for AIs that cannot send headers. */
+  const secretOf = (req: IncomingMessage, url: URL) =>
+    req.headers.authorization?.replace(/^Bearer\s+/i, '').trim() || url.searchParams.get('key') || url.searchParams.get('token') || null;
+
+  // Local server: one person, optional STUDIO_TOKEN.
+  const authorized = (secret: string | null) => {
     if (!token) return true;
-    const given = (req.headers.authorization?.replace(/^Bearer\s+/i, '') ?? url.searchParams.get('token') ?? '');
-    const a = Buffer.from(given);
+    const a = Buffer.from(secret ?? '');
     const b = Buffer.from(token);
     return a.length === b.length && timingSafeEqual(a, b);
   };
 
-  async function handleMcp(req: IncomingMessage, res: ServerResponse) {
+  /**
+   * The runtime of this request. Hosted: the caller's own workspace, enforced by the database
+   * (null when the secret opens nothing). Local: the single shared store.
+   */
+  async function scoped(secret: string | null): Promise<Runtime | null> {
+    if (!accounts) return authorized(secret) ? base : null;
+    const who = secret ? await accounts.resolve(secret) : null;
+    if (!who || !secret) return null;
+    const s = accounts.scope(secret, who);
+    let link: Promise<string | null> | null = null;
+    const editorUrl = async (id: string) => {
+      link ??= s.db.rpc<string>('calque_new_link').catch(() => null);
+      const l = await link;
+      return l ? `${publicUrl}/?open=${encodeURIComponent(l)}#/p/${id}` : `${publicUrl}/#/p/${id}`;
+    };
+    return { ...base, store: s.store, files: s.files, assets: s.assets, editorUrl };
+  }
+
+  async function handleMcp(rt: Runtime, req: IncomingMessage, res: ServerResponse) {
     if (req.method !== 'POST') {
       res.writeHead(405, { allow: 'POST' }).end();
       return;
@@ -102,16 +128,67 @@ export function createHandler(rt: Runtime) {
     await transport.handleRequest(req, res, body);
   }
 
-  async function handleApi(req: IncomingMessage, res: ServerResponse, url: URL) {
+  /** Routes that work without a workspace: reading the catalogue, getting a workspace. */
+  async function handlePublicApi(req: IncomingMessage, res: ServerResponse, url: URL): Promise<boolean> {
+    const parts = url.pathname.split('/').filter(Boolean).slice(1);
+    const m = req.method;
+    if (parts[0] === 'meta' && m === 'GET') {
+      send(res, 200, {
+        fonts: FONT_CATALOGUE, formats: CANVAS_PRESETS, textStyles: TEXT_STYLE_PRESETS, palettes: PALETTES,
+        mcpUrl: `${publicUrl}/mcp`, realtime: base.realtime,
+        workspaces: !!accounts, google: !!base.google,
+      });
+      return true;
+    }
+    if (!accounts) return false;
+    if (parts[0] === 'workspace' && !parts[1] && m === 'POST') {
+      send(res, 201, { key: await accounts.newWorkspace(clientIp(req)) });
+      return true;
+    }
+    if (parts[0] === 'open' && m === 'POST') {
+      const { link } = z.object({ link: z.string().min(10).max(200) }).parse(await readJson(req));
+      const key = await accounts.server.rpc<string | null>('calque_open_link', { p_link: link });
+      if (!key) throw new HttpError(404, 'Ce lien a expiré (24 h). Redemande-le à ton IA.');
+      send(res, 200, { key });
+      return true;
+    }
+    return false;
+  }
+
+  /** Workspace routes (hosted): who am I, keys for AIs without OAuth, a link for another device. */
+  async function handleWorkspace(secret: string, req: IncomingMessage, res: ServerResponse, parts: string[]): Promise<boolean> {
+    if (!accounts) return false;
+    const m = req.method;
+    const db = accounts.db(secret);
+    if (parts[0] === 'me' && m === 'GET') {
+      send(res, 200, { ...(await accounts.resolve(secret)), googleAvailable: !!base.google });
+      return true;
+    }
+    if (parts[0] === 'keys' && m === 'POST') {
+      const { label } = z.object({ label: z.string().max(80).optional() }).parse(await readJson(req));
+      const key = await db.rpc<string>('calque_new_key', { p_label: label ?? 'IA' });
+      send(res, 201, { key, mcpUrl: `${publicUrl}/mcp?key=${encodeURIComponent(key)}` });
+      return true;
+    }
+    if (parts[0] === 'link' && m === 'POST') {
+      const link = await db.rpc<string>('calque_new_link');
+      send(res, 201, { url: `${publicUrl}/?open=${encodeURIComponent(link)}`, expiresInHours: 24 });
+      return true;
+    }
+    if (parts[0] === 'forget' && m === 'POST') {
+      await db.rpc('calque_forget_key');
+      accounts.forget(secret);
+      send(res, 200, { ok: true });
+      return true;
+    }
+    return false;
+  }
+
+  async function handleApi(rt: Runtime, req: IncomingMessage, res: ServerResponse, url: URL) {
+    const { store } = rt;
     const parts = url.pathname.split('/').filter(Boolean).slice(1); // after "api"
     const m = req.method;
 
-    if (parts[0] === 'meta' && m === 'GET') {
-      return send(res, 200, {
-        fonts: FONT_CATALOGUE, formats: CANVAS_PRESETS, textStyles: TEXT_STYLE_PRESETS, palettes: PALETTES,
-        mcpUrl: `${publicUrl}/mcp`, realtime: rt.realtime,
-      });
-    }
     if (parts[0] === 'assets' && !parts[1] && m === 'POST') {
       return send(res, 201, await rt.assets.save(await readBody(req, MAX_ASSET_BYTES)));
     }
@@ -211,10 +288,22 @@ export function createHandler(rt: Runtime) {
     try {
       const p = url.pathname;
       if (p === '/api/health') return send(res, 200, { ok: true });
+      const secret = secretOf(req, url);
+      if (auth && await auth.handle(req, res, url, secret)) return;
       if (p === '/mcp' || p.startsWith('/api/')) {
-        if (!authorized(req, url)) return send(res, 401, { error: { code: 'UNAUTHORIZED', message: 'Missing or wrong token' } });
-        if (p === '/mcp') return await handleMcp(req, res);
-        return await handleApi(req, res, url);
+        if (p.startsWith('/api/') && await handlePublicApi(req, res, url)) return;
+        const rt = await scoped(secret);
+        if (!rt) {
+          res.writeHead(401, {
+            'content-type': 'application/json', 'cache-control': 'no-store',
+            ...(auth ? { 'www-authenticate': auth.challenge, 'access-control-allow-origin': '*', 'access-control-expose-headers': 'www-authenticate' } : {}),
+          });
+          res.end(JSON.stringify({ error: { code: 'UNAUTHORIZED', message: 'Missing or wrong key' } }));
+          return;
+        }
+        if (p === '/mcp') return await handleMcp(rt, req, res);
+        if (secret && await handleWorkspace(secret, req, res, p.split('/').filter(Boolean).slice(1))) return;
+        return await handleApi(rt, req, res, url);
       }
       if (req.method !== 'GET' && req.method !== 'HEAD') throw new HttpError(405, 'Method not allowed');
       if (p.startsWith('/assets/')) return await serveStored(res, 'asset', p.slice(8));
@@ -242,6 +331,7 @@ export function createHandler(rt: Runtime) {
         : e instanceof StockError ? e.status
         : e instanceof IconError ? 404
         : e instanceof OpError || e instanceof z.ZodError || e instanceof StakError ? 422
+        : e instanceof AccountError ? e.status
         : e instanceof SupabaseError ? 502
         : 500;
       const message = e instanceof z.ZodError ? e.issues.map((i) => `${i.path.join('.')}: ${i.message}`).join('; ') : (e as Error).message;

@@ -11,6 +11,9 @@ export interface Meta {
   palettes: Palette[];
   mcpUrl: string;
   realtime: Realtime;
+  /** Hosted: one private workspace per person, made automatically. */
+  workspaces?: boolean;
+  google?: boolean;
 }
 export type Realtime = { type: 'sse' } | { type: 'supabase'; url: string; key: string };
 export interface ProjectSummary {
@@ -46,11 +49,21 @@ export function setToken(token: string) {
 }
 let memoryToken = '';
 
-/** Connector URL to paste in Claude / ChatGPT (they can't always send headers, so the token rides in the URL). */
-export const mcpConnectorUrl = (meta: { mcpUrl: string }) => {
+export function clearToken() {
+  try { localStorage.removeItem(TOKEN_KEY); } catch { /* ignore */ }
+  memoryToken = '';
+}
+
+/**
+ * Connector URL to paste in Claude / ChatGPT. Hosted: the plain address, the AI signs in with OAuth and
+ * gets its own access to this person's workspace. Local server: the token rides in the URL.
+ */
+export const mcpConnectorUrl = (meta: { mcpUrl: string; workspaces?: boolean }) => {
   const t = getToken();
-  return t ? `${meta.mcpUrl}?token=${encodeURIComponent(t)}` : meta.mcpUrl;
+  return t && !meta.workspaces ? `${meta.mcpUrl}?token=${encodeURIComponent(t)}` : meta.mcpUrl;
 };
+
+export interface Me { workspace: string; google: boolean; googleEmail: string | null; createdAt: string; owner: boolean; googleAvailable: boolean }
 
 export class ApiError extends Error { constructor(public status: number, message: string) { super(message); } }
 
@@ -71,6 +84,12 @@ async function call<T>(path: string, init: RequestInit = {}): Promise<T> {
 
 export const api = {
   meta: () => call<Meta>('/api/meta'),
+  newWorkspace: () => call<{ key: string }>('/api/workspace', { method: 'POST' }),
+  openLink: (link: string) => call<{ key: string }>('/api/open', { method: 'POST', body: JSON.stringify({ link }) }),
+  me: () => call<Me>('/api/me'),
+  newKey: (label: string) => call<{ key: string; mcpUrl: string }>('/api/keys', { method: 'POST', body: JSON.stringify({ label }) }),
+  deviceLink: () => call<{ url: string; expiresInHours: number }>('/api/link', { method: 'POST' }),
+  googleStart: (then = '/') => call<{ url: string }>('/api/google/start', { method: 'POST', body: JSON.stringify({ then }) }),
   list: () => call<ProjectSummary[]>('/api/projects'),
   create: (body: { preset?: string; width?: number; height?: number; name?: string; background?: Background }) =>
     call<Document>('/api/projects', { method: 'POST', body: JSON.stringify(body) }),
