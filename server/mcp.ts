@@ -42,6 +42,7 @@ import { analyzeImage, extractPalette } from './imageanalysis';
 import { searchStockPhotos, STOCK_PROVIDERS, StockError } from './stock';
 import { IconError, iconSvg, searchIcons } from './icons';
 import { applyKit, brandCheck, registerBrandTools } from './mcpBrand';
+import { registerFormatTools } from './mcpFormats';
 import { brandBrief } from '../core/brand';
 import { BrandError } from './brands';
 
@@ -573,6 +574,7 @@ ${LAYER_REFERENCE}`,
   }));
 
   registerBrandTools(server, rt, json, guard as never, editorUrl);
+  registerFormatTools(server, rt, json, guard as never, editorUrl);
 
   server.registerTool('undo', {
     title: 'Undo',

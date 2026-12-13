@@ -141,6 +141,8 @@ export const FORMAT_GUIDELINES: Record<string, string> = {
   x_post: 'The message fits in one sentence. Timeline previews center-crop: keep it central.',
   carousel: 'Slide 1 is the hook, the last slide the call to action. Same margins, fonts and title position on every slide.',
   poster: 'Readable from 3 metres: title, date, place. Practical info grouped at the bottom with icons. One main offer.',
+  whatsapp_status: 'Seen full screen for a few seconds: one offer, a big title, the contact clearly visible above the reply field (bottom 220 px hidden). Text in y 200-1700.',
+  flyer_a4: 'Same rules as the A5 flyer at A4 size (2480x3508, 300 dpi). Export with export_design format pdf for the printer (bleed and crop marks).',
   flyer_a5: 'One main offer. Practical info grouped at the bottom with icons. Print: background to the edge of the canvas, photos at 300 dpi, strokes at least 2 px.',
   pinterest_pin: 'Value proposition in the top third. One strong image.',
   facebook_cover: 'Mobile crops both sides: keep the content in the central ~640 px. Few words.',

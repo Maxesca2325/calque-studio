@@ -162,6 +162,8 @@ export const KIND_BY_FORMAT: Record<string, string> = {
   tiktok_cover: 'story',
   carousel: 'carousel',
   flyer_a5: 'flyer',
+  flyer_a4: 'flyer',
+  whatsapp_status: 'story',
   poster: 'flyer',
   pinterest_pin: 'flyer',
   instagram_post: 'flyer',

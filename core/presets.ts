@@ -83,6 +83,15 @@ export const CANVAS_PRESETS: CanvasPreset[] = [
     tips: ['Right-side icon rail covers ~140 px.'],
   },
   {
+    id: 'whatsapp_status', label: 'Statut WhatsApp', width: 1080, height: 1920, margin: 64,
+    maxWordsTotal: 25, gridColumns: 4, unsafe: [
+      { x: 0, y: 0, width: 1080, height: 200, label: 'Barre de progression et nom du contact' },
+      { x: 0, y: 1920 - 220, width: 1080, height: 220, label: 'Champ « Répondre »' },
+    ],
+    minReadableFont: 40,
+    tips: ['Seen full screen for a few seconds: one offer, a big title, the number or "Écris-moi" clearly visible above the reply field.'],
+  },
+  {
     id: 'facebook_cover', label: 'Couverture Facebook', width: 820, height: 312, margin: 24,
     maxWordsTotal: 15, gridColumns: 12, unsafe: [
       { x: 0, y: 0, width: 90, height: 312, label: 'Rogné sur mobile' },
@@ -105,6 +114,10 @@ export const CANVAS_PRESETS: CanvasPreset[] = [
   {
     id: 'flyer_a5', label: 'Flyer A5 (impression)', width: 1748, height: 2480, margin: 118,
     maxWordsTotal: 60, gridColumns: 6, print: true, unsafe: [], minReadableFont: 34, tips: ['Print: keep 5 mm (≈ 59 px) bleed-safe on top of the margin.'],
+  },
+  {
+    id: 'flyer_a4', label: 'Flyer / affiche A4 (impression)', width: 2480, height: 3508, margin: 165,
+    maxWordsTotal: 80, gridColumns: 6, print: true, unsafe: [], minReadableFont: 40, tips: ['Print at 300 dpi: background to the edge, keep text 5 mm (≈ 59 px) inside the margin.'],
   },
   {
     id: 'poster', label: 'Affiche', width: 1080, height: 1528, margin: 72,
