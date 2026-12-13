@@ -164,3 +164,89 @@ test('get_skill_rules text covers every skill and keeps the full matrix', async 
   for (let i = 1; i <= p1.parts; i++) joined += skillRulesPart('flyer', i).text;
   assert.equal(joined.trimEnd(), flyer.trimEnd());
 });
+
+test('fill-in zones: [Prix] in a layer marked fillIn is allowed and listed, not slop', async () => {
+  const doc = applyOps(blank('instagram_portrait', 1080, 1350, '#f4f7fb'), [
+    text('title', 96, 120, 800, 160, 120, { text: 'Pwomosyon', align: 'left', fontFamily: 'Montserrat' }),
+    text('price', 96, 400, 600, 100, 72, { text: '[Prix]', align: 'left', fontFamily: 'Montserrat', fillIn: true }),
+    text('date', 96, 560, 600, 60, 36, { text: "Jusqu'au [date]", align: 'left', fontFamily: 'Montserrat', fontWeight: 400, fillIn: true }),
+  ]).doc;
+  const c = await codes(doc);
+  assert.ok(!c.includes('error:slop_placeholder'), c.join());
+  assert.ok(c.includes('hint:fill_in_zone'), c.join());
+  const unmarked = applyOps(doc, [{ op: 'update', id: 'price', props: { fillIn: false } }]).doc;
+  assert.ok((await codes(unmarked)).includes('error:slop_placeholder'));
+});
+
+test('a 28 px subtitle on a 1080 flyer follows the card (24-34 px) without text_too_small', async () => {
+  for (const [preset, w, h] of [['instagram_portrait', 1080, 1350], ['poster', 1080, 1528]] as const) {
+    const doc = applyOps(blank(preset, w, h, '#f4f7fb'), [
+      text('title', 96, 120, 800, 160, 120, { text: 'Pwomosyon', align: 'left', fontFamily: 'Montserrat' }),
+      text('sub', 96, 320, 800, 60, 28, { text: 'Achte. Peye. Resevwa.', align: 'left', fontWeight: 400, lineHeight: 1.35 }),
+    ]).doc;
+    const c = await codes(doc);
+    assert.ok(!c.some((x) => x.endsWith(':text_too_small')), `${preset}: ${c.join()}`);
+  }
+  const tiny = applyOps(blank('instagram_portrait', 1080, 1350, '#f4f7fb'), [
+    text('sub', 96, 320, 800, 60, 18, { text: 'Trop petit', align: 'left', fontWeight: 400, lineHeight: 1.35 }),
+  ]).doc;
+  assert.ok((await codes(tiny)).includes('warning:text_too_small'));
+});
+
+test('a date written over its clock icon is reported', async () => {
+  const icon = (x: number) => ({ op: 'add' as const, layer: { type: 'icon' as const, id: 'clock', iconName: 'mdi:clock-outline', x, y: 600, width: 40, height: 40, color: '#1D4ED8' } });
+  const date = text('date', 100, 590, 500, 60, 36, { text: 'Jusqu\'au 20 décembre', align: 'left', fontWeight: 700 });
+  const over = applyOps(blank('instagram_portrait', 1080, 1350, '#f4f7fb'), [icon(100), date]).doc;
+  assert.ok((await codes(over)).includes('warning:text_over_icon'));
+  const apart = applyOps(blank('instagram_portrait', 1080, 1350, '#f4f7fb'), [icon(100),
+    text('date', 156, 590, 500, 60, 36, { text: 'Jusqu\'au 20 décembre', align: 'left', fontWeight: 700 })]).doc;
+  assert.ok(!(await codes(apart)).includes('warning:text_over_icon'));
+});
+
+test('near_alignment ignores soft glows and cut-out products, keeps real blocks', async () => {
+  const doc = applyOps(blank('instagram_portrait', 1080, 1350, '#0b1340'), [
+    { op: 'add', layer: { type: 'shape', id: 'halo', shape: 'ellipse', x: 99, y: 500, width: 600, height: 600, blendMode: 'screen',
+      fill: { type: 'radial', stops: [{ offset: 0, color: '#3D63FF80' }, { offset: 1, color: '#3D63FF00' }] } } },
+    text('title', 96, 120, 800, 160, 120, { text: 'Pwomosyon', align: 'left', fontFamily: 'Montserrat', fill: { type: 'solid', color: '#ffffff' } }),
+  ]).doc;
+  assert.ok(!(await codes(doc)).includes('warning:near_alignment'));
+  const panel = applyOps(doc, [{ op: 'add', layer: { type: 'shape', id: 'panel', shape: 'rect', x: 101, y: 900, width: 500, height: 200, fill: { type: 'solid', color: '#1D4ED8' } } }]).doc;
+  assert.ok((await codes(panel)).includes('warning:near_alignment'));
+});
+
+test('dark label colour on buttons is not counted as an overused accent', async () => {
+  const btn = (id: string, y: number) => [
+    { op: 'add' as const, layer: { type: 'shape' as const, id: `${id}_bg`, shape: 'rect', x: 96, y, width: 600, height: 100, radius: 50, fill: { type: 'solid', color: '#F2B705' } } },
+    text(`${id}_txt`, 130, y + 20, 520, 60, 36, { text: id, align: 'left', fill: { type: 'solid', color: '#1D3A8A' } }),
+  ];
+  const doc = applyOps(blank('instagram_portrait', 1080, 1350, '#f4f7fb'), [
+    text('title', 96, 100, 800, 160, 120, { text: 'Pwomosyon', align: 'left', fontFamily: 'Montserrat' }),
+    ...btn('WhatsApp', 500), ...btn('Livraison', 700), ...btn('Boutique', 900),
+  ]).doc;
+  assert.ok(!(await codes(doc)).includes('warning:too_many_accents'), (await codes(doc)).join());
+});
+
+test('contrast of a tilted word on a round badge is measured under its letters', async () => {
+  const doc = applyOps(blank('instagram_portrait', 1080, 1350, '#060B26'), [
+    { op: 'add', layer: { type: 'shape', id: 'badge', shape: 'ellipse', x: 96, y: 400, width: 300, height: 300, fill: { type: 'solid', color: '#F2B705' } } },
+    text('badge_txt', 86, 480, 320, 140, 72, { text: '-30 %', align: 'center', rotation: -12, fontWeight: 900, fill: { type: 'solid', color: '#060B26' } }),
+  ]).doc;
+  assert.ok(!(await codes(doc)).includes('error:low_contrast'));
+  const offBadge = applyOps(doc, [{ op: 'update', id: 'badge_txt', props: { x: 600, y: 900 } }]).doc;
+  assert.ok((await codes(offBadge)).includes('error:low_contrast'));
+});
+
+test('a text added without align is left-aligned', () => {
+  const doc = applyOps(blank('instagram_post', 1080, 1080), [text('t', 96, 96, 600, 100, 60)]).doc;
+  const t = doc.layers[0];
+  assert.equal(t.type === 'text' && t.align, 'left');
+});
+
+test('two flush-left texts of different lengths are not "almost centred"', async () => {
+  const doc = applyOps(blank('poster', 1080, 1528, '#f4f7fb'), [
+    text('title', 72, 120, 936, 150, 124, { text: 'Pwomosyon', align: 'left', fontFamily: 'Montserrat' }),
+    text('old', 72, 700, 520, 50, 36, { text: '[Ancien prix]', align: 'left', fontWeight: 400, fillIn: true }),
+    text('new', 72, 760, 560, 90, 64, { text: '[Prix]', align: 'left', fillIn: true }),
+  ]).doc;
+  assert.ok(!(await codes(doc)).includes('warning:near_alignment'), (await codes(doc)).join());
+});

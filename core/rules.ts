@@ -9,7 +9,7 @@
 import type { Document, Layer, TextLayer } from './schema';
 import type { TextLayout } from './text';
 import type { CanvasPreset, Rect } from './presets';
-import { parseColor, type RGBA } from './color';
+import { paintColors, parseColor, type RGBA } from './color';
 import { layerBounds } from './geometry';
 import type { Issue } from './lint';
 import { FONT_CLASS, type Niche } from './niches';
@@ -29,6 +29,8 @@ export interface RuleDeps {
 }
 
 const area = (r: Rect) => Math.max(0, r.width) * Math.max(0, r.height);
+const contains = (outer: Rect, inner: Rect) =>
+  inner.x >= outer.x - 0.5 && inner.y >= outer.y - 0.5 && inner.x + inner.width <= outer.x + outer.width + 0.5 && inner.y + inner.height <= outer.y + outer.height + 0.5;
 
 /** Hue (0-360), saturation (0-1), lightness (0-1). */
 export function hsl({ r, g, b }: RGBA) {
@@ -83,10 +85,21 @@ export function designRules(
   const visible = flat.filter((l) => l.visible && l.opacity > 0.01);
   const size = (t: TextLayer) => deps.layouts.get(t.id)?.fontSize ?? t.fontSize;
   const lines = (t: TextLayer) => deps.layouts.get(t.id)?.lines ?? [];
-  const display = (t: TextLayer) => size(t) >= 2 * preset.minReadableFont;
+  const display = (t: TextLayer) => size(t) >= (preset.displayFont ?? 2 * preset.minReadableFont);
   const reading = (t: TextLayer) => !display(t);
   /** Layers that cover most of the canvas act as a background (full-bleed photo, colour block). */
   const isBackdrop = (l: FlatLayer) => l.type !== 'text' && area(layerBounds(l)) >= 0.7 * canvasArea;
+  /**
+   * Layers whose box edge is not a visible edge: soft glows/halos (gradient or blurred shapes, light blend modes,
+   * faint opacity) and cut-out products (the box is wider than the object). Aligning text to them means nothing.
+   */
+  const isDecor = (l: FlatLayer) => {
+    if (l.type === 'image') return !!l.originalSrc || !!l.gradientFade;
+    if (l.type !== 'shape') return false;
+    const soft = (l.fill?.type === 'radial') || (l.fill?.type === 'linear' && !l.stroke)
+      || (l.blur ?? 0) > 0 || l.opacity < 0.5 || (l.blendMode !== 'normal' && l.blendMode !== 'multiply');
+    return soft && !(l.stroke && l.stroke.width > 0);
+  };
 
   // ---------------------------------------------------------------- typography
 
@@ -157,18 +170,20 @@ export function designRules(
 
   // ---------------------------------------------------------------- grid and alignment (Müller-Brockmann)
 
-  type Edges = { id: string; left?: number; right?: number; center: number };
+  // A text only has the edge its alignment sets: the centre of a flush-left line moves with its length.
+  type Edges = { id: string; left?: number; right?: number; center?: number };
   const edges: Edges[] = [];
   for (const t of texts) {
     const r = rects.get(t.id);
     if (!r || t.rotation || t.curve) continue;
-    const e: Edges = { id: t.id, center: r.x + r.width / 2 };
+    const e: Edges = { id: t.id };
+    if (t.align === 'center') e.center = r.x + r.width / 2;
     if (t.align === 'left') e.left = r.x;
     if (t.align === 'right') e.right = r.x + r.width;
     edges.push(e);
   }
   for (const l of visible) {
-    if (l.type === 'text' || l.rotation || isBackdrop(l)) continue;
+    if (l.type === 'text' || l.rotation || isBackdrop(l) || isDecor(l)) continue;
     const b = layerBounds(l);
     if (area(b) <= 0) continue;
     edges.push({ id: l.id, left: b.x, right: b.x + b.width, center: b.x + b.width / 2 });
@@ -242,37 +257,60 @@ export function designRules(
 
   // ---------------------------------------------------------------- colour (Albers, 60-30-10, Von Restorff)
 
-  const colorUses: { id: string; c: RGBA; area: number }[] = [];
-  const addColor = (id: string, color: string | undefined, a: number) => {
+  const colorUses: { id: string; c: RGBA; area: number; ink?: boolean }[] = [];
+  const addColor = (id: string, color: string | undefined, a: number, ink = false) => {
     if (!color) return;
     const c = parseColor(color);
-    if (isStrong(c)) colorUses.push({ id, c, area: a });
+    if (isStrong(c)) colorUses.push({ id, c, area: a, ink });
   };
+  // A label or icon sitting on a filled button/badge/pill is that container's ink: its colour is chosen for
+  // contrast with the container. It counts in the palette, never as a use of the accent colour.
+  const containerOf = new Map<string, string>();
+  {
+    const order = new Map(visible.map((l, i) => [l.id, i] as const));
+    const filled = visible.filter((l): l is Extract<FlatLayer, { type: 'shape' }> =>
+      l.type === 'shape' && l.shape !== 'line' && !!l.fill && paintColors(l.fill).some((c) => c.a > 0.5) && !isBackdrop(l));
+    for (const l of visible) {
+      if (l.type !== 'text' && l.type !== 'icon') continue;
+      const box = l.type === 'text' ? rects.get(l.id) : layerBounds(l);
+      if (!box) continue;
+      const host = filled
+        .filter((f) => (order.get(f.id) ?? 0) < (order.get(l.id) ?? 0) && contains(layerBounds(f), box))
+        .sort((a, b) => area(layerBounds(a)) - area(layerBounds(b)))[0];
+      if (host) containerOf.set(l.id, host.id);
+    }
+  }
   for (const l of visible) {
     const a = area(l.type === 'text' ? rects.get(l.id) ?? layerBounds(l) : layerBounds(l));
+    const ink = containerOf.has(l.id);
     if (l.type === 'text') {
-      if (l.fill.type === 'solid') addColor(l.id, l.fill.color, a);
-      for (const sp of l.spans ?? []) addColor(l.id, sp.color, a / Math.max(1, l.spans!.length));
+      if (l.fill.type === 'solid') addColor(l.id, l.fill.color, a, ink);
+      for (const sp of l.spans ?? []) addColor(l.id, sp.color, a / Math.max(1, l.spans!.length), ink);
       if (l.background) addColor(l.id, l.background.color, a);
     } else if (l.type === 'shape') {
       if (l.fill?.type === 'solid') addColor(l.id, l.fill.color, a);
       if (l.stroke) addColor(l.id, l.stroke.color, a * 0.1);
     } else if (l.type === 'icon') {
-      addColor(l.id, l.color, a);
+      addColor(l.id, l.color, a, ink);
     }
   }
-  const families: { h: number; ids: Set<string>; area: number; sat: number }[] = [];
-  for (const u of colorUses) {
-    const { h, s } = hsl(u.c);
-    const f = families.find((x) => hueDist(x.h, h) <= 20);
-    if (f) { f.ids.add(u.id); f.area += u.area; f.sat = Math.max(f.sat, s); }
-    else families.push({ h, ids: new Set([u.id]), area: u.area, sat: s });
-  }
+  const familiesOf = (uses: typeof colorUses) => {
+    const out: { h: number; ids: Set<string>; area: number; sat: number }[] = [];
+    for (const u of uses) {
+      const { h, s } = hsl(u.c);
+      const f = out.find((x) => hueDist(x.h, h) <= 20);
+      if (f) { f.ids.add(u.id); f.area += u.area; f.sat = Math.max(f.sat, s); }
+      else out.push({ h, ids: new Set([u.id]), area: u.area, sat: s });
+    }
+    return out;
+  };
+  const families = familiesOf(colorUses);
+  const accentFamilies = familiesOf(colorUses.filter((u) => !u.ink));
   const maxColors = deps.niche?.expect.maxColors ?? 4;
   if (families.length > maxColors) issues.push({ severity: 'warning', code: 'too_many_colors',
     message: `${families.length} couleurs franches différentes : ${maxColors} au plus${deps.niche ? ` pour la niche ${deps.niche.label}` : ''}. Reprends la palette de la marque (extract_palette) en 60 % / 30 % / 10 %.` });
-  if (families.length >= 2) {
-    const accent = [...families].sort((a, b) => a.area - b.area)[0];
+  if (accentFamilies.length >= 2) {
+    const accent = [...accentFamilies].sort((a, b) => a.area - b.area)[0];
     if (accent.ids.size > 2) issues.push({ severity: 'warning', code: 'too_many_accents',
       message: `La couleur d'accent est sur ${accent.ids.size} éléments (${[...accent.ids].join(', ')}) : garde-la pour 1 ou 2 au plus, sinon plus rien ne ressort (effet Von Restorff).` });
   }

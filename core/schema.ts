@@ -91,6 +91,7 @@ export const TextLayer = z.object({
       .describe('Extra darkening of the extrusion from front (0) to back (this amount), for a rounder metallic/arcade 3D'),
   }).nullable().default(null),
   curve: z.number().min(-100).max(100).default(0).describe('Arc bend. >0 arches up, <0 down'),
+  fillIn: z.boolean().optional().describe('Fill-in zone: a field the client writes later (price, date, phone). Its text may keep a visible marker like [Prix] or "Jusqu\'au [date]"; render_preview lists it as fill_in_zone instead of reporting slop_placeholder'),
   background: z.object({
     color: Color,
     paddingX: z.number().min(0).max(400),

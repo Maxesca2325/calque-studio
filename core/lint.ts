@@ -209,6 +209,24 @@ export function lintDocument(doc: Document, deps: LintDeps): Issue[] {
     }
   }
 
+  // Text covering an icon (clock, phone, WhatsApp…), whichever is on top: an icon carries information,
+  // a word over it hides both. The icon's real ink is used when available (icons are drawn "contain").
+  const icons = flat.filter((l): l is Extract<FlatLayer, { type: 'icon' }> => l.type === 'icon' && l.visible && l.opacity > 0.01);
+  for (const ic of icons) {
+    const ib = deps.inkBox?.(ic.id) ?? layerBounds(ic);
+    if (!ib || area(ib) <= 0) continue;
+    for (const t of texts) {
+      const r = rects.get(t.id);
+      if (!r) continue;
+      if (area(ib) > 4 * area(r)) continue; // a big watermark icon behind a word is a deliberate backdrop
+      const o = intersection(r, ib);
+      if (o && area(o) > 0.1 * area(ib)) {
+        issues.push({ severity: 'warning', code: 'text_over_icon', layerId: t.id,
+          message: `Le texte couvre l'icône « ${ic.id} » (${Math.round((100 * area(o)) / area(ib))} % de l'icône). Décale le texte (≥ 16 px après l'icône) ou mets les deux dans un groupe Auto-Layout row avec un gap.` });
+      }
+    }
+  }
+
   // Text crossing the border of a frame (a shape with a visible stroke and no visible fill): it should sit
   // inside the frame or outside it, not straddling the line.
   const frames = flat.filter((l): l is Extract<FlatLayer, { type: 'shape' }> =>

@@ -267,9 +267,13 @@ export function antiSlop(
   if (hollow.length) issues.push({ severity: 'warning', code: 'slop_hollow_copy',
     message: `Formules creuses typiques de l'IA : ${hollow.join(' ; ')}. Remplace par un fait concret du brief (prix, délai, lieu, résultat chiffré, nom du produit).` });
 
-  const ph = all.match(PLACEHOLDER);
+  // Fill-in zones (fillIn: true) are fields the client writes later (price, date, phone): their marker is allowed.
+  const fillIns = texts.filter((t) => t.fillIn);
+  const ph = texts.filter((t) => !t.fillIn).map(textOf).join('\n').match(PLACEHOLDER);
   if (ph) issues.push({ severity: 'error', code: 'slop_placeholder',
-    message: `Texte de remplissage visible (« ${ph[0]} ») : remplace-le par le vrai contenu du brief ou retire le calque.` });
+    message: `Texte de remplissage visible (« ${ph[0]} ») : remplace-le par le vrai contenu du brief ou retire le calque. Si c'est une zone que le client remplira (prix, date, numéro), mets fillIn: true sur ce calque texte.` });
+  if (fillIns.length) issues.push({ severity: 'hint', code: 'fill_in_zone',
+    message: `${fillIns.length} zone(s) à remplir avant publication : ${fillIns.map((t) => `${t.id} (« ${textOf(t).slice(0, 40)} »)`).join(', ')}.` });
 
   // Redundant information: a heading repeated by the text right under it (Pixelslop #19, > 40 %).
   {
@@ -328,7 +332,7 @@ Visual (measured):
 Text (measured):
 - slop_long_dash: no long dash in any text. slop_exclamation: 1 exclamation mark at most on the whole visual. slop_caps_overuse: more than 60% of words in capitals.
 - slop_hollow_copy: inflated or empty formulas (révolutionnaire, boostez, élevez votre, sans effort, de pointe, tout-en-un, partenaire de confiance, joue un rôle clé, témoigne de, plongez dans, dans un monde où, non seulement… mais, ce n'est pas X c'est Y, Build faster, Get started, Learn more). Replace with a concrete fact from the brief.
-- slop_placeholder (error): Lorem ipsum, "votre texte ici", [brackets], XXX left visible. slop_redundant: a subtitle that repeats more than 40% of the title's words.
+- slop_placeholder (error): Lorem ipsum, "votre texte ici", [brackets], XXX left visible. A field the client fills in later (price, date, phone you must not invent) is a text layer with fillIn: true: its marker ([Prix], "Jusqu'au [date]") is allowed and render_preview lists it as fill_in_zone (hint). slop_redundant: a subtitle that repeats more than 40% of the title's words.
 - ai_tics (already): decorative bars, more than one "•", "✦", system emoji.
 Judgement (look at the preview, the linter cannot see these):
 - AI images: never an AI-generated photo with hands, fingers, teeth or readable text/logos (they come out wrong), plastic airbrushed skin, impossible light or reflections, warped jewellery, broken patterns. Prefer real stock photos (search_stock_photos) or the user's own photos, and never an external flat image generator: 100% native Calque layers.

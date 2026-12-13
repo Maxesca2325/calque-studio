@@ -138,7 +138,7 @@ export function Editor({ id, meta, onBack }: { id: string; meta: Meta; onBack: (
     const fontSize = Math.round(Math.min(W, H) * 0.14);
     commit([{ op: 'add', style: 'youtube_impact', layer: {
       type: 'text', id: lid, text: 'Ton texte', x: Math.round(W * 0.1), y: Math.round(H / 2 - fontSize * 0.8),
-      width: Math.round(W * 0.8), height: Math.round(fontSize * 1.6), fontSize,
+      width: Math.round(W * 0.8), height: Math.round(fontSize * 1.6), fontSize, align: 'center',
     } }]);
     setSelectedId(lid);
     setPanel('text');

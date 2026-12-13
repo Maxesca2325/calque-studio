@@ -76,7 +76,8 @@ export interface ApplyResult {
   summary: string[];
 }
 
-const TEXT_DEFAULTS = { fontFamily: 'Montserrat', fontWeight: 800, fontSize: 96, text: 'Texte' };
+/** A text added without align is left-aligned (grid layouts start on a left edge); set align: 'center' to centre it. */
+const TEXT_DEFAULTS = { fontFamily: 'Montserrat', fontWeight: 800, fontSize: 96, text: 'Texte', align: 'left' as const };
 
 function allIds(doc: Document) {
   const ids = new Set<string>();

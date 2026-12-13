@@ -34,37 +34,73 @@ export async function renderToBuffer(doc: Document, scale: number, format: Image
   return { buffer, result, canvas };
 }
 
-/** Pixels of the design behind a layer: everything stacked below it, at low resolution. */
+/**
+ * Pixels of the design behind a text layer: everything stacked below it, sampled only under the text's own glyphs
+ * (rendered alone on a transparent canvas). A rotated word on a round badge, or a short word in a wide box, is
+ * then judged against what is really behind its letters, not against the corners of its box. Falls back to the
+ * whole rect when the glyph mask is empty (e.g. a layer that is not text).
+ */
 function makeSampler(doc: Document) {
-  const k = Math.min(1, 360 / Math.max(doc.canvas.width, doc.canvas.height));
+  const flat = flattenLayers(doc.layers);
+  const W = doc.canvas.width, H = doc.canvas.height;
+  const base = Math.min(1, 360 / Math.max(W, H));
   return (id: string, rect: Rect): RGBA[] => {
-    const flat = flattenLayers(doc.layers);
     const idx = flat.findIndex((l) => l.id === id);
-    const below: Document = { ...doc, layers: flat.slice(0, Math.max(0, idx)) };
-    const c = createCanvas(Math.ceil(doc.canvas.width * k), Math.ceil(doc.canvas.height * k));
-    const ctx = c.getContext('2d') as unknown as Ctx;
-    renderDocument(ctx, below, env, { scale: k });
-    const x0 = Math.max(0, Math.floor(rect.x * k));
-    const y0 = Math.max(0, Math.floor(rect.y * k));
-    const x1 = Math.min(c.width, Math.ceil((rect.x + rect.width) * k));
-    const y1 = Math.min(c.height, Math.ceil((rect.y + rect.height) * k));
+    const layer = idx >= 0 ? flat[idx] : undefined;
+    // Small text needs enough pixels for its glyph mask: at least ~16 px tall at the sampling scale.
+    const fs = layer?.type === 'text' ? layer.fontSize : 0;
+    const k = fs ? Math.min(0.6, Math.max(base, 16 / fs)) : base;
+    const cw = Math.ceil(W * k), chh = Math.ceil(H * k);
+    const shot = (d: Document) => {
+      const c = createCanvas(cw, chh);
+      const ctx = c.getContext('2d') as unknown as Ctx;
+      renderDocument(ctx, d, env, { scale: k });
+      return c;
+    };
+    const below = shot({ ...doc, layers: flat.slice(0, Math.max(0, idx)) });
+    const region = layer ? union(rect, layerBounds(layer)) : rect;
+    const x0 = Math.max(0, Math.floor(region.x * k)), y0 = Math.max(0, Math.floor(region.y * k));
+    const x1 = Math.min(cw, Math.ceil((region.x + region.width) * k)), y1 = Math.min(chh, Math.ceil((region.y + region.height) * k));
     if (x1 <= x0 || y1 <= y0) return [];
-    const data = (ctx as unknown as SKRSContext2D).getImageData(x0, y0, x1 - x0, y1 - y0).data;
-    const out: RGBA[] = [];
-    const w = x1 - x0;
-    const h = y1 - y0;
-    const step = Math.max(1, Math.floor(Math.sqrt((w * h) / 160)));
-    for (let y = 0; y < h; y += step) {
-      for (let x = 0; x < w; x += step) {
-        const i = (y * w + x) * 4;
-        const a = data[i + 3] / 255;
-        // Transparent export areas are judged against white.
-        out.push({ r: data[i] * a + 255 * (1 - a), g: data[i + 1] * a + 255 * (1 - a), b: data[i + 2] * a + 255 * (1 - a), a: 1 });
+    const w = x1 - x0, h = y1 - y0;
+    const data = below.getContext('2d').getImageData(x0, y0, w, h).data;
+    const px = (i: number): RGBA => {
+      const a = data[i + 3] / 255;
+      // Transparent export areas are judged against white.
+      return { r: data[i] * a + 255 * (1 - a), g: data[i + 1] * a + 255 * (1 - a), b: data[i + 2] * a + 255 * (1 - a), a: 1 };
+    };
+
+    if (layer?.type === 'text') {
+      const alone = shot({
+        ...doc, canvas: { ...doc.canvas, background: { type: 'solid', color: 'rgba(0,0,0,0)' } },
+        layers: [{ ...layer, opacity: 1, shadow: null, glow: null, blendMode: 'normal' }],
+      });
+      const mask = alone.getContext('2d').getImageData(x0, y0, w, h).data;
+      const idxs: number[] = [];
+      for (let i = 0; i < mask.length; i += 4) if (mask[i + 3] > 96) idxs.push(i);
+      if (idxs.length >= 6) {
+        const step = Math.max(1, Math.floor(idxs.length / 400));
+        const out: RGBA[] = [];
+        for (let j = 0; j < idxs.length; j += step) out.push(px(idxs[j]));
+        return out;
       }
     }
+
+    // Fallback: the whole content rect.
+    const rx0 = Math.max(x0, Math.floor(rect.x * k)) - x0, ry0 = Math.max(y0, Math.floor(rect.y * k)) - y0;
+    const rx1 = Math.min(x1, Math.ceil((rect.x + rect.width) * k)) - x0, ry1 = Math.min(y1, Math.ceil((rect.y + rect.height) * k)) - y0;
+    if (rx1 <= rx0 || ry1 <= ry0) return [];
+    const step = Math.max(1, Math.floor(Math.sqrt(((rx1 - rx0) * (ry1 - ry0)) / 160)));
+    const out: RGBA[] = [];
+    for (let y = ry0; y < ry1; y += step) for (let x = rx0; x < rx1; x += step) out.push(px((y * w + x) * 4));
     return out;
   };
 }
+
+const union = (a: Rect, b: Rect): Rect => {
+  const x = Math.min(a.x, b.x), y = Math.min(a.y, b.y);
+  return { x, y, width: Math.max(a.x + a.width, b.x + b.width) - x, height: Math.max(a.y + a.height, b.y + b.height) - y };
+};
 
 /**
  * Pixels a layer changes over everything stacked below it. Rendered at a resolution where the layer is at least

@@ -14,6 +14,8 @@ export interface CanvasPreset {
   unsafe: UnsafeZone[];
   /** Smallest font size (px, at canvas scale) that stays readable where the design is seen. */
   minReadableFont: number;
+  /** Size from which a text counts as display type (title, price) rather than reading text. Default 2 x minReadableFont. */
+  displayFont?: number;
   /** Advice on text quantity, used by the linter. */
   maxWordsPerText?: number;
   /** Advice on the total number of words on the canvas (Rams: as little design as possible). */
@@ -40,12 +42,12 @@ export const CANVAS_PRESETS: CanvasPreset[] = [
   },
   {
     id: 'instagram_post', label: 'Post Instagram carré', width: 1080, height: 1080, margin: 64,
-    maxWordsTotal: 30, gridColumns: 6, unsafe: [], minReadableFont: 36,
+    maxWordsTotal: 30, gridColumns: 6, unsafe: [], minReadableFont: 24, displayFont: 72,
     tips: ['Profile grids center-crop to 1:1: keep key content central.'],
   },
   {
     id: 'instagram_portrait', label: 'Post Instagram portrait', width: 1080, height: 1350, margin: 64,
-    maxWordsTotal: 30, gridColumns: 6, unsafe: [], minReadableFont: 36,
+    maxWordsTotal: 30, gridColumns: 6, unsafe: [], minReadableFont: 24, displayFont: 72,
     tips: ['Grid shows a 3:4 crop: keep text away from top and bottom 90 px.'],
   },
   {
@@ -98,7 +100,7 @@ export const CANVAS_PRESETS: CanvasPreset[] = [
   },
   {
     id: 'pinterest_pin', label: 'Épingle Pinterest', width: 1000, height: 1500, margin: 60,
-    maxWordsTotal: 40, gridColumns: 6, unsafe: [], minReadableFont: 36, tips: ['Put the value proposition in the top third.'],
+    maxWordsTotal: 40, gridColumns: 6, unsafe: [], minReadableFont: 24, displayFont: 72, tips: ['Put the value proposition in the top third.'],
   },
   {
     id: 'flyer_a5', label: 'Flyer A5 (impression)', width: 1748, height: 2480, margin: 118,
@@ -106,7 +108,7 @@ export const CANVAS_PRESETS: CanvasPreset[] = [
   },
   {
     id: 'poster', label: 'Affiche', width: 1080, height: 1528, margin: 72,
-    maxWordsTotal: 40, gridColumns: 6, unsafe: [], minReadableFont: 32, tips: [],
+    maxWordsTotal: 40, gridColumns: 6, unsafe: [], minReadableFont: 24, displayFont: 64, tips: [],
   },
   {
     id: 'logo', label: 'Logo carré', width: 1000, height: 1000, margin: 100,

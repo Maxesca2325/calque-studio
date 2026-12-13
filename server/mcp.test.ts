@@ -618,3 +618,15 @@ test('design rules: instructions carry the summary, guidelines filter by format,
   assert.equal(small.exported, false);
   assert.ok(small.issues.some((i: { code: string }) => i.code === 'thumb_export'));
 });
+
+test('measure_text works without a height and lists get_skill_rules', async () => {
+  const c = await client();
+  const tools = (await c.listTools()).tools.map((t) => t.name);
+  assert.ok(tools.includes('get_skill_rules'));
+  const r = await c.callTool({ name: 'measure_text', arguments: { text: 'Chwa entèlijan pou teknoloji w!', font_family: 'Montserrat', font_size: 36, width: 400 } });
+  assert.ok(!r.isError, text(r));
+  const m = JSON.parse(text(r));
+  assert.equal(m.fits, true);
+  assert.ok(m.lines.length >= 2 && m.contentHeight > 0, JSON.stringify(m));
+  await c.close();
+});

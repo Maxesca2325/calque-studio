@@ -8,7 +8,7 @@
 export const AGENCY_RULES = `## Agency rules (from the Stak skills)
 Brief and fidelity
 - Clear brief or "carte blanche": build at once, no long plan in the chat. Vague brief (only a name): ask 2-3 very short questions in ONE message, ending with "Réponds en 1 ligne (ou dis-moi \\"carte blanche\\" et je choisis tout pour toi)."
-- Never invent prices, dates, slogans, reviews, discounts, statistics or contacts that are not in the brief. Keep the user's French and Haitian Creole wording; only fix real typos.
+- Never invent prices, dates, slogans, reviews, discounts, statistics or contacts that are not in the brief. A missing one becomes a fill-in zone: a text layer with fillIn: true and a visible marker ("[Prix]", "Jusqu'au [date]", "WhatsApp : [numéro]"), listed by render_preview as fill_in_zone. Keep the user's French and Haitian Creole wording; only fix real typos.
 - Keep the photos already in the project (or sent by the user) and build around them. Never delete a project unless the user asks.
 - Use the brand's real logo (list_projects + get_project), never a fake one.
 - Final answer: editor link + export link + one short sentence, unless the user asks for a caption or an explanation.
