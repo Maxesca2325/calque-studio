@@ -320,4 +320,12 @@ test('brand kits, print PDFs, other formats and templates stay inside their work
   const tpl = await tool(b, 'create_from_template', { template_id: 'fine_dining--ivory_card' });
   assert.ok(!tpl.isError, tpl.text);
   assert.ok((await tool(a, 'get_project', { project_id: tpl.json.projectId })).isError);
+  // The home page lists every template without reading their photos from the database (13 December 2026:
+  // reading them all at once saturated it), and a template with photos opens with the shipped images.
+  const list = await api('/api/templates', b);
+  assert.equal(list.status, 200);
+  assert.ok(list.body.length >= 45 && list.body.every((t: { document: { layers: unknown[] } }) => t.document.layers.length));
+  const burger = await tool(b, 'create_from_template', { template_id: 'fast_food--appetite_hero' });
+  assert.ok(!burger.isError, burger.text);
+  assert.ok(burger.json.layers.some((l: { id: string; fillIn?: boolean }) => l.id === 'burger' && l.fillIn));
 });

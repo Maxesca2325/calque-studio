@@ -1,6 +1,6 @@
 import { createHash } from 'node:crypto';
 import { loadImage, type Image } from '@napi-rs/canvas';
-import type { FileStorage } from './files';
+import { SupabaseFiles, type FileStorage } from './files';
 import { parseIconSrc } from '../core/icons';
 import { iconSvg, sizedSvg } from './icons';
 import { trackStockUse } from './stock';
@@ -42,6 +42,9 @@ export class Assets {
    * out whether another workspace holds a given image, and nobody can guess a name from the picture.
    */
   constructor(private files: FileStorage, private salt = '') {}
+
+  /** Hosted studio: files live in the database, where a file can be read by anyone who knows its name. */
+  get hosted() { return this.files instanceof SupabaseFiles; }
 
   /** A file name that depends on this workspace (salt) and a key, so it cannot be found from the key alone. */
   privateName(prefix: string, key: string, ext: string) {

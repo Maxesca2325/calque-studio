@@ -24,7 +24,7 @@ import { searchStockPhotos, STOCK_PROVIDERS, StockError } from './stock';
 import { IconError, iconSvg, searchIcons, sizedSvg } from './icons';
 import { parseIconSrc } from '../core/icons';
 import { BRAND_PREFIX, BrandStore } from './brands';
-import { createFromTemplate, duplicateProject, importStak, listTemplates, templateDocument } from './stak';
+import { createFromTemplate, duplicateProject, importStak, templateCatalogue } from './stak';
 
 const MIME: Record<string, string> = {
   '.html': 'text/html; charset=utf-8', '.js': 'text/javascript', '.css': 'text/css', '.json': 'application/json',
@@ -218,8 +218,7 @@ export function createHandler(base: Runtime) {
     }
     if (parts[0] === 'templates') {
       if (!parts[1] && m === 'GET') {
-        const list = await listTemplates();
-        return send(res, 200, await Promise.all(list.map(async (t) => ({ ...t, document: (await templateDocument(t.id, rt.assets)).document }))));
+        return send(res, 200, await templateCatalogue());
       }
       if (parts[1] && m === 'POST') {
         const { name } = z.object({ name: z.string().max(120).optional() }).parse(await readJson(req));
@@ -278,7 +277,8 @@ export function createHandler(base: Runtime) {
     res.writeHead(200, {
       'content-type': f.mime, 'content-length': f.data.length, 'x-content-type-options': 'nosniff',
       // Asset names are content hashes, so they never change.
-      'cache-control': kind === 'asset' ? 'public, max-age=31536000, immutable' : 'no-store',
+      // s-maxage: the CDN keeps them too, so a picture is read from the database once, not on every visit.
+      'cache-control': kind === 'asset' ? 'public, max-age=31536000, s-maxage=31536000, immutable' : 'no-store',
     });
     res.end(f.data);
   }

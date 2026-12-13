@@ -25,7 +25,7 @@ export interface StockPhoto {
   page_url: string; avg_color: string; url: string; preview_url: string;
 }
 export interface TemplateEntry {
-  id: string; name: string; description?: string; category?: string; tags?: string[];
+  id: string; name: string; description?: string; category?: string; tags?: string[]; niche?: string; style?: string;
   format: string | null; width: number; height: number;
   document: Pick<Document, 'preset' | 'canvas' | 'layers'>;
 }

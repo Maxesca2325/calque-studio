@@ -7,8 +7,12 @@ import { NotFoundError, type Origin, type Store } from './store';
 import { TEMPLATES_DIR } from './paths';
 
 /** Stores every asset a .stak needs (embedded data, already here, or downloaded) and returns the path changes. */
-async function bringAssets(stak: StakFile, assets: Assets) {
+async function bringAssets(stak: StakFile, assets: Assets, shipped = false) {
   const map = new Map<string, string>();
+  // Templates shipped with the app point to images already stored in the hosted studio (readable by name from any
+  // workspace): nothing to check or copy there. Checking meant reading every whole photo from the database, and
+  // doing it for all the templates at once on the home page saturated it (13 December 2026).
+  if (shipped && assets.hosted) return map;
   for (const a of stak.assets) {
     if (a.data) { map.set(a.src, (await assets.save(Buffer.from(a.data, 'base64'))).src); continue; }
     if (await assets.has(a.src)) continue;
@@ -19,8 +23,8 @@ async function bringAssets(stak: StakFile, assets: Assets) {
 }
 
 /** The design of a .stak with its images stored in this studio. */
-export async function materialize(stak: StakFile, assets: Assets) {
-  return remapAssets(stak.document, await bringAssets(stak, assets));
+export async function materialize(stak: StakFile, assets: Assets, shipped = false) {
+  return remapAssets(stak.document, await bringAssets(stak, assets, shipped));
 }
 
 export async function importStak(raw: unknown, assets: Assets, store: Store, origin: Origin, name?: string): Promise<Document> {
@@ -89,12 +93,20 @@ export async function listTemplates(f: TemplateFilter = {}): Promise<TemplateInf
     .filter((t) => (!f.niche || t.niche === f.niche) && (!f.style || t.style === f.style) && (!f.format || t.format === f.format));
 }
 
+/**
+ * The templates with their designs as shipped, for the home page thumbnails. Nothing is read from the storage:
+ * the thumbnails load their images by address like any picture, and the browser and the CDN keep them.
+ */
+export async function templateCatalogue() {
+  return [...(await templates())].map(([id, s]) => ({ ...info(id, s), document: s.document }));
+}
+
 const ready = new Map<string, Promise<StakFile['document']>>();
 /** A template's design with its images stored here, for previews. Stored once per process (assets are content-addressed). */
 export async function templateDocument(id: string, assets: Assets) {
   const s = (await templates()).get(id);
   if (!s) throw new NotFoundError(`Unknown template "${id}". Use list_templates.`);
-  if (!ready.has(id)) ready.set(id, materialize(s, assets).catch((e) => { ready.delete(id); throw e; }));
+  if (!ready.has(id)) ready.set(id, materialize(s, assets, true).catch((e) => { ready.delete(id); throw e; }));
   return { info: info(id, s), document: await ready.get(id)! };
 }
 

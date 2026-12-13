@@ -45,6 +45,8 @@ export function Home({ meta, onOpen }: { meta: Meta; onOpen: (id: string) => voi
   const [templates, setTemplates] = useState<TemplateEntry[] | null>(null);
   const [error, setError] = useState('');
   const [busy, setBusy] = useState('');
+  // The 4 showcases first; the templates of every niche style only when asked (each one loads real photos).
+  const [allTemplates, setAllTemplates] = useState(false);
   const fileInput = useRef<HTMLInputElement>(null);
   const reload = () => api.list().then(setProjects).catch((e) => setError(e.message));
   useEffect(() => {
@@ -81,7 +83,7 @@ export function Home({ meta, onOpen }: { meta: Meta; onOpen: (id: string) => voi
       <p className="sub" style={{ margin: '-6px 0 12px' }}>Touche un modèle : une copie s’ouvre, prête à personnaliser.</p>
       <div className="grid">
         {templates === null && <p className="sub">Chargement…</p>}
-        {templates?.map((t) => (
+        {templates?.filter((t) => allTemplates || !t.niche || /^\d/.test(t.id)).map((t) => (
           <button key={t.id} className="card" disabled={!!busy} onClick={() => run(`tpl-${t.id}`, () => api.fromTemplate(t.id))} title={t.description}>
             <span className="thumb"><DocThumb doc={asDoc(t)} /></span>
             <span className="name">{busy === `tpl-${t.id}` ? 'Ouverture…' : t.name}</span>
@@ -89,6 +91,11 @@ export function Home({ meta, onOpen }: { meta: Meta; onOpen: (id: string) => voi
           </button>
         ))}
       </div>
+      {templates && !allTemplates && templates.some((t) => t.niche && !/^\d/.test(t.id)) && (
+        <button className="btn" style={{ marginTop: 12 }} onClick={() => setAllTemplates(true)}>
+          Voir les {templates.filter((t) => t.niche && !/^\d/.test(t.id)).length} modèles par style
+        </button>
+      )}
 
       <h2>Nouveau design</h2>
       <div className="grid">
