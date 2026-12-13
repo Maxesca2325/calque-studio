@@ -125,8 +125,10 @@ export function recompose(doc: Document, target: { preset?: string | null; width
     const l = it.layer, b = it.box;
     const covers = b.x <= W * 0.03 && b.y <= H * 0.03 && b.x + b.width >= W * 0.97 && b.y + b.height >= H * 0.97;
     if (l.role === 'background' || (l.type !== 'text' && l.type !== 'group' && covers) || (l.type === 'image' && area(b) >= 0.6 * canvasArea && !l.originalSrc)) { it.kind = 'background'; continue; }
-    if (l.type === 'shape' && b.width >= W * 0.9 && b.height < H * 0.45 && (b.y <= H * 0.02 || b.y + b.height >= H * 0.98)) {
-      it.kind = 'band'; it.edge = b.y <= H * 0.02 ? 'top' : 'bottom'; continue;
+    // Judged on its visible part: a curve or ellipse that runs off the canvas is a band too (a cream base under a burger).
+    const vy0 = Math.max(0, b.y), vy1 = Math.min(H, b.y + b.height), vw = Math.min(W, b.x + b.width) - Math.max(0, b.x);
+    if (l.type === 'shape' && vw >= W * 0.9 && vy1 - vy0 < H * 0.45 && (vy0 <= H * 0.02 || vy1 >= H * 0.98)) {
+      it.kind = 'band'; it.edge = vy0 <= H * 0.02 ? 'top' : 'bottom'; continue;
     }
     if (l.type === 'shape' && b.height >= H * 0.9 && b.width < W * 0.5 && (b.x <= W * 0.02 || b.x + b.width >= W * 0.98)) {
       it.kind = 'panel'; it.edge = b.x <= W * 0.02 ? 'left' : 'right'; continue;
@@ -230,7 +232,7 @@ export function recompose(doc: Document, target: { preset?: string | null; width
     let y = band.edge === 'top' ? b.y * s : H2 - (H - b.y) * s;
     let h = b.height * s;
     // Content of the band stays out of the platform UI zones: the band grows towards the edge instead.
-    if (band.edge === 'bottom' && y + cBot * s > dst.y + dst.height) { y = dst.y + dst.height - cBot * s; h = H2 - y; }
+    if (band.edge === 'bottom' && y + cBot * s > dst.y + dst.height) { y = dst.y + dst.height - cBot * s; h = H2 - y + Math.max(0, b.y + b.height - H) * s; }
     if (band.edge === 'top' && y + cTop * s < dst.y) { const shift = dst.y - (y + cTop * s); h += shift; y = 0; (band as Item & { shift?: number }).shift = shift; }
     place(band, { ...scaleLayer(l, s), x: r1(b.x / W * W2), y: r1(y), width: r1(b.width / W * W2), height: r1(h) } as Layer);
     const shift = (band as Item & { shift?: number }).shift ?? 0;
