@@ -355,6 +355,9 @@ test('the home screen pages and searches only its own workspace, without the und
   const odd = await api(`/api/projects?offset=0&limit=24&q=${encodeURIComponent('100% "x" (a,b)*')}`, a);
   assert.equal(odd.status, 200);
   assert.equal(odd.body.total, 0);
+  const past = await api('/api/projects?offset=40&limit=24', a);
+  assert.equal(past.status, 200);
+  assert.equal(past.body.items.length, 0);
   // The old full list is still there for the AI.
   assert.equal((await api('/api/projects', a)).body.length, 30);
 });

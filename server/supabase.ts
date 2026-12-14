@@ -16,7 +16,7 @@ export function rest(cfg: SupabaseConfig, auth: Record<string, string> = {}) {
     ...auth,
     ...extra,
   });
-  async function raw(method: string, path: string, body?: unknown, prefer?: string) {
+  async function raw(method: string, path: string, body?: unknown, prefer?: string, okStatus?: number) {
     const res = await fetch(`${cfg.url}/rest/v1/${path}`, {
       method,
       headers: headers(prefer ? { prefer } : {}),
@@ -24,7 +24,7 @@ export function rest(cfg: SupabaseConfig, auth: Record<string, string> = {}) {
       signal: AbortSignal.timeout(20000),
     });
     const text = await res.text();
-    if (!res.ok) throw new SupabaseError(res.status, `Supabase ${res.status}: ${text.slice(0, 200)}`);
+    if (!res.ok && res.status !== okStatus) throw new SupabaseError(res.status, `Supabase ${res.status}: ${text.slice(0, 200)}`);
     return { res, text };
   }
   async function call<T>(method: string, path: string, body?: unknown, prefer?: string): Promise<T> {
@@ -35,9 +35,13 @@ export function rest(cfg: SupabaseConfig, auth: Record<string, string> = {}) {
     select: <T>(table: string, query: string) => call<T[]>('GET', `${table}?${query}`),
     /** One page of rows and the number of rows matching the filter (Content-Range of count=exact). */
     async selectPage<T>(table: string, query: string): Promise<{ rows: T[]; total: number }> {
-      const { res, text } = await raw('GET', `${table}?${query}`, undefined, 'count=exact');
-      const rows = (text ? JSON.parse(text) : []) as T[];
-      const total = Number(/\/(\d+)$/.exec(res.headers.get('content-range') ?? '')?.[1] ?? rows.length);
+      // 416: the offset is past the last row (a design was deleted meanwhile, or the search shrank the list).
+      const { res, text } = await raw('GET', `${table}?${query}`, undefined, 'count=exact', 416);
+      const past = res.status === 416;
+      const rows = (!past && text ? JSON.parse(text) : []) as T[];
+      const fromRange = /\/(\d+)$/.exec(res.headers.get('content-range') ?? '')?.[1];
+      const fromError = past ? /only (\d+) rows/.exec(text)?.[1] : undefined;
+      const total = Number(fromRange ?? fromError ?? rows.length);
       return { rows, total };
     },
     insert: <T>(table: string, row: unknown) => call<T[]>('POST', table, row, 'return=representation'),
