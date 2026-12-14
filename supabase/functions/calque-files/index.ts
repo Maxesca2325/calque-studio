@@ -5,6 +5,7 @@
 //                  database into the bucket, checks each copy, then empties their database column
 // Deployed with JWT verification off: the server key decides.
 import { createClient } from 'npm:@supabase/supabase-js@2';
+import { decodeHex } from 'jsr:@std/encoding@1/hex';
 
 const URL_ = Deno.env.get('SUPABASE_URL')!;
 const SERVICE = Deno.env.get('SUPABASE_SERVICE_ROLE_KEY')!;
@@ -27,13 +28,12 @@ async function storedSize(path: string): Promise<number | null> {
   return Number(res.headers.get('content-length'));
 }
 
-/** The raw bytes of one file still held in the database. */
+/** The raw bytes of one file still held in the database (PostgREST gives bytea as "\\x" + hex). */
 async function dbBytes(name: string): Promise<Uint8Array | null> {
-  const res = await fetch(`${URL_}/rest/v1/files?name=eq.${encodeURIComponent(name)}&select=data`, {
-    headers: { apikey: SERVICE, authorization: `Bearer ${SERVICE}`, accept: 'application/octet-stream' },
-  });
-  if (!res.ok) return null;
-  return new Uint8Array(await res.arrayBuffer());
+  const { data, error } = await sb.from('files').select('data').eq('name', name);
+  const hex = data?.[0]?.data as string | null | undefined;
+  if (error || !hex || !hex.startsWith('\\x')) return null;
+  return decodeHex(hex.slice(2));
 }
 
 async function move(name: string): Promise<string> {
