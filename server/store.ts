@@ -36,7 +36,7 @@ export interface ProjectPage {
 export interface PageQuery { offset: number; limit: number; q?: string }
 
 /** The words of a name search (at most 5), without the characters a LIKE pattern would read as syntax. */
-export const searchWords = (q?: string) => (q ?? '').replace(/[\\%_"*]/g, ' ').trim().split(/\s+/).filter(Boolean).slice(0, 5);
+export const searchWords = (q?: string) => (q ?? '').replace(/[\\%_"*(),:]/g, ' ').trim().split(/\s+/).filter(Boolean).slice(0, 5);
 
 export class ConflictError extends Error {}
 export class NotFoundError extends Error {}
@@ -303,9 +303,9 @@ export class SupabaseStore implements Store {
    * database counts the rest. The name filter runs in the database (ilike), so 300 designs cost one page.
    */
   async page({ offset, limit, q }: PageQuery) {
-    // Every word must appear in the name. PostgREST: "*" is the wildcard and the quoted value may hold commas
-    // or brackets; the characters that LIKE or the quoting would read as syntax are dropped from the search.
-    const filters = searchWords(q).map((w) => `&name=ilike.${encodeURIComponent(`"*${w}*"`)}`).join('');
+    // Every word must appear in the name. PostgREST: "*" is the wildcard (a quoted value would be read
+    // literally, wildcards included), so the characters that LIKE or PostgREST read as syntax are dropped.
+    const filters = searchWords(q).map((w) => `&name=ilike.${encodeURIComponent(`*${w}*`)}`).join('');
     const { rows, total } = await this.db.selectPage<{ doc: Document }>('projects',
       `select=doc&order=updated_at.desc,id.desc&offset=${offset}&limit=${limit}${filters}`);
     return { items: rows.map((r) => ({ ...summarize(r.doc), doc: r.doc })), total };

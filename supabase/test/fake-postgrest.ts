@@ -27,8 +27,8 @@ function where(params: URLSearchParams, vars: Record<string, string>) {
     if (['select', 'order', 'limit', 'offset'].includes(k)) continue;
     const m = /^(eq|like|ilike)\.(.*)$/.exec(v);
     if (!m) throw new Error(`unsupported filter ${k}=${v}`);
-    // PostgREST's like: "*" is the wildcard; a value may be wrapped in double quotes.
-    const value = m[1] === 'eq' ? m[2] : m[2].replace(/^"(.*)"$/, '$1').replace(/\*/g, '%');
+    // PostgREST's like: "*" is the wildcard.
+    const value = m[1] === 'eq' ? m[2] : m[2].replace(/\*/g, '%');
     vars[`f${i}`] = value;
     out.push(`${ident(k)}::text ${m[1] === 'eq' ? '=' : m[1]} :'f${i++}'`);
   }
