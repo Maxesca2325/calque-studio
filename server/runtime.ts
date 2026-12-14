@@ -52,10 +52,11 @@ export function createRuntime(env: NodeJS.ProcessEnv = process.env): Runtime {
     const serverKey = env.CALQUE_SERVER_KEY || undefined;
     if (!serverKey) throw new Error('CALQUE_SERVER_KEY is required with Supabase storage (same value as private.settings server_key)');
     const cfg = { url: env.SUPABASE_URL ?? DEFAULT_SUPABASE.url, key: env.SUPABASE_KEY ?? DEFAULT_SUPABASE.key };
-    const accounts = new Accounts(cfg, token, serverKey);
+    // CALQUE_FILE_BUCKET=off keeps every new file in the database (local tests without the storage function).
+    const accounts = new Accounts(cfg, token, serverKey, env.CALQUE_FILE_BUCKET !== 'off');
     // Placeholder with no credentials: the database shows it nothing. Every request gets its own scope.
     const db = rest(cfg);
-    const files = new SupabaseFiles(db);
+    const files = new SupabaseFiles(db, accounts.bucket);
     const google = env.GOOGLE_CLIENT_ID && env.GOOGLE_CLIENT_SECRET
       ? { clientId: env.GOOGLE_CLIENT_ID, clientSecret: env.GOOGLE_CLIENT_SECRET } : undefined;
     return {

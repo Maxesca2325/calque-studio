@@ -1,6 +1,6 @@
 import { rest, SupabaseError, type Rest, type SupabaseConfig } from './supabase';
 import { SupabaseStore, type Store } from './store';
-import { SupabaseFiles, type FileStorage } from './files';
+import { SupabaseFiles, type FileBucket, type FileStorage } from './files';
 import { Assets } from './assets';
 
 /** What a valid credential opens. */
@@ -32,8 +32,12 @@ export class Accounts {
 
   private serverHeaders: Record<string, string>;
 
-  constructor(private cfg: SupabaseConfig, private studioToken: string | undefined, serverKey: string | undefined) {
+  /** Where file bytes go (the public bucket), when the storage function is deployed. */
+  readonly bucket?: FileBucket;
+
+  constructor(private cfg: SupabaseConfig, private studioToken: string | undefined, serverKey: string | undefined, useBucket = true) {
     this.serverHeaders = serverKey ? { 'x-calque-server': serverKey } : {};
+    this.bucket = serverKey && useBucket ? { url: cfg.url, serverKey } : undefined;
     this.server = rest(cfg, this.serverHeaders);
   }
 
@@ -62,7 +66,7 @@ export class Accounts {
 
   scope(secret: string, who: Workspace): Scope {
     const db = this.db(secret);
-    const files = new SupabaseFiles(db);
+    const files = new SupabaseFiles(db, this.bucket);
     return { db, who, store: new SupabaseStore(db), files, assets: new Assets(files, who.workspace) };
   }
 

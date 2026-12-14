@@ -30,6 +30,7 @@ before(async () => {
   sh(`create database ${DB}`);
   shFile(join(root, 'supabase/test/prod-before.sql'));
   shFile(join(root, 'supabase/migrations/20261213160000_espaces_prives.sql'));
+  shFile(join(root, 'supabase/migrations/20261214030000_fichiers_stockage.sql'));
   sh(`insert into private.settings values ('server_key', 'secret-serveur')`, DB);
   const { startFakePostgrest } = await import('../supabase/test/fake-postgrest');
   pgrest = await startFakePostgrest(DB);
@@ -37,7 +38,7 @@ before(async () => {
   const { createApp } = await import('./app');
   const rt = createRuntime({
     STUDIO_STORAGE: 'supabase', SUPABASE_URL: pgrest.url, SUPABASE_KEY: 'anon', CALQUE_SERVER_KEY: 'secret-serveur',
-    STUDIO_TOKEN: 'ancien-mot-de-passe', PUBLIC_URL: 'http://calque.test',
+    STUDIO_TOKEN: 'ancien-mot-de-passe', PUBLIC_URL: 'http://calque.test', CALQUE_FILE_BUCKET: 'off',
   });
   server = createApp(rt);
   await new Promise<void>((r) => server.listen(0, '127.0.0.1', r));
