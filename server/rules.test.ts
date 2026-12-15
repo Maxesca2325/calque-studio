@@ -270,9 +270,13 @@ test('hidden text: later opaque shape or photo covering words is reported', asyn
   ]).doc;
   assert.ok((await codes(coveredByShape)).includes('error:text_covered'));
 
+  // Keep the partial case well inside the warning band: font metrics differ across
+  // environments and shrink/centre the title, so a cover at y=220 sat at ~38% locally
+  // and fell below the 35% threshold in CI. At y=190 it covers roughly 55-65%.
   const partlyCovered = applyOps(blank('instagram_post', 1080, 1080, '#f6f8fc'), [
     text('title', 96, 120, 700, 160, 120, { text: 'Grande promo', align: 'left', fontFamily: 'Montserrat' }),
-    { op: 'add', layer: { type: 'shape', id: 'dock', shape: 'rect', x: 80, y: 220, width: 760, height: 120, fill: { type: 'solid', color: '#111111' } } },
+    { op: 'add', layer: { type: 'shape', id: 'dock', shape: 'rect', x: 80, y: 190, width: 760, height: 120, fill: { type: 'solid', color: '#111111' } } },
   ]).doc;
-  assert.ok((await codes(partlyCovered)).includes('warning:text_covered'));
+  const partlyCodes = await codes(partlyCovered);
+  assert.ok(partlyCodes.includes('warning:text_covered'), partlyCodes.join());
 });
