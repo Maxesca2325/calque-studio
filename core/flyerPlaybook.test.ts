@@ -40,3 +40,28 @@ test('flyer context keeps local and international rules together', () => {
   assert.match(text, /Middle East\/Arabic RTL is a redesign, not a mirror/);
   assert.match(text, /price absent, discreet or on request/);
 });
+
+test('flyer context serves worldwide discipline and regional filters', () => {
+  const text = flyerContextFor({
+    objective: 'service', channel: 'tiktok', density: 'dense', market_level: 'mass_promo',
+    country: 'HT', city: 'Léogâne', language: 'fr', platform: 'whatsapp', payment: 'MonCash',
+    layer: 'commerce', proof_type: 'face_person', price_treatment: 'hero',
+  });
+  assert.match(text, /2\/3\/5 second test/);
+  assert.match(text, /Density is a price signal/);
+  assert.match(text, /Channel before composition/);
+  assert.match(text, /Mandatory facts by niche/);
+  assert.match(text, /Channel: tiktok/);
+  assert.match(text, /Layer commerce/);
+  assert.match(text, /Proof face_person/);
+  assert.match(text, /a region is not a style/);
+  assert.match(text, /no decorative bars or filets, no bullet separators/);
+});
+
+test('flyer context rtl script rules are explicit', () => {
+  const text = flyerContextFor({ direction: 'rtl', language: 'ar', script: 'Arab', country: 'AE', cultural_moment: 'eid_fitr', layer: 'brand', price_treatment: 'discreet' });
+  assert.match(text, /RTL selected/);
+  assert.match(text, /script=Arab/);
+  assert.match(text, /cultural_moment=eid_fitr/);
+  assert.match(text, /Price treatment discreet/);
+});

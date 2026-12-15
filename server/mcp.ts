@@ -10,6 +10,9 @@ import { intersection, layerBounds } from '../core/geometry';
 import { DESIGN_GUIDELINES, DESIGN_RULES_SUMMARY, FORMAT_GUIDELINES, guidelinesFor } from '../core/guidelines';
 import { KIND_PLAYBOOKS } from '../core/playbook';
 import { FLYER_CHANNELS, FLYER_DENSITIES, FLYER_DIRECTIONS, FLYER_MARKET_LEVELS, FLYER_OBJECTIVES, type FlyerChannel, type FlyerDensity, type FlyerDirection, type FlyerMarketLevel, type FlyerObjective } from '../core/flyerPlaybook';
+import { POSTER_TRADITIONS, POSTER_TYPES, type PosterTradition, type PosterType } from '../core/posterPlaybook';
+import { CAROUSEL_INTENTS, type CarouselIntent } from '../core/carouselPlaybook';
+import { CONTEXT_LAYERS, PRICE_TREATMENTS, PROOF_TYPES, type ContextLayer, type PriceTreatment, type ProofType } from '../core/regionalCodes';
 import { NICHES, getNiche } from '../core/niches';
 import type { Issue } from '../core/lint';
 import { SKILL_RULES, SKILL_TITLES, skillRulesPart } from '../core/skillRules';
@@ -104,15 +107,15 @@ export function buildMcpServer(rt: Runtime) {
 
   server.registerTool('get_design_guidelines', {
     title: 'Design guidelines',
-    description: 'Rules for producing professional designs with this tool: workflow, typography, composition, the principles of the great designers (Müller-Brockmann, Vignelli, Rand, Bass, Rams, Tschichold, Albers…), what render_preview measures, and the rules of each format. the sub-niche matrix (palettes, font pairings), the composition blueprints and the playbook of each kind of job (flyer, ad, thumbnail, story, carousel, editorial, logo). For flyers/posters, pass kind="flyer" plus objective, niche, channel, density, market_level, region/country, language/direction, platform and payment to read the research-backed Flyer Playbook (local + international codes) stored in Stak. Pass format and/or kind to get only what your job needs. Read once per session, before the first design.',
+    description: 'Rules for producing professional designs with this tool: workflow, typography, composition, the principles of the great designers (Müller-Brockmann, Vignelli, Rand, Bass, Rams, Tschichold, Albers…), what render_preview measures, and the rules of each format, the sub-niche matrix (palettes, font pairings), the composition blueprints and the playbook of each kind of job (flyer, poster/affiche, ad, thumbnail, story, carousel, editorial, logo). Worldwide context lives in Stak: pass kind="flyer" with objective, kind="poster" or kind="affiche" with poster_type/tradition/viewing_distance_m/scan_distance_m, or kind="carousel" with intent/slide_count, plus niche, channel, density, market_level and the shared regional filters region/country/city, language/script/direction, platform, payment, cultural_moment, layer, proof_type, price_treatment. A region is not a style. Pass format and/or kind to get only what your job needs. Read once per session, before the first design.',
     inputSchema: {
       format: z.enum(Object.keys(FORMAT_GUIDELINES) as [string, ...string[]]).optional().describe('Format preset id (list_formats). Omit for all formats.'),
-      kind: z.enum(Object.keys(KIND_PLAYBOOKS) as [string, ...string[]]).optional()
-        .describe('Kind of job: flyer (flyers, posters, promos), ad (paid social), thumbnail, story (stories, Reels/TikTok covers, WhatsApp status), carousel, editorial (quotes, notes, checklists, typographic polish), logo. Default: from the format.'),
+      kind: z.enum([...Object.keys(KIND_PLAYBOOKS), 'poster', 'affiche'] as unknown as [string, ...string[]]).optional()
+        .describe('Kind of job: flyer (flyers, promos), poster or affiche (posters, three reading levels, distance rules), ad (paid social), thumbnail, story (stories, Reels/TikTok covers, WhatsApp status), carousel, editorial (quotes, notes, checklists, typographic polish), logo. Default: from the format.'),
       niche: NicheId.optional().describe(`Exact sub-niche: its card gives the reference designers of that niche worldwide, palette, type, photo, composition and what render_preview checks. One of: ${NICHES.map((n) => `${n.id} (${n.label})`).join('; ')}.`),
-      objective: z.enum(FLYER_OBJECTIVES as unknown as [FlyerObjective, ...FlyerObjective[]]).optional().describe('Flyer objective for the Flyer Playbook: promo, event, menu, recruitment, announcement, opening, product, service, training or real_estate.'),
-      channel: z.enum(FLYER_CHANNELS as unknown as [FlyerChannel, ...FlyerChannel[]]).optional().describe('Flyer channel: print, poster, whatsapp, instagram or facebook. Drives bleed, safe zones, type sizes and thumbnail tests.'),
-      density: z.enum(FLYER_DENSITIES as unknown as [FlyerDensity, ...FlyerDensity[]]).optional().describe('Flyer density: minimal, standard or dense. Dense only with a strict grid.'),
+      objective: z.enum(FLYER_OBJECTIVES as unknown as [FlyerObjective, ...FlyerObjective[]]).optional().describe('Flyer objective: promo, event, menu, recruitment, announcement, opening, product, service, training or real_estate.'),
+      channel: z.enum(FLYER_CHANNELS as unknown as [FlyerChannel, ...FlyerChannel[]]).optional().describe('Channel: print, poster, whatsapp, instagram, facebook, tiktok or linkedin. Drives bleed, safe zones, type sizes and thumbnail tests.'),
+      density: z.enum(FLYER_DENSITIES as unknown as [FlyerDensity, ...FlyerDensity[]]).optional().describe('Density: minimal, standard or dense. Density is a price signal set by market level and layer; dense only with a strict grid.'),
       market_level: z.enum(FLYER_MARKET_LEVELS as unknown as [FlyerMarketLevel, ...FlyerMarketLevel[]]).optional().describe('Market level: mass_promo, premium, luxury, youth_street or corporate. Drives price treatment, whitespace and urgency.'),
       region: z.string().max(80).optional().describe('Region for local/international codes, e.g. Haiti, Caribbean, West Africa, Latin America, Middle East, South Asia, Europe, Japan.'),
       country: z.string().max(80).optional().describe('Country when it changes language, payment, platform or trust proof.'),
@@ -122,10 +125,20 @@ export function buildMcpServer(rt: Runtime) {
       platform: z.string().max(60).optional().describe('Distribution platform, e.g. whatsapp, instagram, facebook, tiktok_shop, shopee, print, poster.'),
       payment: z.string().max(80).optional().describe('Confirmed payment/trust route only, e.g. MonCash, Pix, UPI, COD, card, cash. Never invent it.'),
       cultural_moment: z.string().max(80).optional().describe('Precise cultural moment when relevant, e.g. Ramadan, Diwali, Eid, patron feast, carnival. Never use religious symbols as decoration.'),
+      script: z.string().max(20).optional().describe('Script code, e.g. Latn, Arab, Deva, Beng, Taml, Thai, Jpan, Kore, Hans, Hant. Non-Latin script needs a covering font and verified text; never pseudo-script.'),
+      layer: z.enum(CONTEXT_LAYERS as unknown as [ContextLayer, ...ContextLayer[]]).optional().describe('Context layer: brand, commerce, event, institutional or editorial. Layer and market level decide density, not region.'),
+      proof_type: z.enum(PROOF_TYPES as unknown as [ProofType, ...ProofType[]]).optional().describe('Expected proof: face_person, real_product_photo, before_after, testimonial, licence_number, till_number, qr_payment, celebrity, creator_ugc, spec_sheet or seasonal_word. Only real, supplied proof.'),
+      price_treatment: z.enum(PRICE_TREATMENTS as unknown as [PriceTreatment, ...PriceTreatment[]]).optional().describe('Price treatment: hero, secondary, discreet, on_request, installment_first or crossed_reference.'),
+      poster_type: z.enum(POSTER_TYPES as unknown as [PosterType, ...PosterType[]]).optional().describe('Poster blueprint: cinema, concert, festival, theatre_danse, exposition, politique_social, sport, rue_wheatpaste, info_publique or typographique.'),
+      tradition: z.enum(POSTER_TRADITIONS as unknown as [PosterTradition, ...PosterTradition[]]).optional().describe('Poster tradition as a system, never a design to copy: suisse, bauhaus, neerlandais, francais_monumental, polonais_metaphore, japonais_signe, japonais_pop, cubain_serigraphie, vernaculaire_peint, coreen_hangul, systeme_olympique or montage_bollywood_thai.'),
+      viewing_distance_m: z.number().positive().max(100).optional().describe('Poster L1 viewing distance in metres. Cap height about 0.83 cm per metre; word budget shrinks as distance grows.'),
+      scan_distance_m: z.number().positive().max(100).optional().describe('Poster QR scan distance in metres. QR width at least scan distance divided by 10, plus quiet zone, label and text alternative.'),
+      intent: z.enum(CAROUSEL_INTENTS as unknown as [CarouselIntent, ...CarouselIntent[]]).optional().describe('Carousel intent: educational, storytelling, before_after, real_estate, beauty, restaurant, saas_b2b, coaching, local_commerce, comparison or event.'),
+      slide_count: z.number().int().min(2).max(35).optional().describe('Planned carousel slide count. Count follows ideas and proofs, not the platform limit.'),
     },
     annotations: { readOnlyHint: true },
-  }, async ({ format, kind, niche, objective, channel, density, market_level, region, country, city, language, direction, platform, payment, cultural_moment }) => ({
-    content: [{ type: 'text', text: guidelinesFor(format, kind, niche, { objective, channel, density, market_level, region, country, city, language, direction, platform, payment, cultural_moment }) }],
+  }, async ({ format, kind, niche, objective, channel, density, market_level, region, country, city, language, direction, platform, payment, cultural_moment, script, layer, proof_type, price_treatment, poster_type, tradition, viewing_distance_m, scan_distance_m, intent, slide_count }) => ({
+    content: [{ type: 'text', text: guidelinesFor(format, kind, niche, { objective, channel, density, market_level, region, country, city, language, direction, platform, payment, cultural_moment, script, layer, proof_type, price_treatment, poster_type, tradition, viewing_distance_m, scan_distance_m, intent, slide_count }) }],
   }));
 
   server.registerTool('get_skill_rules', {

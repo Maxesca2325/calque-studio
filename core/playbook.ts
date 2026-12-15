@@ -129,7 +129,7 @@ export const KIND_PLAYBOOKS: Record<string, string> = {
 - CTA (WhatsApp) above y 1560, never at y > 1650.
 - Five blueprints: SR-1 cover (full-height photo with dark gradientFade or colour studio, centred cut-out, 2-3 line title in y 460-1440); SR-2 promo/new arrivals (two-tone title at y ≥ 260, hero or welded cluster of 2-4 products, CTA pill at y 1440-1550); SR-3 editorial/event (giant condensed title behind the portrait, minimal date/place block in the lower safe zone); SR-4 interactive/behind the scenes (sharp or blurred photo, one contrast card, a calm zone left for native stickers); SR-5 WhatsApp Business status (3 masses: logo + short promise on top, product in the centre, price/city/contact pill just above y 1560).
 - Export png scale 2.`,
-  carousel: `## Carousels (Instagram/TikTok 1080x1350, LinkedIn 1080x1080)
+  carousel: `## Carousels (Instagram/LinkedIn 1080x1350, TikTok 1080x1920)
 - Lock the design system before slide 1 and keep it on 100% of slides: same format, palette (1 background + 1 ink + 1 accent), 1-2 fonts with the same size per level (title, body, tag, number), same margins (≥ 72 px) and same fixed frame (brand top-left, counter top-right, discreet swipe arrow bottom-right with lucide:arrow-right or mdi:arrow-right).
 - Counter without slash (Max's rule): "01 of 06", not "01/06".
 - 1 slide = 1 idea. Cover: 4-8 words, 60-118 px, no paragraph, one strong photo (no collage), promise without the answer. Inner slides: title 40-72 px + 20-35 words of body at 28-38 px (line height 1.35-1.45) + one visual anchor (big step number, cut-out photo, comparison card, icon). Labels/counters 20-26 px. Under 28 px is unreadable on mobile: cut text rather than shrink it. Last slide: very airy, one clear action (save, share, comment, WhatsApp) + brand signature.
@@ -164,7 +164,7 @@ export const KIND_BY_FORMAT: Record<string, string> = {
   flyer_a5: 'flyer',
   flyer_a4: 'flyer',
   whatsapp_status: 'story',
-  poster: 'flyer',
+  poster: 'poster',
   pinterest_pin: 'flyer',
   instagram_post: 'flyer',
   instagram_portrait: 'flyer',

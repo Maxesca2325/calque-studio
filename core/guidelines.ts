@@ -3,6 +3,20 @@ import { NICHES, GLOBAL_REFERENCES, getNiche, nicheCard } from './niches';
 import { ANTI_SLOP_GUIDE } from './antislop';
 import { SKILL_TITLES } from './skillRules';
 import { flyerContextFor, type FlyerContextOptions } from './flyerPlaybook';
+import { posterContextFor, type PosterContextOptions } from './posterPlaybook';
+import { carouselContextFor, type CarouselContextOptions } from './carouselPlaybook';
+
+/** All context filters accepted by get_design_guidelines (flyer, poster, carousel, regional). */
+export type DesignContextOptions = FlyerContextOptions & PosterContextOptions & CarouselContextOptions;
+
+/** Normalise kind aliases: affiche/poster are the poster playbook, old kinds unchanged. */
+export function normaliseKind(kind?: string): string | undefined {
+  if (!kind) return undefined;
+  const k = kind.toLowerCase();
+  if (k === 'affiche' || k === 'poster') return 'poster';
+  if (k === 'carrousel') return 'carousel';
+  return k;
+}
 /** Rules sent to agents (MCP server instructions + get_design_guidelines). */
 export const DESIGN_GUIDELINES = `# Calque — how to produce professional designs
 
@@ -105,7 +119,7 @@ export const DESIGN_RULES_SUMMARY = `# Calque: design rules (great designers + M
 13. Workflow: create_project, one batch_mutate_layers, render_preview (pass 1: issues + look), fix, render_preview again (pass 2+) until clean, no change after the last preview, export.
 14. Errors block export_design. Fix or justify every warning. Full rules for your job: get_design_guidelines(format, kind).
 15. Max's 8 Stak skills, word for word (every rule, matrix and audit checklist): get_skill_rules('art_director') always, plus get_skill_rules(<kind>). 100% native Calque layers, never an external flat image generator.
-16. Flyers/posters: before layout, call get_design_guidelines(kind="flyer", objective, niche, channel, density, market_level, region/country, language/direction, platform, payment) and read the Flyer Playbook it returns. The context lives in Stak; no external skill and no integrated AI are needed.
+16. Flyers, posters/affiches and carousels: before layout, call get_design_guidelines with kind="flyer", kind="poster" (alias "affiche") or kind="carousel", plus objective/intent/poster_type/tradition, niche, channel, density, market_level, region/country/city, language/script/direction, platform, payment, cultural_moment, layer, proof_type, price_treatment (and viewing/scan distance for posters, slide_count for carousels), and read the playbook it returns. A region is not a style: payment, trust, script and platform codes live in Stak; no external skill and no integrated AI are needed.
 `;
 
 /** Judgement rules that code cannot measure (get_design_guidelines). */
@@ -141,8 +155,8 @@ export const FORMAT_GUIDELINES: Record<string, string> = {
   instagram_portrait: 'The message fits in one sentence. Keep the key content inside the 3:4 crop of the profile grid.',
   linkedin_post: 'The message fits in one sentence. Sober, flush-left layout; one figure or one claim.',
   x_post: 'The message fits in one sentence. Timeline previews center-crop: keep it central.',
-  carousel: 'Slide 1 is the hook, the last slide the call to action. Same margins, fonts and title position on every slide.',
-  poster: 'Readable from 3 metres: title, date, place. Practical info grouped at the bottom with icons. One main offer.',
+  carousel: 'Slide 1 hook 4-10 words, slide 2 payoff, one idea per slide at most about 35 words, recap/checklist, one CTA. Instagram/LinkedIn 1080x1350, TikTok 1080x1920 with interface safe zones. Same grid, numbering and handle, no decorative bars or bullet separators.',
+  poster: 'Three readings: L1 one winner at distance, L2 weekday/date/venue/city, L3 detail close. Cap height about 0.83 cm per metre of viewing distance, QR width at least scan distance divided by 10, print bleed and safe zones, billing block locked for cinema.',
   whatsapp_status: 'Seen full screen for a few seconds: one offer, a big title, the contact clearly visible above the reply field (bottom 220 px hidden). Text in y 200-1700.',
   flyer_a4: 'Same rules as the A5 flyer at A4 size (2480x3508, 300 dpi). Export with export_design format pdf for the printer (bleed and crop marks).',
   flyer_a5: 'One main offer. Practical info grouped at the bottom with icons. Print: background to the edge of the canvas, photos at 300 dpi, strokes at least 2 px.',
@@ -152,8 +166,8 @@ export const FORMAT_GUIDELINES: Record<string, string> = {
 };
 
 /** Full guidelines for get_design_guidelines, optionally narrowed to one format, one kind of job, one niche and flyer context filters. */
-export function guidelinesFor(format?: string, kind?: string, nicheId?: string, flyer?: FlyerContextOptions): string {
-  const k = kind ?? (format ? KIND_BY_FORMAT[format] : undefined);
+export function guidelinesFor(format?: string, kind?: string, nicheId?: string, flyer?: DesignContextOptions): string {
+  const k = normaliseKind(kind ?? (format ? KIND_BY_FORMAT[format] : undefined));
   const niche = getNiche(nicheId);
   const parts = [DESIGN_GUIDELINES, DESIGN_PRINCIPLES, AGENCY_RULES, GLOBAL_REFERENCES];
   if (niche) parts.push(nicheCard(niche));
@@ -161,12 +175,16 @@ export function guidelinesFor(format?: string, kind?: string, nicheId?: string, 
     parts.push(NICHE_MATRIX);
     parts.push(`## Niche cards (pass niche to get_design_guidelines and render_preview)\n${NICHES.map((n) => `- ${n.id}: ${n.label}`).join('\n')}\n`);
   }
-  if (k !== 'logo' && (!k || ['flyer', 'ad', 'story'].includes(k))) parts.push(BLUEPRINTS);
+  if (k !== 'logo' && (!k || ['flyer', 'poster', 'ad', 'story'].includes(k))) parts.push(BLUEPRINTS);
   if (k && KIND_PLAYBOOKS[k]) parts.push(KIND_PLAYBOOKS[k]);
   else if (!k) parts.push(...Object.values(KIND_PLAYBOOKS));
   if (k === 'flyer') parts.push(flyerContextFor(flyer));
+  else if (k === 'poster') parts.push(posterContextFor(flyer));
+  else if (k === 'carousel') parts.push(carouselContextFor(flyer));
+  else if (!k) parts.push('## Worldwide playbooks (pass kind for the full filtered context)\n- kind="flyer": objective, channel, density, market_level, regional payment/trust, RTL/script, 2/3/5 second thumbnail test.\n- kind="poster" or kind="affiche": poster_type, tradition, viewing_distance_m, scan_distance_m, three reading levels, series fixed/variable layers, billing block.\n- kind="carousel": intent, platform, slide_count, hook and slide-2 payoff, save versus share, seamless seams, WhatsApp forwarding autonomy.\nShared regional filters for all three: region, country, city, language, script, direction, platform, payment, cultural_moment, layer, proof_type, price_treatment. A region is not a style; never invent phone, QR, reviews or prices.\n');
   parts.push(ANTI_SLOP_GUIDE);
-  const skills = ['art_director', ...(k && k in SKILL_TITLES ? [k] : [])];
+  const skillKind = k === 'poster' ? 'flyer' : k;
+  const skills = ['art_director', ...(skillKind && skillKind in SKILL_TITLES ? [skillKind] : [])];
   parts.push(`## Max's full Stak skills\nThe full text of each skill (every rule, the complete matrix, the audit checklists) is served word for word by get_skill_rules. For this job read: ${skills.map((s) => `get_skill_rules("${s}")`).join(' and ')}. Skills: ${Object.entries(SKILL_TITLES).map(([id, t]) => `${id} (${t})`).join('; ')}.\n`);
   if (format && FORMAT_GUIDELINES[format]) parts.push(`## Format: ${format}\n${FORMAT_GUIDELINES[format]}\n`);
   else if (!format) parts.push(`## Per format\n${Object.entries(FORMAT_GUIDELINES).map(([f, v]) => `- ${f}: ${v}`).join('\n')}\n`);

@@ -8,6 +8,7 @@
  * international design traditions, regional markets and print/digital specs.
  * They are decision rules, not designs to copy.
  */
+import { regionalContextFor, type RegionalContextOptions } from './regionalCodes';
 
 export const FLYER_OBJECTIVES = [
   'promo',
@@ -22,7 +23,7 @@ export const FLYER_OBJECTIVES = [
   'real_estate',
 ] as const;
 
-export const FLYER_CHANNELS = ['print', 'poster', 'whatsapp', 'instagram', 'facebook'] as const;
+export const FLYER_CHANNELS = ['print', 'poster', 'whatsapp', 'instagram', 'facebook', 'tiktok', 'linkedin'] as const;
 export const FLYER_DENSITIES = ['minimal', 'standard', 'dense'] as const;
 export const FLYER_MARKET_LEVELS = ['mass_promo', 'premium', 'luxury', 'youth_street', 'corporate'] as const;
 export const FLYER_DIRECTIONS = ['ltr', 'rtl'] as const;
@@ -33,19 +34,12 @@ export type FlyerDensity = (typeof FLYER_DENSITIES)[number];
 export type FlyerMarketLevel = (typeof FLYER_MARKET_LEVELS)[number];
 export type FlyerDirection = (typeof FLYER_DIRECTIONS)[number];
 
-export interface FlyerContextOptions {
+export interface FlyerContextOptions extends RegionalContextOptions {
   objective?: FlyerObjective;
   channel?: FlyerChannel;
   density?: FlyerDensity;
   market_level?: FlyerMarketLevel;
-  region?: string;
-  country?: string;
-  city?: string;
-  language?: string;
   direction?: FlyerDirection;
-  platform?: string;
-  payment?: string;
-  cultural_moment?: string;
 }
 
 const OBJECTIVE_PLAYBOOKS: Record<FlyerObjective, string> = {
@@ -158,6 +152,12 @@ const CHANNEL_RULES: Record<FlyerChannel, string> = {
 - Use 4:5 for a portrait flyer. Central content must survive side and placement crops.
 - Fewer words, stronger image, contact impossible to miss. Do not put essential text in extreme bottom or side edges.
 - For very small placements, simplify: hook and hero image only, practical details at full size.`,
+  tiktok: `### Channel: tiktok
+- Photo or cover canvas 1080x1920. Interface is aggressive: leave 150-200 px top, 300-480 px bottom for caption, 120-150 px right for the button rail; essential text inside x 72-930, y 220-1420, never below y 1600.
+- Hook 3-8 words, one proof image, price/date/contact above the caption zone. Test with the real account name and caption. Shop formats name the official shop, live time, voucher and delivery only when confirmed.`,
+  linkedin: `### Channel: linkedin
+- Organic document or portrait flyer 1080x1350, margins 80-100 px, body at least 36 px, titles at least 60 px on a 1080-wide canvas.
+- Sober flush-left grid, one figure or one claim, proof before decoration. The file travels as a downloadable document: business name, handle and date/source on the visual, no internal data, proofread before publishing.`,
 };
 
 const DENSITY_RULES: Record<FlyerDensity, string> = {
@@ -197,6 +197,19 @@ A flyer is not a poster with more text. It is one offer, one audience, one actio
 - Reject average AI defaults: purple-blue gradient, identical cards, centred hero without niche reason, decorative icons, nested boxes, repeated hairlines, bullet separators, free stars, emoji icons, hollow copy, default font without justification.
 - Reference judgement, never copying: Swiss event poster for grid discipline; street-food promo for appetite and price near dish; luxury property for silence and scale; tech showroom for cold precision and clustered cut-outs; konpa night poster for condensed rhythm with date/place band; café editorial for craft and calm; market promo for energy, local voice and exact client wording.`;
 
+
+const DEEPER_WORLDWIDE = `## Worldwide flyer discipline: thumbnail, density, channel, mandatory facts
+- The 2/3/5 second test decides before taste: 2 seconds street or poster, one idea understood; 3 seconds hand flyer or phone thumbnail, what plus when/where plus what to do; 5 seconds WhatsApp or feed in Haiti, Africa and diaspora markets, event or offer name plus date/time plus desire at thumbnail size. If the title is not readable at 25 percent of final size, the flyer fails however beautiful full screen. Check 360, 220 and 168 px wide for social: hook, image and price/date survive at 360, hook and image survive at 220.
+- Three levels, never four equal levels: L1 focal 40-65 percent of surface or title at least 2.2 times L2; L2 proof or benefit 20-35 percent; L3 action and practical facts 10-20 percent in a stable end-of-reading zone. Grid before decoration: every element on a column, row or margin; an off-grid element must be the assumed L1 gesture, not an accident. Empty space is active, especially in the Japanese ma sense: one expressive gesture inside a rigorous system.
+- Density is a price signal, set by market level before composition: mass_promo high but hierarchised density, 10-25 percent empty, at most 9 blocks, title at most 6 words, price L1, at most 2 functional badges; premium medium-low, 30-50 percent empty, at most 7 blocks, price calm L2, at most 1 badge; luxury very low, 50-70 percent empty, at most 5 blocks, price discreet L3 or absent, zero badges; youth_street medium with typographic energy, 15-35 percent empty, title at most 6 words with repetition allowed, at most 1 date/drop badge; corporate medium structured, 35-55 percent empty, title up to 10 words when the benefit is clear, fees or rates visible when decision-changing. Moving upmarket means removing elements, not adding effects; moving to promo means enlarging price or benefit, not adding five badges. Luxury with a red price sticker is an error; mass promo with over 45 percent empty and no L1 price is an invisible promo.
+- Channel before composition, never stretch one format into another: print Europe, francophone Africa and much of Asia A5/A4/A3/DL with 3 mm bleed, 5 mm safe, 300 dpi, CMYK; print USA/Canada and US diaspora Half Letter, Letter, Tabloid with 0.125 inch bleed and 0.25 inch safe; WhatsApp status and stories 1080x1920 with key facts in the centre; feed portrait 1080x1350 as the thumbnail and WhatsApp-sharing compromise; square 1080x1080 only when reuse forces it; menu and price list A4 or Letter recto-verso where table legibility beats poster effect. Multi-format means recompose with the same L1, palette and type, hierarchy recalculated: a cropped WhatsApp status in feed and an A4 unreadable on a phone are the two classic failures.
+- Mandatory facts by niche, without which the flyer does not convert: retail promo real before/after price or percentage, dates, shop or place, conditions; restaurant dish name, cuisine, hero dish prices, hours, address, order route; beauty service, entry price, place, WhatsApp booking, duration, honest same-light before/after; tech exact model, three key specs maximum, price, warranty, place; real estate price or rent, beds/baths/surface, neighbourhood, visit route, agent contact; event weekday, date, time, venue, city, ticket price or entry route, line-up, age limit when required; training programme or skill, duration, dates, price or financing, place or online, registration; recruitment exact job, place, contract type, salary or range when possible, how to apply, deadline; local service zone served, hours or urgency, entry price or quote route, WhatsApp; health precise service, practitioner or establishment, place, booking, hours, coverage only when true; church or community theme, speaker or face, weekday, time, place, free entry or price, language of service; sport date, time, venue or subscription price, level, registration; fashion collection or drop, date, price or range, place or link, sizes when promo; luxury house, piece or collection name, discreet place or link; SaaS/fintech who it is for, proven benefit figure, price or trial, CTA, real trust proof. Transversal: sell now means price in L1/L2 plus deadline and place; bring people means weekday, date, time and place in one inseparable block; make them call means phone/WhatsApp in strong L2/L3 grouped by country pairs or triplets, never script or vertical; build trust means verifiable proof over superlative; create desire means price and conditions leave L1 for discreet L3 or the link.
+- Type hard rules: at most 2 families, 3 useful weights, 4 main sizes on a simple flyer; title 3-7 words mass/event, up to 10 corporate/training; essential print body never under 8 pt, 9-11 pt comfortable, legal mentions checked locally; title line height 0.95-1.08, Latin body 1.25-1.5, Arabic 1.5-2.0, Vietnamese and Thai diacritic and loop height never clipped; spaced caps only for Latin premium/corporate labels, never as a reflex on Arabic where letter-spacing breaks ligatures and there is no case; price, date and phone digits tabular when possible, never deformed, never script. Colour by role with contrast at least 4.5:1 body and 3:1 very large title, measured on real pixels, never white text on the lightest photo zone without a verified veil or calm zone; neon RGB accents dull in CMYK, soft-proof print accents.
+- Regional payment and trust close the sale: name the confirmed local route (MonCash/NatCash, M-Pesa till, Pix, OXXO, UPI, COD, PromptPay, GCash, MoMo, card, cash) with delivery zone, pickup and return only when supplied. Instagram discovers, WhatsApp closes in many markets: catalogue flyers need real photo, price, size or material, delivery, return and country payment. Never invent phone, till, QR payload, reviews, prices, guarantees or payment.
+- RTL and script rules: RTL is a redesign, start alignment right, order mirrored, CTA at the end of RTL reading, arrows mirrored, logos and photos never mirrored, phone/URL/price digits isolated LTR, Arabic letter-spacing zero, line height 1.5-2.0, Arabic punctuation when required, balanced bilingual hierarchy where bilingual is the code. Any non-Latin script needs a covering font, correct shaping and native proofreading or client text; pseudo-script is blocked. Keep the client exact wording, especially Haitian Creole; separate language versions by audience instead of stacking everything, except Gulf, Maghreb and diaspora bilingual codes.
+- Anti-AI tics, Stak rule over every trend: no decorative bars or filets, no bullet separators, no stacked generic badges, no default violet-blue gradient, no functionless round icon rows, no invented unreadable text, no generic stock when the real product, place or face exists, no nested cards and shadows everywhere, no cheap gold gradient for luxury (luxury is empty space, material, typography), no ethnic or religious motif as decoration, no mixing Japan/Korea/China or generic Africa/Latino tropes, no cold minimalism for a popular celebration and no screaming polychromy for luxury or corporate health.
+- Linter guidance: blocking when one L1 does not dominate, essential text sits in print safe margin or 9:16 interface zones, title fails the 25 percent thumbnail test, essential body under 8 pt print or 28 px on 1080-wide mobile, contrast under threshold on the actual photo zone, text deformed, glyphs missing or clipped, script unverified, mandatory niche facts missing, price without currency/unit/conditions, event date without weekday, contact under 1.4 times body size for services, QR under 20 mm print or without quiet zone and text alternative, print without bleed or under-resolution images, RTL start alignment wrong, Arabic letter-spacing non-zero, phone or price digit order inverted. Warnings: block count or title words over market-level budget, empty space against market level, grid alignment drift, more than 2 families or 4 sizes, neon accent not reproducible in CMYK, badges or colours over level budget, unproven superlative or guarantee.`;
+
 const LOCAL_INTERNATIONAL = `## Local and international codes
 Local context makes the flyer trusted and actionable. International context makes it credible across markets, premium levels and cultures.
 - Haiti/Caribbean/Africa local strength is not random colour: fast visibility, effortless understanding, proof the offer is real, immediate contact. Prepare separate feed 1080x1350, WhatsApp Status 1080x1920 and A4 print formats when needed.
@@ -220,22 +233,6 @@ Before export, answer yes to every line:
 If one line fails, fix the design or the context. Do not export and hope.
 Sources checked 2026-12-15 include Vignelli, Tschichold, Cooper Hewitt Swiss Style, Saul Bass, Paul Rand, W3C WCAG, OneCraft flyer/price-placement research, sector flyer guides, Haiti WhatsApp event-flyer guidance, tap-tap and West African sign/catalogue references, DENSO WAVE QR guidance, print artwork guidance and Meta/WhatsApp/Instagram format guidance.`;
 
-function selectedContext(options: FlyerContextOptions): string {
-  const facts = [
-    options.region && `region=${options.region}`,
-    options.country && `country=${options.country}`,
-    options.city && `city=${options.city}`,
-    options.language && `language=${options.language}`,
-    options.direction && `direction=${options.direction}`,
-    options.platform && `platform=${options.platform}`,
-    options.payment && `payment=${options.payment}`,
-    options.cultural_moment && `cultural_moment=${options.cultural_moment}`,
-  ].filter(Boolean);
-  if (!facts.length) return '';
-  return `## Selected flyer context
-${facts.join(', ')}.
-Apply these facts literally: language and direction drive reading order and alignment; platform drives safe zones and action; payment, delivery, return and trust proof appear only when supplied or confirmed for that market; cultural moment must be precise and respectful, never a decorative stereotype.`;
-}
 
 /**
  * Flyer context for get_design_guidelines(kind="flyer").
@@ -255,8 +252,6 @@ Pass objective to get_design_guidelines for the full playbook of one job: ${FLYE
   else parts.push(`## Density index\nPass density: ${FLYER_DENSITIES.join(', ')}. Low density by default; dense only with strict grid.`);
   if (options.market_level) parts.push(MARKET_RULES[options.market_level]);
   else parts.push(`## Market level index\nPass market_level: ${FLYER_MARKET_LEVELS.join(', ')}. Market level decides price treatment, density, whitespace and urgency.`);
-  const selected = selectedContext(options);
-  if (selected) parts.push(selected);
-  parts.push(LOCAL_INTERNATIONAL, CHECKLIST);
+  parts.push(DEEPER_WORLDWIDE, LOCAL_INTERNATIONAL, regionalContextFor(options), CHECKLIST);
   return parts.join('\n\n');
 }
