@@ -20,6 +20,12 @@ export const FONT_CLASS: Record<string, FontClass> = {
   Caveat: 'script', Lobster: 'script', Pacifico: 'script', 'Sedgwick Ave Display': 'script',
 };
 
+/** Fonts that can set Arabic/RTL titles. A Latin serif expectation must not override these. */
+export const ARABIC_FONTS = new Set([
+  'Cairo', 'Amiri', 'Noto Kufi Arabic', 'Noto Naskh Arabic', 'IBM Plex Sans Arabic', 'Rubik',
+]);
+export const isArabicFont = (family: string) => ARABIC_FONTS.has(family);
+
 export interface Reference { name: string; origin: string; url: string; lesson: string }
 
 export interface Niche {

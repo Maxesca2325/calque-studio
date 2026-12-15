@@ -12,7 +12,7 @@ import type { CanvasPreset, Rect } from './presets';
 import { paintColors, parseColor, type RGBA } from './color';
 import { layerBounds } from './geometry';
 import type { Issue } from './lint';
-import { FONT_CLASS, type Niche } from './niches';
+import { FONT_CLASS, isArabicFont, type Niche } from './niches';
 
 type FlatLayer = Exclude<Layer, { type: 'group' }>;
 
@@ -66,7 +66,10 @@ const isStrong = (c: RGBA) => {
 };
 const hueDist = (a: number, b: number) => { const d = Math.abs(a - b) % 360; return d > 180 ? 360 - d : d; };
 
+const CASELESS_SCRIPT = /[\u0590-\u05FF\u0600-\u06FF\u0750-\u077F\u08A0-\u08FF\uFB1D-\uFDFF\uFE70-\uFEFF]/u;
+const hasCaselessScript = (l: TextLayer) => CASELESS_SCRIPT.test(l.spans?.length ? l.spans.map((x) => x.text).join('') : l.text);
 const isCaps = (l: TextLayer) => {
+  if (hasCaselessScript(l)) return false;
   if (l.textTransform === 'uppercase') return true;
   const letters = l.text.replace(/[^\p{L}]/gu, '');
   return letters.length >= 2 && letters === letters.toUpperCase() && letters !== letters.toLowerCase();
@@ -550,11 +553,12 @@ export function designRules(
     const title = [...texts].sort((a, b) => size(b) - size(a))[0];
     if (title && e.titleClasses) {
       const cls = FONT_CLASS[title.fontFamily];
-      if (cls && !e.titleClasses.includes(cls)) issues.push({ severity: 'warning', code: 'niche_title_font', layerId: title.id,
+      const rtlTitle = hasCaselessScript(title) || isArabicFont(title.fontFamily);
+      if (cls && !rtlTitle && !e.titleClasses.includes(cls)) issues.push({ severity: 'warning', code: 'niche_title_font', layerId: title.id,
         message: `Titre en ${title.fontFamily} (${cls}) : pour la niche ${niche.label}, prends une police ${e.titleClasses.join(' ou ')} (voir get_design_guidelines niche="${niche.id}").` });
     }
     const styleName = niche.activeStyle ? ` (style « ${niche.activeStyle.name} »)` : '';
-    if (title && e.titleCase && size(title) >= 40) {
+    if (title && e.titleCase && size(title) >= 40 && !hasCaselessScript(title)) {
       const caps = isCaps(title);
       if (e.titleCase === 'caps' && !caps) issues.push({ severity: 'warning', code: 'niche_title_case', layerId: title.id,
         message: `Titre en casse mixte : ${niche.label}${styleName} se compose en capitales (affiche de combat, matchday, gig poster). Mets textTransform "uppercase" et une police condensée.` });

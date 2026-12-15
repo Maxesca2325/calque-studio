@@ -302,10 +302,12 @@ export function antiSlop(
   }
 
   {
-    const words = all.split(/\s+/).filter((w) => /\p{L}{2,}/u.test(w));
-    const caps = words.filter((w) => { const s = w.replace(/[^\p{L}]/gu, ''); return s.length >= 2 && s === s.toUpperCase(); });
-    const capsLayers = texts.filter((t) => t.textTransform === 'uppercase').length;
-    const share = words.length ? (caps.length + capsLayers * 0) / words.length : 0;
+    // Only cased scripts can shout. Arabic, Hebrew and other caseless scripts are ignored here:
+    // their letters are unchanged by toUpperCase(), which used to count every word as capitals.
+    const casedLetters = (w: string) => [...w.replace(/[^\p{L}]/gu, '')].filter((ch) => ch.toUpperCase() !== ch.toLowerCase());
+    const words = all.split(/\s+/).filter((w) => casedLetters(w).length >= 2);
+    const caps = words.filter((w) => casedLetters(w).every((ch) => ch === ch.toUpperCase()));
+    const share = words.length ? caps.length / words.length : 0;
     if (words.length >= 12 && share > 0.6) issues.push({ severity: 'hint', code: 'slop_caps_overuse',
       message: `${Math.round(share * 100)} % des mots en capitales : tout crier n'est plus de la hiérarchie. Capitales pour le titre court et les labels, casse normale ailleurs.` });
   }
@@ -380,7 +382,7 @@ Visual (measured):
 Text (measured):
 - slop_headline_period: no full stop at the end of a headline, kicker, button or short label (Helmut Krone's 1958 DDB trademark, now an inherited habit; Gregory Schmidt, "Full stops on Apple ads"). Running sentences keep their period.
 - slop_separator: no "•", "·" or "|" (or " / ") between two labels ("NEW YORK • CHICAGO"). Separate with space, a line break, or write it as a phrase ("New York & Chicago").
-- slop_long_dash: no long dash in any text. slop_exclamation: 1 exclamation mark at most on the whole visual. slop_caps_overuse: more than 60% of words in capitals.
+- slop_long_dash: no long dash in any text. slop_exclamation: 1 exclamation mark at most on the whole visual. slop_caps_overuse: more than 60% of cased-script words in capitals (caseless scripts such as Arabic are ignored).
 - slop_hollow_copy: inflated or empty formulas (révolutionnaire, boostez, élevez votre, sans effort, de pointe, tout-en-un, partenaire de confiance, joue un rôle clé, témoigne de, plongez dans, dans un monde où, non seulement… mais, ce n'est pas X c'est Y, Build faster, Get started, Learn more). Replace with a concrete fact from the brief.
 - slop_placeholder (error): Lorem ipsum, "votre texte ici", [brackets], XXX left visible. A field the client fills in later (price, date, phone you must not invent) is a text layer with fillIn: true: its marker ([Prix], "Jusqu'au [date]") is allowed and render_preview lists it as fill_in_zone (hint). slop_redundant: a subtitle that repeats more than 40% of the title's words.
 - ai_tics (already): decorative bars, more than one "•", "✦", system emoji.

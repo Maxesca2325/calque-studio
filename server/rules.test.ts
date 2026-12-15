@@ -250,3 +250,29 @@ test('two flush-left texts of different lengths are not "almost centred"', async
   ]).doc;
   assert.ok(!(await codes(doc)).includes('warning:near_alignment'), (await codes(doc)).join());
 });
+
+test('RTL Arabic: cafe style accepts Cairo and caps checks ignore caseless script', async () => {
+  const arabic = 'افتتاح مقهى جديد في المدينة مع قهوة مختصة وحلويات طازجة كل يوم مرحبا بكم جميعا';
+  const doc = applyOps(blank('instagram_portrait', 1080, 1350, '#F4EDE3'), [
+    text('title', 220, 140, 760, 220, 96, { text: 'افتتاح المقهى', align: 'right', fontFamily: 'Cairo', fontWeight: 800 }),
+    text('body', 220, 420, 760, 260, 42, { text: arabic, align: 'right', fontFamily: 'Cairo', fontWeight: 400, lineHeight: 1.4 }),
+  ]).doc;
+  const c = (await analyze(doc, 'cafe_bakery', 'warm_editorial')).issues.map((i) => i.code);
+  assert.ok(!c.includes('niche_title_font'), c.join());
+  assert.ok(!c.includes('niche_title_case'), c.join());
+  assert.ok(!c.includes('slop_caps_overuse'), c.join());
+});
+
+test('hidden text: later opaque shape or photo covering words is reported', async () => {
+  const coveredByShape = applyOps(blank('instagram_post', 1080, 1080, '#f6f8fc'), [
+    text('title', 96, 120, 700, 160, 120, { text: 'Grande promo', align: 'left', fontFamily: 'Montserrat' }),
+    { op: 'add', layer: { type: 'shape', id: 'cover', shape: 'rect', x: 80, y: 100, width: 760, height: 220, fill: { type: 'solid', color: '#111111' } } },
+  ]).doc;
+  assert.ok((await codes(coveredByShape)).includes('error:text_covered'));
+
+  const partlyCovered = applyOps(blank('instagram_post', 1080, 1080, '#f6f8fc'), [
+    text('title', 96, 120, 700, 160, 120, { text: 'Grande promo', align: 'left', fontFamily: 'Montserrat' }),
+    { op: 'add', layer: { type: 'shape', id: 'dock', shape: 'rect', x: 80, y: 220, width: 760, height: 120, fill: { type: 'solid', color: '#111111' } } },
+  ]).doc;
+  assert.ok((await codes(partlyCovered)).includes('warning:text_covered'));
+});

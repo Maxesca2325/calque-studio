@@ -184,6 +184,34 @@ export function lintDocument(doc: Document, deps: LintDeps): Issue[] {
     }
   }
 
+  // Hidden text: a later opaque photo or filled shape drawn over words. The luxury test missed this
+  // because text_over_subject only checks text on top of a cut-out, not a full photo moved in front.
+  // Conservative on purpose: normal blend, near-opaque, unrotated rectangle-like cover only.
+  const opaqueCover = (l: FlatLayer) => {
+    if (!l.visible || l.opacity < 0.95 || l.blendMode !== 'normal' || (l.rotation % 360) !== 0) return false;
+    if (l.type === 'image') return !l.originalSrc && !l.gradientFade && !l.paintMask && (!l.mask || l.mask === 'none');
+    if (l.type === 'shape') return l.shape !== 'line' && !!l.fill && paintColors(l.fill).every((c) => c.a >= 0.95);
+    return false;
+  };
+  for (const t of texts) {
+    const r = rects.get(t.id);
+    if (!r || area(r) <= 0) continue;
+    const ti = flat.indexOf(t);
+    let worst: { id: string; share: number } | null = null;
+    for (let i = ti + 1; i < flat.length; i++) {
+      const cover = flat[i];
+      if (!opaqueCover(cover)) continue;
+      const o = intersection(r, layerBounds(cover));
+      if (!o) continue;
+      const share = area(o) / area(r);
+      if (!worst || share > worst.share) worst = { id: cover.id, share };
+    }
+    if (worst && worst.share >= 0.35) {
+      issues.push({ severity: worst.share >= 0.9 ? 'error' : 'warning', code: 'text_covered', layerId: t.id,
+        message: `Le texte « ${t.id} » est recouvert à ${Math.round(worst.share * 100)} % par « ${worst.id} » posé devant lui : il est caché ou illisible. Remets le texte devant, déplace la photo/forme, ou réduis le recouvrement.` });
+    }
+  }
+
   // Vignelli: few typefaces. Spans count too. 3 families = warning, 4 or more = error.
   const families = new Set(texts.flatMap((t) => [t.fontFamily, ...(t.spans ?? []).map((s) => s.fontFamily).filter((f): f is string => !!f)]));
   if (families.size > 3) issues.push({ severity: 'error', code: 'too_many_fonts',
