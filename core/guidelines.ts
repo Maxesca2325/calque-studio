@@ -2,6 +2,7 @@ import { AGENCY_RULES, NICHE_MATRIX, BLUEPRINTS, KIND_PLAYBOOKS, KIND_BY_FORMAT 
 import { NICHES, GLOBAL_REFERENCES, getNiche, nicheCard } from './niches';
 import { ANTI_SLOP_GUIDE } from './antislop';
 import { SKILL_TITLES } from './skillRules';
+import { flyerContextFor, type FlyerContextOptions } from './flyerPlaybook';
 /** Rules sent to agents (MCP server instructions + get_design_guidelines). */
 export const DESIGN_GUIDELINES = `# Calque — how to produce professional designs
 
@@ -104,6 +105,7 @@ export const DESIGN_RULES_SUMMARY = `# Calque: design rules (great designers + M
 13. Workflow: create_project, one batch_mutate_layers, render_preview (pass 1: issues + look), fix, render_preview again (pass 2+) until clean, no change after the last preview, export.
 14. Errors block export_design. Fix or justify every warning. Full rules for your job: get_design_guidelines(format, kind).
 15. Max's 8 Stak skills, word for word (every rule, matrix and audit checklist): get_skill_rules('art_director') always, plus get_skill_rules(<kind>). 100% native Calque layers, never an external flat image generator.
+16. Flyers/posters: before layout, call get_design_guidelines(kind="flyer", objective, niche, channel, density, market_level, region/country, language/direction, platform, payment) and read the Flyer Playbook it returns. The context lives in Stak; no external skill and no integrated AI are needed.
 `;
 
 /** Judgement rules that code cannot measure (get_design_guidelines). */
@@ -149,8 +151,8 @@ export const FORMAT_GUIDELINES: Record<string, string> = {
   logo: 'Readable at 64 px. One simple shape, two colours at most. Must work in black and white.',
 };
 
-/** Full guidelines for get_design_guidelines, optionally narrowed to one format, one kind of job and one niche. */
-export function guidelinesFor(format?: string, kind?: string, nicheId?: string): string {
+/** Full guidelines for get_design_guidelines, optionally narrowed to one format, one kind of job, one niche and flyer context filters. */
+export function guidelinesFor(format?: string, kind?: string, nicheId?: string, flyer?: FlyerContextOptions): string {
   const k = kind ?? (format ? KIND_BY_FORMAT[format] : undefined);
   const niche = getNiche(nicheId);
   const parts = [DESIGN_GUIDELINES, DESIGN_PRINCIPLES, AGENCY_RULES, GLOBAL_REFERENCES];
@@ -162,6 +164,7 @@ export function guidelinesFor(format?: string, kind?: string, nicheId?: string):
   if (k !== 'logo' && (!k || ['flyer', 'ad', 'story'].includes(k))) parts.push(BLUEPRINTS);
   if (k && KIND_PLAYBOOKS[k]) parts.push(KIND_PLAYBOOKS[k]);
   else if (!k) parts.push(...Object.values(KIND_PLAYBOOKS));
+  if (k === 'flyer') parts.push(flyerContextFor(flyer));
   parts.push(ANTI_SLOP_GUIDE);
   const skills = ['art_director', ...(k && k in SKILL_TITLES ? [k] : [])];
   parts.push(`## Max's full Stak skills\nThe full text of each skill (every rule, the complete matrix, the audit checklists) is served word for word by get_skill_rules. For this job read: ${skills.map((s) => `get_skill_rules("${s}")`).join(' and ')}. Skills: ${Object.entries(SKILL_TITLES).map(([id, t]) => `${id} (${t})`).join('; ')}.\n`);

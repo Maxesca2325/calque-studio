@@ -606,6 +606,17 @@ test('design rules: instructions carry the summary, guidelines filter by format,
   const g = text(await c.callTool({ name: 'get_design_guidelines', arguments: { format: 'flyer_a5' } }));
   assert.match(g, /Principles of the great designers/);
   assert.match(g, /## Format: flyer_a5/);
+  assert.match(g, /Flyer Playbook: choose the job before the layout/);
+  const flyer = text(await c.callTool({ name: 'get_design_guidelines', arguments: {
+    kind: 'flyer', objective: 'event', channel: 'whatsapp', density: 'standard',
+    market_level: 'youth_street', region: 'Haiti', language: 'ht', direction: 'ltr',
+    platform: 'whatsapp', payment: 'MonCash',
+  } }));
+  assert.match(flyer, /Objective: event/);
+  assert.match(flyer, /Channel: whatsapp/);
+  assert.match(flyer, /Market level: youth_street/);
+  assert.match(flyer, /Local and international codes/);
+  assert.doesNotMatch(flyer, /Objective: menu/);
 
   const created = JSON.parse(text(await c.callTool({ name: 'create_project', arguments: { format: 'youtube_thumbnail', name: 'Gate' } })));
   const id = created.projectId;
