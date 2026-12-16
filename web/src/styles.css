@@ -118,6 +118,7 @@ button { cursor: pointer; }
 .owner-dashboard h2 { margin: 0 0 6px; color: var(--text); font-size: 20px; }
 .owner-dashboard h3 { color: var(--text); font-size: 15px; margin: 24px 0 12px; }
 .owner-dashboard-head p { margin: 0; max-width: 68ch; }
+.owner-page { max-width: 1180px; }
 .owner-dashboard-error { color: var(--danger); }
 .owner-dashboard-alert { color: var(--sel); font-weight: 650; }
 .owner-metrics-grid { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 12px; margin-top: 20px; }

@@ -45,3 +45,14 @@ test('migration is owner-only, server-only and aggregate-only', async () => {
   assert.doesNotMatch(sql, /select\s+email|google_email|context\s+from|doc\s+from|name\s+from/i);
   assert.match(sql, /count\(\*\)/);
 });
+
+test('dashboard is a separate unlisted owner page, never home or PIN protected', async () => {
+  const home = await readFile(new URL('../web/src/Home.tsx', import.meta.url), 'utf8');
+  const main = await readFile(new URL('../web/src/main.tsx', import.meta.url), 'utf8');
+  assert.doesNotMatch(home, /<OwnerDashboard(?:Page)?\s*\/>/);
+  assert.match(home, /export function OwnerDashboardPage/);
+  assert.match(home, /if \(!me\.owner\)/);
+  assert.doesNotMatch(home, /Code propriétaire|STAK_OWNER_DASHBOARD_CODE|ownerDashboardUnlock/);
+  assert.match(main, /#\/espace-proprietaire/);
+  assert.doesNotMatch(main, /\/admin/);
+});

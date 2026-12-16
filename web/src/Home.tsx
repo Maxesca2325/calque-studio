@@ -140,7 +140,6 @@ export function Home({ meta, onOpen }: { meta: Meta; onOpen: (id: string) => voi
       <h1>Stak</h1>
       <p className="sub">Des designs en vrais calques, que toi et ton IA modifiez ensemble.</p>
       {error && <p role="alert" style={{ color: 'var(--danger)' }}>{error}</p>}
-      {meta.workspaces && <OwnerDashboard />}
 
       <h2>Modèles</h2>
       <p className="sub" style={{ margin: '-6px 0 12px' }}>Touche un modèle : une copie s’ouvre, prête à personnaliser.</p>
@@ -246,12 +245,11 @@ export function Home({ meta, onOpen }: { meta: Meta; onOpen: (id: string) => voi
 
 
 /**
- * Private product dashboard, rendered only inside Maxime's owner workspace.
- * There is deliberately no /admin route: a non-owner never sees this section,
- * and the API answers 404 to every non-owner secret.
+ * Private product dashboard on an unlisted hash page, never on the home page.
+ * Owner workspace only; /admin stays a 404.
  */
-function OwnerDashboard() {
-  const [visible, setVisible] = useState(false);
+export function OwnerDashboardPage() {
+  const [state, setState] = useState<'checking' | 'denied' | 'ready'>('checking');
   const [metrics, setMetrics] = useState<OwnerMetrics | null>(null);
   const [error, setError] = useState('');
   const [loading, setLoading] = useState(false);
@@ -268,15 +266,17 @@ function OwnerDashboard() {
     let alive = true;
     api.me()
       .then((me) => {
-        if (!alive || !me.owner) return;
-        setVisible(true);
+        if (!alive) return;
+        if (!me.owner) { setState('denied'); return; }
+        setState('ready');
         void load();
       })
-      .catch(() => undefined);
+      .catch(() => { if (alive) setState('denied'); });
     return () => { alive = false; };
   }, []);
 
-  if (!visible) return null;
+  if (state === 'checking') return <main className="home"><p className="sub">Chargement…</p></main>;
+  if (state === 'denied') return <main className="home"><h1>Stak</h1><p className="sub">Page introuvable.</p></main>;
 
   const n = (value: number) => value.toLocaleString('fr-FR');
   const bytes = (value: number) => value >= 1024 ** 3
@@ -294,11 +294,12 @@ function OwnerDashboard() {
     : '';
 
   return (
+    <main className="home owner-page">
     <section className="owner-dashboard" aria-labelledby="owner-dashboard-title">
       <div className="owner-dashboard-head">
         <div>
           <h2 id="owner-dashboard-title">Tableau de bord propriétaire</h2>
-          <p>Visible seulement dans ton espace propriétaire. Aucune route publique d’administration.</p>
+          <p>Page séparée non listée. Visible seulement dans ton espace propriétaire.</p>
         </div>
         <button className="btn" disabled={loading} onClick={() => void load()}>
           {loading ? 'Actualisation…' : 'Actualiser'}
@@ -307,7 +308,6 @@ function OwnerDashboard() {
 
       {error && <p role="alert" className="owner-dashboard-error">{error}</p>}
       {!metrics && !error && <p className="sub">Chargement des statistiques…</p>}
-
       {metrics && (
         <>
           <div className="owner-metrics-grid">
@@ -364,6 +364,7 @@ function OwnerDashboard() {
         </>
       )}
     </section>
+    </main>
   );
 }
 

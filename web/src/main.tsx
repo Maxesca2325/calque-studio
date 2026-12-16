@@ -3,7 +3,7 @@ import { createRoot } from 'react-dom/client';
 import { watchVersion } from './version';
 import { api, clearToken, getToken, setToken, type Meta } from './api';
 import { setFontCatalogue } from './browserEnv';
-import { Home } from './Home';
+import { Home, OwnerDashboardPage } from './Home';
 import { Editor } from './Editor';
 import './styles.css';
 
@@ -13,6 +13,7 @@ function App() {
   const [meta, setMeta] = useState<Meta | null>(null);
   const [error, setError] = useState('');
   const [projectId, setProjectId] = useState(route);
+  const [ownerPage, setOwnerPage] = useState(location.hash === '#/espace-proprietaire');
 
   const [needToken, setNeedToken] = useState(false);
   const [tokenInput, setTokenInput] = useState('');
@@ -42,7 +43,7 @@ function App() {
 
   useEffect(() => {
     void load();
-    const fn = () => setProjectId(route());
+    const fn = () => { setProjectId(route()); setOwnerPage(location.hash === '#/espace-proprietaire'); };
     window.addEventListener('hashchange', fn);
     return () => window.removeEventListener('hashchange', fn);
   }, []);
@@ -69,6 +70,7 @@ function App() {
   );
   if (error) return <div className="loading">Serveur injoignable : {error}</div>;
   if (!meta) return <div className="loading">Chargement…</div>;
+  if (ownerPage) return <OwnerDashboardPage />;
   if (projectId) return <Editor key={projectId} id={projectId} meta={meta} onBack={() => { location.hash = ''; }} />;
   return <Home meta={meta} onOpen={(id) => { location.hash = `#/p/${id}`; }} />;
 }
