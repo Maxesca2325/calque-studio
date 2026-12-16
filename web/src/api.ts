@@ -64,6 +64,21 @@ export const mcpConnectorUrl = (meta: { mcpUrl: string; workspaces?: boolean }) 
   return t && !meta.workspaces ? `${meta.mcpUrl}?token=${encodeURIComponent(t)}` : meta.mcpUrl;
 };
 
+export interface ContextSubmissionInput {
+  email: string;
+  name?: string;
+  country: string;
+  city?: string;
+  language: string;
+  format: 'flyer' | 'affiche' | 'carrousel' | 'autre';
+  sector?: string;
+  context: string;
+  avoid?: string;
+  exampleUrl?: string;
+  consent: true;
+  website?: string;
+}
+
 export interface Me { workspace: string; google: boolean; googleEmail: string | null; createdAt: string; owner: boolean; googleAvailable: boolean }
 
 export class ApiError extends Error { constructor(public status: number, message: string) { super(message); } }
@@ -88,6 +103,8 @@ export const api = {
   newWorkspace: () => call<{ key: string }>('/api/workspace', { method: 'POST' }),
   openLink: (link: string) => call<{ key: string }>('/api/open', { method: 'POST', body: JSON.stringify({ link }) }),
   me: () => call<Me>('/api/me'),
+  submitContext: (body: ContextSubmissionInput) =>
+    call<{ ok: boolean; id?: string; status: string }>('/api/context-submissions', { method: 'POST', body: JSON.stringify(body) }),
   newKey: (label: string) => call<{ key: string; mcpUrl: string }>('/api/keys', { method: 'POST', body: JSON.stringify({ label }) }),
   deviceLink: () => call<{ url: string; expiresInHours: number }>('/api/link', { method: 'POST' }),
   googleStart: (then = '/') => call<{ url: string }>('/api/google/start', { method: 'POST', body: JSON.stringify({ then }) }),

@@ -8,7 +8,7 @@
   --line: rgba(255, 255, 255, 0.09);
   --text: #f2f3f5;
   --text-2: #a7adb7;
-  --text-3: #737a85;
+  --text-3: #98a1ad;
   --sel: #ffd23f;
   --sel-ink: #1c1e22;
   --ai: #b49cff;
@@ -20,6 +20,16 @@
   --tap: 44px;
   --sheet-h: min(46vh, 420px);
   --font: system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif;
+  --space-1: 4px;
+  --space-2: 8px;
+  --space-3: 12px;
+  --space-4: 16px;
+  --space-6: 24px;
+  --surface: var(--panel-solid);
+  --surface-raised: var(--raised);
+  --border: var(--line);
+  --focus: var(--sel);
+  --success: var(--ok);
   color-scheme: dark;
 }
 
@@ -35,7 +45,7 @@ body {
 }
 button, input, select, textarea { font: inherit; color: inherit; }
 button { cursor: pointer; }
-:focus-visible { outline: 2px solid var(--sel); outline-offset: 2px; }
+:focus-visible { outline: 3px solid var(--focus); outline-offset: 3px; }
 
 /* ---------- buttons */
 .btn {
@@ -90,6 +100,44 @@ button { cursor: pointer; }
   border: 1px solid var(--line); font-size: 14px; color: var(--text-2);
 }
 .mcp-box code { color: var(--text); background: var(--raised); padding: 2px 6px; border-radius: 6px; word-break: break-all; }
+
+/* ---------- community context form ---------- */
+.context-box {
+  margin-top: 40px; padding: 20px; border-radius: var(--r-lg); background: var(--surface);
+  border: 1px solid var(--border); color: var(--text-2);
+}
+.context-box h2 { margin: 0 0 var(--space-2); color: var(--text); font-size: 20px; }
+.context-box > p { max-width: 72ch; margin: 0 0 var(--space-6); }
+.context-form { display: grid; gap: var(--space-4); }
+.context-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--space-4); }
+.context-form label { display: grid; gap: var(--space-2); color: var(--text); font-weight: 600; }
+.context-form small { color: var(--text-2); font-weight: 400; }
+.context-form input:not([type='checkbox']),
+.context-form select,
+.context-form textarea {
+  width: 100%; min-height: var(--tap); border: 1px solid var(--border); border-radius: var(--r-md);
+  background: var(--surface-raised); color: var(--text); padding: 10px 12px; font-size: 16px;
+}
+.context-form textarea { resize: vertical; line-height: 1.45; }
+.context-consent { grid-template-columns: 24px 1fr; align-items: start; font-weight: 400 !important; color: var(--text-2) !important; }
+.context-consent input { width: 22px; height: 22px; margin: 2px 0 0; accent-color: var(--sel); }
+.context-honeypot { position: absolute !important; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+.context-submit { justify-self: start; min-width: 220px; }
+.context-message { margin: 0; color: var(--success); }
+.context-message.error { color: var(--danger); }
+@media (max-width: 640px) {
+  .context-box { padding: 16px; }
+  .context-grid { grid-template-columns: 1fr; }
+  .context-submit { width: 100%; }
+}
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    scroll-behavior: auto !important;
+    transition-duration: 0.01ms !important;
+  }
+}
 
 /* ---------- editor layout */
 .editor { position: fixed; inset: 0; display: flex; flex-direction: column; }

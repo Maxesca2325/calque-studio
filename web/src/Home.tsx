@@ -1,7 +1,7 @@
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { useEffect, useMemo, useRef, useState, type FormEvent } from 'react';
 import type { Document } from '../../core/schema';
 import { renderDocument } from '../../core/render';
-import { api, mcpConnectorUrl, type Me, type Meta, type ProjectPage, type TemplateEntry } from './api';
+import { api, mcpConnectorUrl, type ContextSubmissionInput, type Me, type Meta, type ProjectPage, type TemplateEntry } from './api';
 import { browserEnv, onAssetsReady, prepare } from './browserEnv';
 import { Icons } from './icons';
 
@@ -47,7 +47,7 @@ function DocThumb({ doc: full }: { doc: Document | null }) {
     c.height = Math.round(doc.canvas.height * k);
     renderDocument(c.getContext('2d')!, doc, browserEnv, { scale: k });
   }, [doc, tick, seen]);
-  return <canvas ref={ref} />;
+  return <canvas ref={ref} aria-hidden="true" />;
 }
 
 /** Designs per page on the home screen. */
@@ -128,7 +128,7 @@ export function Home({ meta, onOpen }: { meta: Meta; onOpen: (id: string) => voi
     <main className="home">
       <h1>Calque Studio</h1>
       <p className="sub">Des designs en vrais calques, que toi et ton IA modifiez ensemble.</p>
-      {error && <p style={{ color: 'var(--danger)' }}>{error}</p>}
+      {error && <p role="alert" style={{ color: 'var(--danger)' }}>{error}</p>}
 
       <h2>Modèles</h2>
       <p className="sub" style={{ margin: '-6px 0 12px' }}>Touche un modèle : une copie s’ouvre, prête à personnaliser.</p>
@@ -206,6 +206,8 @@ export function Home({ meta, onOpen }: { meta: Meta; onOpen: (id: string) => voi
         {meta.workspaces && <KeyForAi />}
       </div>
 
+      <ContextForm />
+
       {meta.workspaces && <MySpace />}
     </main>
   );
@@ -247,7 +249,125 @@ function MySpace() {
       {link
         ? <p style={{ marginBottom: 0 }}>Ouvre ce lien sur ton autre appareil (valable 24 h) : <code style={{ wordBreak: 'break-all' }}>{link}</code></p>
         : <p style={{ marginBottom: 0 }}><button className="btn" style={{ display: 'inline-flex' }} onClick={() => api.deviceLink().then((r) => setLink(r.url)).catch((e) => setError(e.message))}>Ouvrir sur un autre appareil</button></p>}
-      {error && <p style={{ color: 'var(--danger)' }}>{error}</p>}
+      {error && <p role="alert" style={{ color: 'var(--danger)' }}>{error}</p>}
     </div>
+  );
+}
+
+
+/** Community context: local codes that can improve Stak after human review. Email is required. */
+function ContextForm() {
+  const [status, setStatus] = useState<'idle' | 'sending' | 'sent' | 'error'>('idle');
+  const [message, setMessage] = useState('');
+
+  async function submit(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    const form = event.currentTarget;
+    const data = new FormData(form);
+    const text = (name: string) => String(data.get(name) ?? '').trim();
+    const body: ContextSubmissionInput = {
+      email: text('email'),
+      name: text('name') || undefined,
+      country: text('country'),
+      city: text('city') || undefined,
+      language: text('language'),
+      format: text('format') as ContextSubmissionInput['format'],
+      sector: text('sector') || undefined,
+      context: text('context'),
+      avoid: text('avoid') || undefined,
+      exampleUrl: text('exampleUrl') || undefined,
+      consent: true,
+      website: text('website'),
+    };
+    setStatus('sending');
+    setMessage('');
+    try {
+      await api.submitContext(body);
+      form.reset();
+      setStatus('sent');
+      setMessage('Merci. Ton contexte est en attente de validation avant intégration dans Stak.');
+    } catch (e) {
+      setStatus('error');
+      setMessage((e as Error).message);
+    }
+  }
+
+  return (
+    <section className="context-box" aria-labelledby="context-title">
+      <h2 id="context-title">Améliorer Stak avec ton contexte</h2>
+      <p>
+        Partage les codes de ton marché : pays, langue, prix, WhatsApp, paiement, confiance,
+        mots qui marchent et erreurs à éviter. Ton email est obligatoire pour te répondre et
+        reconnaître ta contribution. Rien n’est intégré automatiquement : chaque contexte est relu.
+      </p>
+      <form className="context-form" onSubmit={submit}>
+        <div className="context-grid">
+          <label>
+            Email <span aria-hidden="true">*</span>
+            <input name="email" type="email" autoComplete="email" inputMode="email" required aria-describedby="context-email-help" />
+            <small id="context-email-help">Obligatoire. Il ne sera pas affiché publiquement.</small>
+          </label>
+          <label>
+            Nom ou pseudo
+            <input name="name" type="text" autoComplete="name" maxLength={100} />
+          </label>
+          <label>
+            Pays <span aria-hidden="true">*</span>
+            <input name="country" type="text" autoComplete="country-name" required minLength={2} maxLength={80} />
+          </label>
+          <label>
+            Ville
+            <input name="city" type="text" autoComplete="address-level2" maxLength={80} />
+          </label>
+          <label>
+            Langue du public <span aria-hidden="true">*</span>
+            <input name="language" type="text" required minLength={2} maxLength={60} placeholder="Français, wolof, créole…" />
+          </label>
+          <label>
+            Format <span aria-hidden="true">*</span>
+            <select name="format" required defaultValue="flyer">
+              <option value="flyer">Flyer</option>
+              <option value="affiche">Affiche</option>
+              <option value="carrousel">Carrousel</option>
+              <option value="autre">Autre</option>
+            </select>
+          </label>
+          <label>
+            Secteur
+            <input name="sector" type="text" maxLength={100} placeholder="Commerce, événement, formation…" />
+          </label>
+          <label>
+            Lien d’exemple
+            <input name="exampleUrl" type="url" inputMode="url" maxLength={500} placeholder="https://…" />
+          </label>
+        </div>
+        <label>
+          Ce qui marche dans ton marché <span aria-hidden="true">*</span>
+          <textarea name="context" required minLength={20} maxLength={4000} rows={5}
+            placeholder="Exemple : le prix en monnaie locale et WhatsApp doivent être visibles immédiatement…" />
+        </label>
+        <label>
+          Ce qu’il faut éviter
+          <textarea name="avoid" maxLength={1500} rows={3}
+            placeholder="Mots, couleurs, promesses ou codes qui ne marchent pas chez toi…" />
+        </label>
+        <label className="context-honeypot" aria-hidden="true">
+          Site web
+          <input name="website" type="text" tabIndex={-1} autoComplete="off" />
+        </label>
+        <label className="context-consent">
+          <input name="consent" type="checkbox" required />
+          <span>J’accepte que Stak relise ce contexte, l’utilise pour améliorer l’outil et me recontacte par email.</span>
+        </label>
+        <button className="btn primary context-submit" type="submit" disabled={status === 'sending'}>
+          {status === 'sending' ? 'Envoi…' : 'Envoyer mon contexte'}
+        </button>
+        {message && (
+          <p className={status === 'error' ? 'context-message error' : 'context-message'} role={status === 'error' ? 'alert' : 'status'}>
+            {message}
+          </p>
+        )}
+      </form>
+    </section>
   );
 }

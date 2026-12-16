@@ -1,0 +1,9 @@
+User-agent: *
+Allow: /
+Disallow: /api/
+Disallow: /mcp
+Disallow: /r/
+Disallow: /exports/
+Disallow: /assets/
+
+Sitemap: https://calque-studio-psi.vercel.app/sitemap.xml

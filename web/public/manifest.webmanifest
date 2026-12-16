@@ -1,6 +1,8 @@
 {
   "name": "Calque Studio",
-  "short_name": "Calque",
+  "short_name": "Stak",
+  "description": "Flyers, affiches et carrousels en vrais calques, à la main ou avec ton IA via MCP.",
+  "categories": ["design", "productivity", "graphics"],
   "lang": "fr",
   "start_url": "/",
   "scope": "/",
