@@ -21,6 +21,7 @@ import type { Runtime } from './runtime';
 import { createAuth, clientIp } from './auth';
 import { AccountError } from './accounts';
 import { isHoneypotFilled, parseContextSubmission } from './contextSubmissions';
+import { isAdminProbe } from './ownerMetrics';
 import { StakError, toStak } from '../core/stak';
 import { searchStockPhotos, STOCK_PROVIDERS, StockError } from './stock';
 import { IconError, iconSvg, searchIcons, sizedSvg } from './icons';
@@ -200,6 +201,12 @@ export function createHandler(base: Runtime) {
       send(res, 200, { ...(await accounts.resolve(secret)), googleAvailable: !!base.google });
       return true;
     }
+    if (parts[0] === 'owner' && parts[1] === 'metrics' && !parts[2] && m === 'GET') {
+      // Header only: an owner secret must never ride in a URL, history or logs.
+      if (!req.headers.authorization?.replace(/^Bearer\s+/i, '').trim()) throw new HttpError(404, 'Not found');
+      send(res, 200, await accounts.ownerMetrics(secret));
+      return true;
+    }
     if (parts[0] === 'keys' && m === 'POST') {
       const { label } = z.object({ label: z.string().max(80).optional() }).parse(await readJson(req));
       const key = await db.rpc<string>('calque_new_key', { p_label: label ?? 'IA' });
@@ -347,6 +354,7 @@ export function createHandler(base: Runtime) {
     if (rewritten) { url.pathname = rewritten; url.searchParams.delete('__p'); }
     try {
       const p = url.pathname;
+      if (isAdminProbe(p)) throw new HttpError(404, 'Not found');
       if (p === '/api/health') return send(res, 200, { ok: true });
       const secret = secretOf(req, url);
       if (auth && await auth.handle(req, res, url, secret)) return;

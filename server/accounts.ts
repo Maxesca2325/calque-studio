@@ -4,6 +4,7 @@ import { SupabaseFiles, type FileBucket, type FileStorage } from './files';
 import { Assets } from './assets';
 import type { ContextSubmission } from './contextSubmissions';
 import { contextSubmissionPayload } from './contextSubmissions';
+import { sanitizeOwnerMetrics, type OwnerMetrics } from './ownerMetrics';
 
 /** What a valid credential opens. */
 export interface Workspace {
@@ -96,6 +97,27 @@ export class Accounts {
       }
       if (e instanceof SupabaseError && /calque_submit_context|PGRST202|404/.test(e.message)) {
         throw new AccountError(503, 'CONTEXT_NOT_READY', 'La collecte de contexte n’est pas encore activée côté base de données.');
+      }
+      throw e;
+    }
+  }
+
+  /**
+   * Aggregate product metrics for Maxime only. A non-owner gets the same 404 as
+   * an unknown route, so the dashboard is not discoverable by probing.
+   */
+  async ownerMetrics(secret: string): Promise<OwnerMetrics> {
+    const who = await this.resolve(secret);
+    if (!who?.owner) throw new AccountError(404, 'NOT_FOUND', 'Not found');
+    try {
+      const raw = await this.serverWith(secret).rpc<unknown>('calque_owner_metrics');
+      return sanitizeOwnerMetrics(raw);
+    } catch (e) {
+      if (e instanceof SupabaseError && /calque_owner_metrics|PGRST202|404/.test(e.message)) {
+        throw new AccountError(503, 'OWNER_METRICS_NOT_READY', 'Le tableau de bord propriétaire n’est pas encore activé côté base de données.');
+      }
+      if (e instanceof SupabaseError && /forbidden|42501/.test(e.message)) {
+        throw new AccountError(404, 'NOT_FOUND', 'Not found');
       }
       throw e;
     }

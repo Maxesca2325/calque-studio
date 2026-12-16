@@ -109,6 +109,46 @@ button { cursor: pointer; }
 }
 .mcp-box code { color: var(--text); background: var(--raised); padding: 2px 6px; border-radius: 6px; word-break: break-all; }
 
+/* ---------- private owner dashboard ---------- */
+.owner-dashboard {
+  margin: 0 0 36px; padding: 20px; border-radius: var(--r-lg);
+  background: var(--surface); border: 1px solid var(--border); color: var(--text-2);
+}
+.owner-dashboard-head { display: flex; justify-content: space-between; align-items: start; gap: 16px; }
+.owner-dashboard h2 { margin: 0 0 6px; color: var(--text); font-size: 20px; }
+.owner-dashboard h3 { color: var(--text); font-size: 15px; margin: 24px 0 12px; }
+.owner-dashboard-head p { margin: 0; max-width: 68ch; }
+.owner-dashboard-error { color: var(--danger); }
+.owner-dashboard-alert { color: var(--sel); font-weight: 650; }
+.owner-metrics-grid { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 12px; margin-top: 20px; }
+.owner-metrics-grid article { padding: 14px; border-radius: var(--r-md); background: var(--surface-raised); min-width: 0; }
+.owner-metrics-grid span, .owner-metrics-grid small { display: block; }
+.owner-metrics-grid span { color: var(--text-2); font-size: 13px; font-weight: 650; }
+.owner-metrics-grid strong { display: block; color: var(--text); font-size: 28px; line-height: 1.15; margin: 6px 0 4px; overflow-wrap: anywhere; }
+.owner-metrics-grid small { color: var(--text-3); }
+.owner-dashboard-columns { display: grid; grid-template-columns: minmax(0, 1.25fr) minmax(260px, .75fr); gap: 28px; }
+.owner-series { display: grid; gap: 7px; }
+.owner-series-row { display: grid; grid-template-columns: 58px minmax(0, 1fr) 54px; gap: 10px; align-items: center; font-size: 12px; }
+.owner-series-row small { text-align: right; color: var(--text-3); }
+.owner-bars { display: grid; gap: 3px; }
+.owner-bars i { display: block; height: 6px; border-radius: 999px; min-width: 2px; }
+.owner-bars .visitors { background: var(--sel); }
+.owner-bars .projects { background: var(--ai); }
+.owner-detail { display: grid; gap: 10px; margin: 0; }
+.owner-detail div { display: flex; justify-content: space-between; gap: 16px; padding-bottom: 8px; border-bottom: 1px solid var(--line); }
+.owner-detail dt { color: var(--text-2); }
+.owner-detail dd { margin: 0; color: var(--text); font-weight: 650; text-align: right; }
+.owner-dashboard-note { color: var(--text-3); font-size: 13px; }
+@media (max-width: 820px) {
+  .owner-metrics-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .owner-dashboard-columns { grid-template-columns: 1fr; }
+}
+@media (max-width: 520px) {
+  .owner-dashboard { padding: 16px; }
+  .owner-dashboard-head { display: grid; }
+  .owner-metrics-grid { grid-template-columns: 1fr; }
+}
+
 /* ---------- community context form ---------- */
 .context-box {
   margin-top: 40px; padding: 20px; border-radius: var(--r-lg); background: var(--surface);

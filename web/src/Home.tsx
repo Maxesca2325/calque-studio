@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useRef, useState, type FormEvent } from 'react';
 import type { Document } from '../../core/schema';
 import { renderDocument } from '../../core/render';
-import { api, mcpConnectorUrl, setToken, type ContextSubmissionInput, type Me, type Meta, type ProjectPage, type TemplateEntry } from './api';
+import { api, mcpConnectorUrl, setToken, type ContextSubmissionInput, type Me, type Meta, type OwnerMetrics, type ProjectPage, type TemplateEntry } from './api';
 import { browserEnv, onAssetsReady, prepare } from './browserEnv';
 import { Icons } from './icons';
 
@@ -140,6 +140,7 @@ export function Home({ meta, onOpen }: { meta: Meta; onOpen: (id: string) => voi
       <h1>Stak</h1>
       <p className="sub">Des designs en vrais calques, que toi et ton IA modifiez ensemble.</p>
       {error && <p role="alert" style={{ color: 'var(--danger)' }}>{error}</p>}
+      {meta.workspaces && <OwnerDashboard />}
 
       <h2>Modèles</h2>
       <p className="sub" style={{ margin: '-6px 0 12px' }}>Touche un modèle : une copie s’ouvre, prête à personnaliser.</p>
@@ -240,6 +241,129 @@ export function Home({ meta, onOpen }: { meta: Meta; onOpen: (id: string) => voi
 
       {meta.workspaces && <MySpace projectCount={total} />}
     </main>
+  );
+}
+
+
+/**
+ * Private product dashboard, rendered only inside Maxime's owner workspace.
+ * There is deliberately no /admin route: a non-owner never sees this section,
+ * and the API answers 404 to every non-owner secret.
+ */
+function OwnerDashboard() {
+  const [visible, setVisible] = useState(false);
+  const [metrics, setMetrics] = useState<OwnerMetrics | null>(null);
+  const [error, setError] = useState('');
+  const [loading, setLoading] = useState(false);
+
+  async function load() {
+    setLoading(true);
+    setError('');
+    try { setMetrics(await api.ownerMetrics()); }
+    catch (e) { setError((e as Error).message); }
+    finally { setLoading(false); }
+  }
+
+  useEffect(() => {
+    let alive = true;
+    api.me()
+      .then((me) => {
+        if (!alive || !me.owner) return;
+        setVisible(true);
+        void load();
+      })
+      .catch(() => undefined);
+    return () => { alive = false; };
+  }, []);
+
+  if (!visible) return null;
+
+  const n = (value: number) => value.toLocaleString('fr-FR');
+  const bytes = (value: number) => value >= 1024 ** 3
+    ? `${(value / 1024 ** 3).toLocaleString('fr-FR', { maximumFractionDigits: 2 })} Go`
+    : value >= 1024 ** 2
+      ? `${(value / 1024 ** 2).toLocaleString('fr-FR', { maximumFractionDigits: 1 })} Mo`
+      : `${Math.ceil(value / 1024).toLocaleString('fr-FR')} Ko`;
+  const maxSeries = Math.max(1, ...(metrics?.series.flatMap((d) => [d.newWorkspaces, d.projectsUpdated]) ?? [1]));
+  const storageAlert = metrics
+    ? metrics.usage.storageBytes >= 800 * 1024 * 1024
+      ? 'Stockage communautaire élevé : surveille Supabase et les anciens exports.'
+      : metrics.usage.storageBytes >= 500 * 1024 * 1024
+        ? 'Stockage communautaire à surveiller.'
+        : ''
+    : '';
+
+  return (
+    <section className="owner-dashboard" aria-labelledby="owner-dashboard-title">
+      <div className="owner-dashboard-head">
+        <div>
+          <h2 id="owner-dashboard-title">Tableau de bord propriétaire</h2>
+          <p>Visible seulement dans ton espace propriétaire. Aucune route publique d’administration.</p>
+        </div>
+        <button className="btn" disabled={loading} onClick={() => void load()}>
+          {loading ? 'Actualisation…' : 'Actualiser'}
+        </button>
+      </div>
+
+      {error && <p role="alert" className="owner-dashboard-error">{error}</p>}
+      {!metrics && !error && <p className="sub">Chargement des statistiques…</p>}
+
+      {metrics && (
+        <>
+          <div className="owner-metrics-grid">
+            <article><span>Visiteurs / espaces</span><strong>{n(metrics.visitors.totalWorkspaces)}</strong><small>+{n(metrics.visitors.new7d)} sur 7 jours</small></article>
+            <article><span>Actifs 24 h</span><strong>{n(metrics.visitors.active24h)}</strong><small>{n(metrics.visitors.active7d)} sur 7 jours</small></article>
+            <article><span>Utilisateurs créateurs</span><strong>{n(metrics.usage.workspacesWithProjects)}</strong><small>espaces avec au moins un projet</small></article>
+            <article><span>Projets communautaires</span><strong>{n(metrics.usage.projects)}</strong><small>{n(metrics.usage.projectsActive7d)} actifs sur 7 jours</small></article>
+            <article><span>Exports</span><strong>{n(metrics.usage.exports)}</strong><small>{n(metrics.usage.workspacesWithExports)} espaces exporteurs</small></article>
+            <article><span>IA connectées</span><strong>{n(metrics.usage.workspacesWithAi)}</strong><small>{n(metrics.ai.keys)} clés IA, {n(metrics.ai.oauthTokens)} OAuth actifs</small></article>
+            <article><span>Contextes reçus</span><strong>{n(metrics.context.total)}</strong><small>{metrics.context.available ? `${n(metrics.context.pending)} en attente, +${n(metrics.context.new7d)} sur 7 jours` : 'collecte pas encore activée en base'}</small></article>
+            <article><span>Stockage communautaire</span><strong>{bytes(metrics.usage.storageBytes)}</strong><small>{n(metrics.usage.assets)} images importées</small></article>
+          </div>
+
+          {storageAlert && <p role="alert" className="owner-dashboard-alert">{storageAlert}</p>}
+
+          <div className="owner-dashboard-columns">
+            <div>
+              <h3>14 derniers jours</h3>
+              <div className="owner-series" aria-label="Nouveaux espaces et projets mis à jour par jour">
+                {metrics.series.map((d) => (
+                  <div className="owner-series-row" key={d.day}>
+                    <span>{new Date(`${d.day}T12:00:00`).toLocaleDateString('fr-FR', { day: 'numeric', month: 'short' })}</span>
+                    <div className="owner-bars">
+                      <i className="visitors" style={{ width: `${Math.max(2, d.newWorkspaces / maxSeries * 100)}%` }} />
+                      <i className="projects" style={{ width: `${Math.max(2, d.projectsUpdated / maxSeries * 100)}%` }} />
+                    </div>
+                    <small>{n(d.newWorkspaces)} / {n(d.projectsUpdated)}</small>
+                  </div>
+                ))}
+              </div>
+              <p className="owner-dashboard-note">Jaune : nouveaux espaces. Violet : projets mis à jour.</p>
+            </div>
+
+            <div>
+              <h3>Détail</h3>
+              <dl className="owner-detail">
+                <div><dt>Nouveaux espaces 24 h / 30 j</dt><dd>{n(metrics.visitors.new24h)} / {n(metrics.visitors.new30d)}</dd></div>
+                <div><dt>Actifs 30 jours</dt><dd>{n(metrics.visitors.active30d)}</dd></div>
+                <div><dt>Comptes Google liés</dt><dd>{n(metrics.visitors.googleLinked)}</dd></div>
+                <div><dt>Projets actifs 30 jours</dt><dd>{n(metrics.usage.projectsActive30d)}</dd></div>
+                <div><dt>Clients OAuth enregistrés</dt><dd>{n(metrics.ai.oauthClients)}</dd></div>
+                <div><dt>Contextes intégrés</dt><dd>{n(metrics.context.integrated)}</dd></div>
+                <div><dt>Pays / langues des contextes</dt><dd>{n(metrics.context.countries)} / {n(metrics.context.languages)}</dd></div>
+                <div><dt>Formats de contexte</dt><dd>{n(metrics.context.formats.flyer)} flyers, {n(metrics.context.formats.affiche)} affiches, {n(metrics.context.formats.carrousel)} carrousels</dd></div>
+              </dl>
+            </div>
+          </div>
+
+          <p className="owner-dashboard-note">
+            Un visiteur = un espace/appareil créé automatiquement, pas forcément une personne unique.
+            Ton espace propriétaire est exclu des chiffres communautaires. Aucun email, nom, projet ou contexte individuel n’est affiché.
+            Mis à jour le {new Date(metrics.generatedAt).toLocaleString('fr-FR')}.
+          </p>
+        </>
+      )}
+    </section>
   );
 }
 

@@ -81,6 +81,15 @@ export interface ContextSubmissionInput {
 
 export interface Me { workspace: string; google: boolean; googleEmail: string | null; createdAt: string; owner: boolean; googleAvailable: boolean }
 
+export interface OwnerMetrics {
+  generatedAt: string;
+  visitors: { totalWorkspaces: number; new24h: number; new7d: number; new30d: number; active24h: number; active7d: number; active30d: number; googleLinked: number };
+  usage: { workspacesWithProjects: number; workspacesWithExports: number; workspacesWithAi: number; projects: number; projectsActive7d: number; projectsActive30d: number; exports: number; assets: number; storageBytes: number };
+  ai: { keys: number; oauthTokens: number; oauthClients: number; workspaces: number };
+  context: { available: boolean; total: number; pending: number; reviewed: number; integrated: number; rejected: number; new7d: number; countries: number; languages: number; formats: { flyer: number; affiche: number; carrousel: number; autre: number } };
+  series: { day: string; newWorkspaces: number; projectsUpdated: number }[];
+}
+
 export class ApiError extends Error { constructor(public status: number, message: string) { super(message); } }
 
 async function call<T>(path: string, init: RequestInit = {}): Promise<T> {
@@ -103,6 +112,7 @@ export const api = {
   newWorkspace: () => call<{ key: string }>('/api/workspace', { method: 'POST' }),
   openLink: (link: string) => call<{ key: string }>('/api/open', { method: 'POST', body: JSON.stringify({ link }) }),
   me: () => call<Me>('/api/me'),
+  ownerMetrics: () => call<OwnerMetrics>('/api/owner/metrics'),
   submitContext: (body: ContextSubmissionInput) =>
     call<{ ok: boolean; id?: string; status: string }>('/api/context-submissions', { method: 'POST', body: JSON.stringify(body) }),
   newKey: (label: string) => call<{ key: string; mcpUrl: string }>('/api/keys', { method: 'POST', body: JSON.stringify({ label }) }),
