@@ -4,6 +4,7 @@ import { ANTI_SLOP_GUIDE } from './antislop';
 import { SKILL_TITLES } from './skillRules';
 import { flyerContextFor, type FlyerContextOptions } from './flyerPlaybook';
 import { posterContextFor, type PosterContextOptions } from './posterPlaybook';
+import { STAK_MANDATORY_WORKFLOW } from './designPrompt';
 import { carouselContextFor, type CarouselContextOptions } from './carouselPlaybook';
 
 /** All context filters accepted by get_design_guidelines (flyer, poster, carousel, regional). */
@@ -169,7 +170,7 @@ export const FORMAT_GUIDELINES: Record<string, string> = {
 export function guidelinesFor(format?: string, kind?: string, nicheId?: string, flyer?: DesignContextOptions): string {
   const k = normaliseKind(kind ?? (format ? KIND_BY_FORMAT[format] : undefined));
   const niche = getNiche(nicheId);
-  const parts = [DESIGN_GUIDELINES, DESIGN_PRINCIPLES, AGENCY_RULES, GLOBAL_REFERENCES];
+  const parts = [STAK_MANDATORY_WORKFLOW, DESIGN_GUIDELINES, DESIGN_PRINCIPLES, AGENCY_RULES, GLOBAL_REFERENCES];
   if (niche) parts.push(nicheCard(niche));
   else if (k !== 'logo') {
     parts.push(NICHE_MATRIX);

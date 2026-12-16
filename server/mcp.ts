@@ -16,6 +16,7 @@ import { CONTEXT_LAYERS, PRICE_TREATMENTS, PROOF_TYPES, type ContextLayer, type 
 import { NICHES, getNiche } from '../core/niches';
 import type { Issue } from '../core/lint';
 import { SKILL_RULES, SKILL_TITLES, skillRulesPart } from '../core/skillRules';
+import { buildDesignPrompt, STAK_MANDATORY_WORKFLOW } from '../core/designPrompt';
 const NicheId = z.enum(NICHES.map((n) => n.id) as [string, ...string[]]);
 const StyleId = z.string().max(40).describe(`Art style of the niche, carried to the end (get_design_guidelines niche → "Art styles"). Ids per niche: ${NICHES.map((n) => `${n.id}: ${(n.styles ?? []).map((s) => s.id).join(', ')}`).join('; ')}.`);
 
@@ -100,10 +101,78 @@ export function buildMcpServer(rt: Runtime) {
   const { store, publicUrl, assets, files, brands, editorUrl: linkFor, newKey } = rt;
   const server = new McpServer(
     { name: 'calque-studio', version: '0.1.0' },
-    { instructions: `${DESIGN_RULES_SUMMARY}\n${DESIGN_GUIDELINES}\n${FINISHING}` },
+    { instructions: `${STAK_MANDATORY_WORKFLOW}\n${DESIGN_RULES_SUMMARY}\n${DESIGN_GUIDELINES}\n${FINISHING}` },
   );
   // Hosted: the link also opens the caller's private workspace in the browser (valid 24 h).
   const editorUrl = (id: string) => linkFor ? linkFor(id) : Promise.resolve(`${publicUrl}/#/p/${id}`);
+
+
+  server.registerTool('build_design_prompt', {
+    title: 'Build professional design prompt',
+    description: 'MANDATORY FIRST STEP before creating or editing a design: build a professional art-direction prompt for any niche from the user information. If critical facts are missing, returns questions to ask and marks facts [À CONFIRMER] instead of inventing them. Only in explicit carte_blanche/test mode may it invent clearly fictional details. Then follow the returned mandatory Stak workflow: get_design_guidelines, get_skill_rules, niche/style/templates, Stak tools, render_preview corrections to 0 errors, export only after 0 errors.',
+    inputSchema: {
+      mode: z.enum(['provided', 'carte_blanche', 'test']).optional().describe('provided = only user facts, ask if critical facts missing. carte_blanche/test = invent clearly fictional details.'),
+      brief: z.string().max(4000).optional(),
+      niche: z.string().max(120).optional(),
+      kind: z.string().max(60).optional().describe('flyer, poster/affiche, carousel, ad, thumbnail, story, editorial, logo or other design kind.'),
+      format: z.string().max(120).optional(),
+      channel: z.string().max(80).optional(),
+      objective: z.string().max(500).optional(),
+      audience: z.string().max(500).optional(),
+      offer: z.string().max(1000).optional(),
+      message: z.string().max(1000).optional(),
+      region: z.string().max(80).optional(),
+      country: z.string().max(80).optional(),
+      city: z.string().max(80).optional(),
+      language: z.string().max(60).optional(),
+      script: z.string().max(30).optional(),
+      direction: z.enum(['ltr', 'rtl']).optional(),
+      market_level: z.string().max(60).optional(),
+      style: z.string().max(500).optional(),
+      composition: z.string().max(1000).optional(),
+      photo: z.string().max(1000).optional(),
+      typography: z.string().max(500).optional(),
+      colours: z.string().max(500).optional(),
+      proof: z.string().max(1000).optional(),
+      price: z.string().max(200).optional().describe('Only a user-supplied real price, or fictional in carte_blanche/test mode.'),
+      cta: z.string().max(300).optional(),
+      contact: z.string().max(300).optional().describe('Only user-supplied contact details, or fictional in carte_blanche/test mode.'),
+      date: z.string().max(300).optional(),
+      constraints: z.string().max(2000).optional(),
+    },
+  }, async (args) => {
+    const result = buildDesignPrompt({
+      mode: args.mode,
+      brief: args.brief,
+      niche: args.niche,
+      kind: args.kind,
+      format: args.format,
+      channel: args.channel,
+      objective: args.objective,
+      audience: args.audience,
+      offer: args.offer,
+      message: args.message,
+      region: args.region,
+      country: args.country,
+      city: args.city,
+      language: args.language,
+      script: args.script,
+      direction: args.direction,
+      marketLevel: args.market_level,
+      style: args.style,
+      composition: args.composition,
+      photo: args.photo,
+      typography: args.typography,
+      colours: args.colours,
+      proof: args.proof,
+      price: args.price,
+      cta: args.cta,
+      contact: args.contact,
+      date: args.date,
+      constraints: args.constraints,
+    });
+    return { content: [{ type: 'text', text: JSON.stringify(result, null, 2) }] };
+  });
 
   server.registerTool('get_design_guidelines', {
     title: 'Design guidelines',
