@@ -93,6 +93,14 @@ button { cursor: pointer; }
 .card-wrap .card { width: 100%; }
 .card-action { position: absolute; top: 6px; right: 6px; min-width: 36px; min-height: 36px; background: rgba(28, 30, 34, 0.82); backdrop-filter: blur(8px); }
 .card-action svg { width: 18px; height: 18px; }
+.card-delete { right: 52px; color: var(--danger); }
+.btn.danger-solid { background: var(--danger); color: #1c1e22; font-weight: 700; }
+.confirm-box { margin: 16px 0; padding: 16px; border: 1px solid var(--danger); border-radius: var(--r-md); background: var(--panel-solid); }
+.confirm-box p { color: var(--text-2); }
+.key-box { display: grid; gap: 12px; margin-top: 16px; }
+.key-box label { display: grid; gap: 8px; color: var(--text); font-weight: 600; }
+.key-box input { width: 100%; min-height: var(--tap); border: 1px solid var(--border); border-radius: var(--r-md); background: var(--surface-raised); color: var(--text); padding: 10px 12px; font-size: 16px; }
+.row { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
 .card:disabled { opacity: 0.6; }
 .format-shape { background: var(--raised-2); border: 2px solid var(--text-3); border-radius: 4px; }
 .mcp-box {

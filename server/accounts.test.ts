@@ -93,7 +93,7 @@ async function oauth(browserKey: string | null) {
   const q = new URLSearchParams({ response_type: 'code', client_id: reg.body.client_id, redirect_uri: redirect, code_challenge: challenge, code_challenge_method: 'S256', state: 'xyz', resource: 'http://calque.test/mcp' });
   const page = await api(`/oauth/authorize?${q}`, null);
   assert.equal(page.status, 200);
-  assert.match(page.body, /Claude veut utiliser Calque Studio/);
+  assert.match(page.body, /Claude veut utiliser Stak/);
   const form = new URLSearchParams({ client_id: reg.body.client_id, redirect_uri: redirect, code_challenge: challenge, state: 'xyz', decision: 'allow', key: browserKey ?? '' });
   const sent = await api('/oauth/authorize', null, { method: 'POST', body: form.toString(), headers: { 'content-type': 'application/x-www-form-urlencoded' } });
   assert.equal(sent.status, 302);

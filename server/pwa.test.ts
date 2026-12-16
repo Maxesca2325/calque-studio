@@ -13,9 +13,9 @@ const png = (file: string) => {
   return { width: b.readUInt32BE(16), height: b.readUInt32BE(20), colorType: b[25] };
 };
 
-test('the installed app uses the Calque Studio logo icons', () => {
+test('the installed app is named Stak and uses its logo icons', () => {
   const manifest = JSON.parse(readFileSync(join(pub, 'manifest.webmanifest'), 'utf8'));
-  assert.equal(manifest.name, 'Calque Studio');
+  assert.equal(manifest.name, 'Stak');
   assert.equal(manifest.display, 'standalone');
   const purposes = new Set<string>();
   for (const icon of manifest.icons) {

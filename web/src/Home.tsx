@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useRef, useState, type FormEvent } from 'react';
 import type { Document } from '../../core/schema';
 import { renderDocument } from '../../core/render';
-import { api, mcpConnectorUrl, type ContextSubmissionInput, type Me, type Meta, type ProjectPage, type TemplateEntry } from './api';
+import { api, mcpConnectorUrl, setToken, type ContextSubmissionInput, type Me, type Meta, type ProjectPage, type TemplateEntry } from './api';
 import { browserEnv, onAssetsReady, prepare } from './browserEnv';
 import { Icons } from './icons';
 
@@ -68,6 +68,7 @@ export function Home({ meta, onOpen }: { meta: Meta; onOpen: (id: string) => voi
   const [templates, setTemplates] = useState<TemplateEntry[] | null>(null);
   const [error, setError] = useState('');
   const [busy, setBusy] = useState('');
+  const [confirmDelete, setConfirmDelete] = useState<{ id: string; name: string } | null>(null);
   // The 4 showcases first; the templates of every niche style only when asked (each one loads real photos).
   const [allTemplates, setAllTemplates] = useState(false);
   const fileInput = useRef<HTMLInputElement>(null);
@@ -119,6 +120,16 @@ export function Home({ meta, onOpen }: { meta: Meta; onOpen: (id: string) => voi
     await run('import', () => api.importStak(json));
   }
 
+  async function removeProject(id: string) {
+    setBusy(`del-${id}`);
+    setError('');
+    try {
+      await api.remove(id);
+      setConfirmDelete(null);
+      await reload();
+    } catch (e) { setError((e as Error).message); } finally { setBusy(''); }
+  }
+
   async function duplicate(id: string) {
     setBusy(`dup-${id}`);
     try { await api.duplicate(id); await reload(); } catch (e) { setError((e as Error).message); } finally { setBusy(''); }
@@ -126,7 +137,7 @@ export function Home({ meta, onOpen }: { meta: Meta; onOpen: (id: string) => voi
 
   return (
     <main className="home">
-      <h1>Calque Studio</h1>
+      <h1>Stak</h1>
       <p className="sub">Des designs en vrais calques, que toi et ton IA modifiez ensemble.</p>
       {error && <p role="alert" style={{ color: 'var(--danger)' }}>{error}</p>}
 
@@ -189,9 +200,24 @@ export function Home({ meta, onOpen }: { meta: Meta; onOpen: (id: string) => voi
             <button className="btn icon card-action" aria-label={`Dupliquer ${p.name}`} title="Dupliquer" disabled={!!busy} onClick={() => duplicate(p.id)}>
               {busy === `dup-${p.id}` ? '…' : Icons.copy}
             </button>
+            <button className="btn icon card-action card-delete" aria-label={`Supprimer ${p.name}`} title="Supprimer" disabled={!!busy} onClick={() => setConfirmDelete({ id: p.id, name: p.name })}>
+              {Icons.trash}
+            </button>
           </div>
         ))}
       </div>
+      {confirmDelete && (
+        <div className="confirm-box" role="alertdialog" aria-labelledby="delete-title" aria-describedby="delete-desc">
+          <b id="delete-title">Supprimer « {confirmDelete.name} » ?</b>
+          <p id="delete-desc">Cette suppression est définitive. Le projet ne sera plus dans ta liste.</p>
+          <div className="row">
+            <button className="btn" disabled={!!busy} onClick={() => setConfirmDelete(null)}>Annuler</button>
+            <button className="btn danger-solid" disabled={!!busy} onClick={() => void removeProject(confirmDelete.id)}>
+              {busy === `del-${confirmDelete.id}` ? 'Suppression…' : 'Oui, supprimer'}
+            </button>
+          </div>
+        </div>
+      )}
       {projects && projects.length < total && (
         <button className="btn more-btn" disabled={loadingMore} onClick={() => void more()}>
           {loadingMore ? 'Chargement…' : `Voir plus (${total - projects.length} autre${total - projects.length > 1 ? 's' : ''})`}
@@ -200,55 +226,150 @@ export function Home({ meta, onOpen }: { meta: Meta; onOpen: (id: string) => voi
 
       <div className="mcp-box">
         <b style={{ color: 'var(--text)', display: 'flex', alignItems: 'center', gap: 8 }}><span style={{ width: 20, display: 'inline-flex' }}>{Icons.ai}</span>Connecter ton IA</b>
-        <p>Ajoute ce serveur MCP (Streamable HTTP) dans Claude, ChatGPT ou Cursor : <code>{mcpConnectorUrl(meta)}</code></p>
-        {meta.workspaces && <p>Ton IA t’ouvre une page Calque : touche « Continuer » et elle travaille dans ton espace, sans inscription.</p>}
-        <p style={{ marginBottom: 0 }}>Ensuite : « Crée une miniature YouTube pour ma vidéo sur… ». Le design apparaît ici en direct et tu peux le retoucher à la main.</p>
-        {meta.workspaces && <KeyForAi />}
+        <p>Génère ton lien MCP avec clé intégrée, copie-le, puis colle-le dans ton IA. C’est le moyen le plus simple de connecter Stak.</p>
+        {meta.workspaces ? <KeyForAi /> : <p><code>{mcpConnectorUrl(meta)}</code></p>}
+        <details>
+          <summary>Option avancée OAuth</summary>
+          <p>Si ton IA propose une connexion OAuth, tu peux aussi utiliser l’adresse MCP sans clé : <code>{mcpConnectorUrl(meta)}</code></p>
+          {meta.workspaces && <p>Ton IA t’ouvrira une page Stak : touche « Continuer » et elle travaillera dans ton espace.</p>}
+        </details>
+        <p style={{ marginBottom: 0 }}>Ensuite demande par exemple : « Crée un flyer pour… ». Le design apparaîtra ici et tu pourras le retoucher à la main.</p>
       </div>
 
       <ContextForm />
 
-      {meta.workspaces && <MySpace />}
+      {meta.workspaces && <MySpace projectCount={total} />}
     </main>
   );
 }
 
-/** For an AI that cannot sign in by itself: an address that carries a key of this workspace. */
+/** For an AI that cannot sign in by itself: a complete MCP address carrying a workspace key. */
 function KeyForAi() {
   const [url, setUrl] = useState('');
   const [error, setError] = useState('');
-  if (url) return (
-    <p style={{ marginBottom: 0 }}>Adresse avec ta clé, à garder pour toi : <code style={{ wordBreak: 'break-all' }}>{url}</code></p>
-  );
+  const [copied, setCopied] = useState(false);
+  const [busy, setBusy] = useState(false);
+
+  async function generate(regenerate = false) {
+    setBusy(true);
+    setError('');
+    setCopied(false);
+    try {
+      if (regenerate) await api.revokeKeys('IA');
+      const r = await api.newKey('IA');
+      setUrl(r.mcpUrl);
+    } catch (e) { setError((e as Error).message); } finally { setBusy(false); }
+  }
+
+  async function copy() {
+    try {
+      await navigator.clipboard.writeText(url);
+      setCopied(true);
+    } catch { setError('Copie impossible automatiquement : sélectionne le lien et copie-le manuellement.'); }
+  }
+
   return (
-    <p style={{ marginBottom: 0 }}>
-      Ton IA ne propose pas de connexion ?{' '}
-      <button className="btn" style={{ display: 'inline-flex', marginTop: 8 }} onClick={() => api.newKey('IA').then((r) => setUrl(r.mcpUrl)).catch((e) => setError(e.message))}>Créer une adresse avec clé</button>
-      {error && <span style={{ color: 'var(--danger)' }}> {error}</span>}
-    </p>
+    <div className="key-box">
+      <p><b>Lien MCP avec clé intégrée</b></p>
+      <p>Pour connecter facilement une IA qui ne propose pas OAuth, génère une adresse MCP complète. Elle donne accès à ton espace Stak : ne la partage jamais publiquement, ne la mets pas dans un groupe et ne l’envoie pas à quelqu’un d’autre.</p>
+      {!url && (
+        <button className="btn primary" disabled={busy} onClick={() => void generate(false)}>
+          {busy ? 'Génération…' : 'Créer adresse avec clé'}
+        </button>
+      )}
+      {url && (
+        <>
+          <label>
+            Adresse MCP complète
+            <input readOnly value={url} onFocus={(e) => e.currentTarget.select()} aria-label="Adresse MCP complète avec clé" />
+          </label>
+          <div className="row">
+            <button className="btn primary" onClick={() => void copy()}>{copied ? 'Copié' : 'Copier le lien MCP'}</button>
+            <button className="btn" disabled={busy} onClick={() => void generate(true)}>{busy ? 'Régénération…' : 'Révoquer et régénérer'}</button>
+            <button className="btn" disabled={busy} onClick={() => api.revokeKeys('IA').then(() => { setUrl(''); setCopied(false); }).catch((e) => setError(e.message))}>Révoquer les clés IA</button>
+          </div>
+          <p role="status">{copied ? 'Lien copié. Colle-le seulement dans ton IA.' : 'Garde ce lien comme un mot de passe.'}</p>
+        </>
+      )}
+      {error && <p role="alert" style={{ color: 'var(--danger)' }}>{error}</p>}
+    </div>
   );
 }
 
-/** Private workspace: who sees what, Google to keep projects, a link to open them on another device. */
-function MySpace() {
+/** Private workspace, PWA transfer and recovery. iOS PWA storage is separate from Safari. */
+function MySpace({ projectCount }: { projectCount: number }) {
   const [me, setMe] = useState<Me | null>(null);
   const [link, setLink] = useState('');
+  const [code, setCode] = useState('');
   const [error, setError] = useState('');
+  const [copied, setCopied] = useState('');
+  const standalone = typeof window !== 'undefined' && (
+    window.matchMedia?.('(display-mode: standalone)').matches ||
+    (window.navigator as Navigator & { standalone?: boolean }).standalone === true
+  );
   useEffect(() => { api.me().then(setMe).catch(() => undefined); }, []);
   if (!me) return null;
+
+  const transferCode = link ? new URL(link).searchParams.get('open') ?? '' : '';
+
+  async function copy(value: string, label: string) {
+    try { await navigator.clipboard.writeText(value); setCopied(label); }
+    catch { setError('Copie impossible automatiquement : sélectionne le texte et copie-le manuellement.'); }
+  }
+
+  async function recover() {
+    const raw = code.trim();
+    if (!raw) return;
+    setError('');
+    try {
+      const open = raw.includes('open=') ? new URL(raw).searchParams.get('open') ?? raw : raw;
+      const r = await api.openLink(open);
+      setToken(r.key);
+      location.reload();
+    } catch (e) { setError((e as Error).message); }
+  }
+
   return (
     <div className="mcp-box">
-      <b style={{ color: 'var(--text)' }}>Mon espace</b>
+      <b style={{ color: 'var(--text)' }}>Mon espace et application installée</b>
       <p>Tes designs sont privés : seuls toi et les IA que tu branches les voient.</p>
+      <p>
+        Important avant d’installer Stak sur l’écran d’accueil iPhone : l’application installée peut avoir un stockage séparé de Safari.
+        Elle peut donc s’ouvrir sur un espace vide même si tes projets existent dans Safari. Génère d’abord un lien ou code de transfert,
+        puis ouvre ce lien dans l’application installée ou colle le code ci-dessous. Ne supprime pas Safari et ne vide pas ses données avant le transfert.
+      </p>
+      {standalone && projectCount === 0 && (
+        <p role="alert" style={{ color: 'var(--danger)' }}>
+          Tu es dans l’application installée et aucun projet n’est visible ici. Tes projets Safari ne sont pas forcément perdus :
+          récupère ton espace avec le lien/code de transfert créé dans Safari, ou avec Google si tu l’avais lié.
+        </p>
+      )}
       {me.google
-        ? <p>Projets gardés avec ton compte Google{me.googleEmail ? ` (${me.googleEmail})` : ''}. Sur un autre appareil, choisis « Retrouver mes projets avec Google ».</p>
+        ? <p>Projets gardés avec ton compte Google{me.googleEmail ? ` (${me.googleEmail})` : ''}. Sur un autre appareil ou dans l’application installée, choisis « Retrouver mes projets avec Google ».</p>
         : me.googleAvailable
           ? <p>Pour ne pas les perdre si tu changes d’appareil :{' '}
               <button className="btn primary" style={{ display: 'inline-flex', marginTop: 8 }} onClick={() => api.googleStart('/').then((r) => { location.href = r.url; }).catch((e) => setError(e.message))}>Garder mes projets avec Google</button></p>
-          : <p>Ton espace est enregistré sur cet appareil.</p>}
-      {link
-        ? <p style={{ marginBottom: 0 }}>Ouvre ce lien sur ton autre appareil (valable 24 h) : <code style={{ wordBreak: 'break-all' }}>{link}</code></p>
-        : <p style={{ marginBottom: 0 }}><button className="btn" style={{ display: 'inline-flex' }} onClick={() => api.deviceLink().then((r) => setLink(r.url)).catch((e) => setError(e.message))}>Ouvrir sur un autre appareil</button></p>}
+          : <p>La récupération Google n’est pas activée sur cette version. Utilise le lien/code de transfert avant d’installer ou de changer d’appareil.</p>}
+      {link ? (
+        <div className="key-box">
+          <label>Lien de transfert, valable 24 h<input readOnly value={link} onFocus={(e) => e.currentTarget.select()} /></label>
+          <label>Code de transfert<input readOnly value={transferCode} onFocus={(e) => e.currentTarget.select()} /></label>
+          <div className="row">
+            <button className="btn primary" onClick={() => void copy(link, 'lien')}>{copied === 'lien' ? 'Lien copié' : 'Copier le lien'}</button>
+            <button className="btn" onClick={() => void copy(transferCode, 'code')}>{copied === 'code' ? 'Code copié' : 'Copier le code'}</button>
+          </div>
+          <p>Ce lien/code ouvre ton espace. Garde-le pour toi et utilise-le dans l’application installée.</p>
+        </div>
+      ) : (
+        <p><button className="btn" onClick={() => api.deviceLink().then((r) => setLink(r.url)).catch((e) => setError(e.message))}>Créer un lien/code de transfert</button></p>
+      )}
+      <div className="key-box">
+        <label>
+          Récupérer mon espace dans cette application
+          <input value={code} onChange={(e) => setCode(e.target.value)} placeholder="Colle le lien ou le code de transfert" autoComplete="off" />
+        </label>
+        <button className="btn primary" disabled={!code.trim()} onClick={() => void recover()}>Récupérer mes projets</button>
+      </div>
       {error && <p role="alert" style={{ color: 'var(--danger)' }}>{error}</p>}
     </div>
   );

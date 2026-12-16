@@ -49,7 +49,7 @@ function App() {
 
   if (lost) return (
     <form className="login" onSubmit={(e) => { e.preventDefault(); if (tokenInput.trim()) { setToken(tokenInput.trim()); setLost(false); void load(); } }}>
-      <h1>Calque Studio</h1>
+      <h1>Stak</h1>
       <p className="sub">L’espace enregistré sur cet appareil n’est plus accessible.</p>
       <button className="btn primary" type="button" onClick={() => { clearToken(); setLost(false); void load(); }}>Commencer un nouvel espace</button>
       {meta?.google && <button className="btn" type="button" onClick={() => { clearToken(); void api.googleStart('/').then((r) => { location.href = r.url; }); }}>Retrouver mes projets avec Google</button>}
@@ -60,7 +60,7 @@ function App() {
   );
   if (needToken) return (
     <form className="login" onSubmit={(e) => { e.preventDefault(); setToken(tokenInput.trim()); void load(); }}>
-      <h1>Calque Studio</h1>
+      <h1>Stak</h1>
       <label htmlFor="token">Mot de passe</label>
       <input id="token" type="password" autoComplete="current-password" value={tokenInput} onChange={(e) => setTokenInput(e.target.value)} autoFocus />
       <button className="btn primary" type="submit" disabled={!tokenInput.trim()}>Entrer</button>

@@ -107,7 +107,7 @@ export async function renderPdf(doc: Document, assets: Assets | null, opts: PdfO
   const page = obj(`<< /Type /Page /Parent ${pages} 0 R /MediaBox ${box(0, 0, pageW, pageH)} /BleedBox ${box(sl, sl, trimW + 2 * bl, trimH + 2 * bl)} /TrimBox ${box(tx, ty, trimW, trimH)} /Resources << /XObject << /Im0 ${img} 0 R >> /Font << /F1 ${font} 0 R >> >> /Contents ${cont} 0 R >>`);
   objs[catalog - 1] = Buffer.from(`<< /Type /Catalog /Pages ${pages} 0 R >>`, 'latin1');
   objs[pages - 1] = Buffer.from(`<< /Type /Pages /Kids [${page} 0 R] /Count 1 >>`, 'latin1');
-  const info = obj(`<< /Title (${esc(latin1(doc.name).toString('latin1'))}) /Producer (Calque Studio) /CreationDate (D:${new Date().toISOString().replace(/[-:T]/g, '').slice(0, 14)}Z) >>`);
+  const info = obj(`<< /Title (${esc(latin1(doc.name).toString('latin1'))}) /Producer (Stak) /CreationDate (D:${new Date().toISOString().replace(/[-:T]/g, '').slice(0, 14)}Z) >>`);
 
   const parts: Buffer[] = [Buffer.from('%PDF-1.4\n%\xe2\xe3\xcf\xd3\n', 'latin1')];
   const offsets: number[] = [];

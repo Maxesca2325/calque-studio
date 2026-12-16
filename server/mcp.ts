@@ -639,7 +639,7 @@ ${LAYER_REFERENCE}`,
 
   server.registerTool('export_stak', {
     title: 'Export .stak',
-    description: 'The whole project as a portable .stak JSON (scene graph + metadata + asset URLs + fonts). It can be re-imported here or in another Calque Studio with import_stak.',
+    description: 'The whole project as a portable .stak JSON (scene graph + metadata + asset URLs + fonts). It can be re-imported here or in another Stak with import_stak.',
     inputSchema: { project_id: z.string() },
     annotations: { readOnlyHint: true },
   }, async ({ project_id }) => guard(async () => json(toStak(await store.doc(project_id), publicUrl))));

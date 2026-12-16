@@ -206,6 +206,19 @@ export function createHandler(base: Runtime) {
       send(res, 201, { key, mcpUrl: `${publicUrl}/mcp?key=${encodeURIComponent(key)}` });
       return true;
     }
+    if (parts[0] === 'keys' && parts[1] === 'revoke' && m === 'POST') {
+      const { label } = z.object({ label: z.string().max(80).optional() }).parse(await readJson(req));
+      try {
+        const revoked = await db.rpc<number>('calque_revoke_keys', { p_label: label ?? 'IA' });
+        send(res, 200, { ok: true, revoked });
+      } catch (e) {
+        if (e instanceof SupabaseError && /calque_revoke_keys|PGRST202|404/.test(e.message)) {
+          throw new HttpError(503, 'La révocation des clés IA n’est pas encore activée côté base de données.');
+        }
+        throw e;
+      }
+      return true;
+    }
     if (parts[0] === 'link' && m === 'POST') {
       const link = await db.rpc<string>('calque_new_link');
       send(res, 201, { url: `${publicUrl}/?open=${encodeURIComponent(link)}`, expiresInHours: 24 });

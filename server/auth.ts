@@ -79,7 +79,7 @@ export function createAuth({ accounts, publicUrl, google }: AuthDeps) {
 
   const protectedResource = {
     resource, authorization_servers: [publicUrl], scopes_supported: ['calque'], bearer_methods_supported: ['header'],
-    resource_name: 'Calque Studio',
+    resource_name: 'Stak',
   };
   const authServer = {
     issuer: publicUrl,
@@ -130,7 +130,7 @@ export function createAuth({ accounts, publicUrl, google }: AuthDeps) {
   }
 
   function errorPage(res: ServerResponse, message: string) {
-    sendPage(res, 400, 'Calque Studio', `<h1>Connexion impossible</h1><p>${esc(message)}</p><p class="small">Retourne dans ton IA et ajoute à nouveau Calque Studio.</p>`);
+    sendPage(res, 400, 'Stak', `<h1>Connexion impossible</h1><p>${esc(message)}</p><p class="small">Retourne dans ton IA et ajoute à nouveau Stak.</p>`);
   }
 
   async function authorizePage(res: ServerResponse, url: URL) {
@@ -138,13 +138,13 @@ export function createAuth({ accounts, publicUrl, google }: AuthDeps) {
     if (!q.success) return errorPage(res, 'La demande de ton IA est incomplète (code_challenge S256 requis).');
     const c = await client(q.data.client_id);
     if (!c || !c.redirect_uris.includes(q.data.redirect_uri)) return errorPage(res, 'Cette IA n’est pas enregistrée chez Calque, ou l’adresse de retour ne correspond pas.');
-    if (q.data.resource && q.data.resource.replace(/\/$/, '') !== resource) return errorPage(res, 'Cette demande vise un autre serveur que Calque Studio.');
+    if (q.data.resource && q.data.resource.replace(/\/$/, '') !== resource) return errorPage(res, 'Cette demande vise un autre serveur que Stak.');
     const back = new URL(q.data.redirect_uri);
     const hidden = (['client_id', 'redirect_uri', 'code_challenge', 'state'] as const)
       .map((k) => q.data[k] === undefined ? '' : `<input type="hidden" name="${k}" value="${esc(q.data[k]!)}">`).join('');
     const then = url.pathname + url.search;
-    sendPage(res, 200, 'Brancher Calque Studio', `
-<h1>${esc(c.client_name)} veut utiliser Calque Studio</h1>
+    sendPage(res, 200, 'Brancher Stak', `
+<h1>${esc(c.client_name)} veut utiliser Stak</h1>
 <form method="post" action="/oauth/authorize">${hidden}<input type="hidden" name="key" id="key">
 <p id="has" hidden>Il travaillera dans ton espace Calque de cet appareil. Tes designs restent privés : seuls toi et les IA que tu branches les voient.</p>
 <p id="none">Calque te crée un espace privé, sans inscription. Tes designs ne seront visibles que par toi et les IA que tu branches.</p>
@@ -215,7 +215,7 @@ fetch('/api/google/start',{method:'POST',headers:Object.assign({'content-type':'
   const cookieOf = (state: string) => createHash('sha256').update(state).digest('base64url');
 
   async function googleCallback(req: IncomingMessage, res: ServerResponse, url: URL) {
-    const fail = (m: string) => sendPage(res, 400, 'Calque Studio', `<h1>Google n’a pas pu relier ton espace</h1><p>${esc(m)}</p><a class="btn" href="/">Revenir à Calque</a>`);
+    const fail = (m: string) => sendPage(res, 400, 'Stak', `<h1>Google n’a pas pu relier ton espace</h1><p>${esc(m)}</p><a class="btn" href="/">Revenir à Stak</a>`);
     if (!google) return fail('La connexion Google n’est pas activée.');
     const state = url.searchParams.get('state') ?? '';
     const code = url.searchParams.get('code');
@@ -239,7 +239,7 @@ fetch('/api/google/start',{method:'POST',headers:Object.assign({'content-type':'
     const key = await accounts.server.rpc<string | null>('calque_google_link', { p_state: stateToken, p_sub: String(claims.sub), p_email: String(claims.email ?? '') });
     if (!key) return fail('La demande a expiré. Recommence depuis Calque.');
     res.setHeader('set-cookie', 'calque_gs=; Path=/auth/google; Max-Age=0');
-    sendPage(res, 200, 'Calque Studio', '<h1>C’est fait</h1><p>Tes projets sont gardés avec ton compte Google.</p>',
+    sendPage(res, 200, 'Stak', '<h1>C’est fait</h1><p>Tes projets sont gardés avec ton compte Google.</p>',
       `try{localStorage.setItem(${JSON.stringify(BROWSER_KEY)},${JSON.stringify(key)})}catch(e){}location.replace(${JSON.stringify(then)});`);
   }
 

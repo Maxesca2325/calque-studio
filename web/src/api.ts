@@ -106,6 +106,7 @@ export const api = {
   submitContext: (body: ContextSubmissionInput) =>
     call<{ ok: boolean; id?: string; status: string }>('/api/context-submissions', { method: 'POST', body: JSON.stringify(body) }),
   newKey: (label: string) => call<{ key: string; mcpUrl: string }>('/api/keys', { method: 'POST', body: JSON.stringify({ label }) }),
+  revokeKeys: (label = 'IA') => call<{ ok: boolean; revoked: number }>('/api/keys/revoke', { method: 'POST', body: JSON.stringify({ label }) }),
   deviceLink: () => call<{ url: string; expiresInHours: number }>('/api/link', { method: 'POST' }),
   googleStart: (then = '/') => call<{ url: string }>('/api/google/start', { method: 'POST', body: JSON.stringify({ then }) }),
   list: () => call<ProjectSummary[]>('/api/projects'),
