@@ -1,14 +1,14 @@
 import { z } from 'zod';
 
-const clean = (max: number) => z.string().trim().max(max).transform((s) => s.replace(/\s+/g, ' '));
+const clean = (max: number, min = 0) => z.string().trim().min(min).max(max).transform((s) => s.replace(/\s+/g, ' '));
 const optionalClean = (max: number) => clean(max).optional().transform((s) => s || undefined);
 
 export const ContextSubmissionBody = z.object({
   email: z.string().trim().toLowerCase().email('Adresse email invalide').max(254),
   name: optionalClean(100),
-  country: clean(80).min(2, 'Pays requis'),
+  country: clean(80, 2),
   city: optionalClean(80),
-  language: clean(60).min(2, 'Langue requise'),
+  language: clean(60, 2),
   format: z.enum(['flyer', 'affiche', 'carrousel', 'autre']),
   sector: optionalClean(100),
   context: z.string().trim().min(20, 'Décris le contexte en au moins 20 caractères').max(4000),
