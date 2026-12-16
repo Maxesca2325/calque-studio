@@ -2,6 +2,8 @@ import { rest, SupabaseError, type Rest, type SupabaseConfig } from './supabase'
 import { SupabaseStore, type Store } from './store';
 import { SupabaseFiles, type FileBucket, type FileStorage } from './files';
 import { Assets } from './assets';
+import type { ContextSubmission } from './contextSubmissions';
+import { contextSubmissionPayload } from './contextSubmissions';
 
 /** What a valid credential opens. */
 export interface Workspace {
@@ -81,4 +83,23 @@ export class Accounts {
       throw e;
     }
   }
+  /** Store one community context submission. Server-only RPC; submissions stay private. */
+  async submitContext(submission: ContextSubmission, ip: string): Promise<{ id: string; status: string }> {
+    try {
+      return await this.server.rpc<{ id: string; status: string }>('calque_submit_context', {
+        p_payload: contextSubmissionPayload(submission),
+        p_ip: ip,
+      });
+    } catch (e) {
+      if (e instanceof SupabaseError && /rate_limited/.test(e.message)) {
+        throw new AccountError(429, 'RATE_LIMITED', 'Trop d’envois depuis cette connexion. Réessaie plus tard.');
+      }
+      if (e instanceof SupabaseError && /calque_submit_context|PGRST202|404/.test(e.message)) {
+        throw new AccountError(503, 'CONTEXT_NOT_READY', 'La collecte de contexte n’est pas encore activée côté base de données.');
+      }
+      throw e;
+    }
+  }
+
 }
+

@@ -20,6 +20,7 @@ import { SupabaseError } from './supabase';
 import type { Runtime } from './runtime';
 import { createAuth, clientIp } from './auth';
 import { AccountError } from './accounts';
+import { isHoneypotFilled, parseContextSubmission } from './contextSubmissions';
 import { StakError, toStak } from '../core/stak';
 import { searchStockPhotos, STOCK_PROVIDERS, StockError } from './stock';
 import { IconError, iconSvg, searchIcons, sizedSvg } from './icons';
@@ -161,6 +162,18 @@ export function createHandler(base: Runtime) {
         mcpUrl: `${publicUrl}/mcp`, realtime: base.realtime,
         workspaces: !!accounts, google: !!base.google,
       });
+      return true;
+    }
+    if (parts[0] === 'context-submissions' && m === 'POST') {
+      const submission = parseContextSubmission(await readJson(req));
+      // Honeypot filled: answer like a success, store nothing.
+      if (isHoneypotFilled(submission)) {
+        send(res, 201, { ok: true, status: 'pending' });
+        return true;
+      }
+      if (!accounts) throw new HttpError(503, 'La collecte de contexte est disponible sur la version hébergée de Stak.');
+      const saved = await accounts.submitContext(submission, clientIp(req));
+      send(res, 201, { ok: true, ...saved });
       return true;
     }
     if (!accounts) return false;
