@@ -296,7 +296,7 @@ function KeyForAi() {
   );
 }
 
-/** Private workspace, PWA transfer and recovery. iOS PWA storage is separate from Safari. */
+/** Private workspace, installed-app transfer and recovery on Android and iOS. Browser and installed-app storage can be separate. */
 function MySpace({ projectCount }: { projectCount: number }) {
   const [me, setMe] = useState<Me | null>(null);
   const [link, setLink] = useState('');
@@ -334,14 +334,14 @@ function MySpace({ projectCount }: { projectCount: number }) {
       <b style={{ color: 'var(--text)' }}>Mon espace et application installée</b>
       <p>Tes designs sont privés : seuls toi et les IA que tu branches les voient.</p>
       <p>
-        Important avant d’installer Stak sur l’écran d’accueil iPhone : l’application installée peut avoir un stockage séparé de Safari.
-        Elle peut donc s’ouvrir sur un espace vide même si tes projets existent dans Safari. Génère d’abord un lien ou code de transfert,
-        puis ouvre ce lien dans l’application installée ou colle le code ci-dessous. Ne supprime pas Safari et ne vide pas ses données avant le transfert.
+        Important avant d’installer Stak sur l’écran d’accueil, sur Android ou iOS : l’application installée peut avoir un stockage séparé de ton navigateur.
+        Elle peut donc s’ouvrir sur un espace vide même si tes projets existent dans ton navigateur. Génère d’abord un lien ou code de transfert,
+        puis ouvre ce lien dans l’application installée ou colle le code ci-dessous. Ne vide pas les données de ton navigateur avant le transfert.
       </p>
       {standalone && projectCount === 0 && (
         <p role="alert" style={{ color: 'var(--danger)' }}>
-          Tu es dans l’application installée et aucun projet n’est visible ici. Tes projets Safari ne sont pas forcément perdus :
-          récupère ton espace avec le lien/code de transfert créé dans Safari, ou avec Google si tu l’avais lié.
+          Tu es dans l’application installée et aucun projet n’est visible ici. Tes projets du navigateur ne sont pas forcément perdus :
+          récupère ton espace avec le lien/code de transfert créé dans ton navigateur, ou avec Google si tu l’avais lié.
         </p>
       )}
       {me.google

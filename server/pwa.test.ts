@@ -40,3 +40,13 @@ test('the installed app is named Stak and uses its logo icons', () => {
   for (const tag of ['rel="manifest" href="/manifest.webmanifest"', 'rel="apple-touch-icon" href="/apple-touch-icon.png"', 'href="/favicon.ico"'])
     assert.ok(html.includes(tag), tag);
 });
+
+
+test('installed-app transfer copy is generic for Android and iOS browsers', () => {
+  const home = readFileSync(join(ROOT, 'web', 'src', 'Home.tsx'), 'utf8');
+  assert.ok(home.includes('sur Android ou iOS'));
+  assert.ok(home.includes('stockage séparé de ton navigateur'));
+  assert.ok(home.includes('Tes projets du navigateur'));
+  assert.ok(!home.includes('Safari'));
+  assert.ok(!home.includes('écran d’accueil iPhone'));
+});
