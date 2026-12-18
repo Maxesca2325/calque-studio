@@ -4,6 +4,7 @@ import type { Operation } from '../../core/ops';
 import { childToCanvas, layerBounds } from '../../core/geometry';
 import type { PenPath } from '../../core/pen';
 import { penDraftLayer } from '../../core/penDraft';
+import { penEditFromLayer } from '../../core/penEdit';
 import { copyLayers, freshId, parseLayers, readLayers, withFreshIds } from './clipboard';
 import { api, type Commit, type Meta } from './api';
 import { useProject } from './useProject';
@@ -60,6 +61,7 @@ export function Editor({ id, meta, onBack }: { id: string; meta: Meta; onBack: (
   const toggleSelect = (sid: string) => setSelectedIds((ids) => (ids.includes(sid) ? ids.filter((x) => x !== sid) : [...ids, sid]));
   const [panel, setPanel] = useState<string | null>(null);
   const [penMode, setPenMode] = useState(false);
+  const [penEditId, setPenEditId] = useState<string | null>(null);
   const [toasts, setToasts] = useState<Toast[]>([]);
   const [aiFlash, setAiFlash] = useState<{ ids: string[]; key: number }>({ ids: [], key: 0 });
   const fileInput = useRef<HTMLInputElement>(null);
@@ -180,6 +182,19 @@ export function Editor({ id, meta, onBack }: { id: string; meta: Meta; onBack: (
     setPanel(path.closed ? 'color' : 'stroke');
   }
 
+  // A path with holes or several pieces is refused whole, never half-opened:
+  // it stays on the raw d field of the Forme panel, and the toast says so.
+  function startPenEdit(l: ShapeLayer) {
+    if (l.locked || l.shape !== 'path' || !l.d) return;
+    if (!penEditFromLayer(l.d, l, l.rotation)) {
+      toast({ kind: 'info', text: <><b>Ce tracé ne s’ouvre pas à la plume</b> — il a un trou ou plusieurs morceaux. Il reste modifiable dans le champ Tracé SVG ci-dessous, intact.</> }, 7000);
+      setPanel('kind');
+      return;
+    }
+    setPanel(null);
+    setPenEditId(l.id);
+  }
+
   async function onFile(file: File | undefined) {
     if (!file || !doc) return;
     try {
@@ -295,6 +310,15 @@ export function Editor({ id, meta, onBack }: { id: string; meta: Meta; onBack: (
     const onKey = (e: KeyboardEvent) => {
       if (typing(e.target)) return;
       if (penMode) { if (e.key === 'Escape') setPenMode(false); return; }
+      if (penEditId) {
+        // Undo and redo stay live (one gesture, one step); Supprimer must never
+        // delete the whole layer while a point is being edited.
+        const m = e.metaKey || e.ctrlKey;
+        if (e.key === 'Escape') setPenEditId(null);
+        else if (m && e.key.toLowerCase() === 'z') { e.preventDefault(); void (e.shiftKey ? p.redo() : p.undo()); }
+        else if (m && e.key.toLowerCase() === 'y') { e.preventDefault(); void p.redo(); }
+        return;
+      }
       const mod = e.metaKey || e.ctrlKey;
       if (mod && e.key.toLowerCase() === 'z') { e.preventDefault(); void (e.shiftKey ? p.redo() : p.undo()); return; }
       if (mod && e.key.toLowerCase() === 'y') { e.preventDefault(); void p.redo(); return; }
@@ -333,7 +357,7 @@ export function Editor({ id, meta, onBack }: { id: string; meta: Meta; onBack: (
       }
     };
     const onPaste = (e: ClipboardEvent) => {
-      if (typing(e.target) || penMode) return;
+      if (typing(e.target) || penMode || penEditId) return;
       const copied = parseLayers(e.clipboardData?.getData('text/plain'));
       if (copied) { e.preventDefault(); pasteLayers(copied); return; }
       const f = [...(e.clipboardData?.files ?? [])].find((x) => x.type.startsWith('image/'));
@@ -387,6 +411,8 @@ export function Editor({ id, meta, onBack }: { id: string; meta: Meta; onBack: (
     ];
   } else if (selected.type === 'shape') {
     tools = [
+      ...(selected.shape === 'path' && selected.d && !selected.locked
+        ? [t('pen-edit', 'Modifier le tracé', Icons.pen, () => startPenEdit(selected))] : []),
       t('kind', 'Forme', Icons.shape), t('color', 'Couleur', Icons.color), t('stroke', 'Contour', Icons.outline),
       t('radius', 'Coins', Icons.corner), t('shadow', 'Ombre', Icons.shadow), t('layer', 'Calque', Icons.layer),
     ];
@@ -494,7 +520,7 @@ export function Editor({ id, meta, onBack }: { id: string; meta: Meta; onBack: (
     if (selected.type === 'shape') {
       const b = bind(selected as ShapeLayer);
       switch (panel) {
-        case 'kind': return <ShapeKindPanel b={b} />;
+        case 'kind': return <ShapeKindPanel b={b} onPenEdit={() => startPenEdit(b.layer)} />;
         case 'color': return <PaintEditor paint={b.layer.fill} allowNone swatches={swatches} onPreview={(f) => b.preview({ fill: f })} onCommit={(f) => b.commit({ fill: f })} />;
         case 'stroke': return <StrokePanel b={b} swatches={swatches} />;
         case 'radius': return <RadiusPanel b={b} />;
@@ -530,7 +556,7 @@ export function Editor({ id, meta, onBack }: { id: string; meta: Meta; onBack: (
 
   const body = panel ? panelBody() : null;
   const sheet = body ? <Sheet key={panel} title={TITLES[panel!] ?? ''} onClose={() => setPanel(null)}>{body}</Sheet> : null;
-  const issuesHint = desktop && !sheet && !penMode ? <p className="side-empty">Sélectionne un élément pour voir ses réglages.<br /><br />Double-clic sur un texte pour le modifier. Glisse une image depuis ton ordinateur ou colle-la (Ctrl+V).</p> : null;
+  const issuesHint = desktop && !sheet && !penMode && !penEditId ? <p className="side-empty">Sélectionne un élément pour voir ses réglages.<br /><br />Double-clic sur un texte pour le modifier. Glisse une image depuis ton ordinateur ou colle-la (Ctrl+V).</p> : null;
 
   return (
     <div className="editor">
@@ -542,18 +568,19 @@ export function Editor({ id, meta, onBack }: { id: string; meta: Meta; onBack: (
         </div>
         <button className="btn ghost icon" onClick={() => void p.undo()} disabled={!p.canUndo || penMode} aria-label="Annuler">{Icons.undo}</button>
         <button className="btn ghost icon" onClick={() => void p.redo()} disabled={!p.canRedo || penMode} aria-label="Rétablir">{Icons.redo}</button>
-        <button className="btn primary" disabled={penMode} onClick={() => { select(null); setPanel('export'); }}>{Icons.export}<span>Exporter</span></button>
+        <button className="btn primary" disabled={penMode || !!penEditId} onClick={() => { select(null); setPanel('export'); }}>{Icons.export}<span>Exporter</span></button>
       </header>
 
       <Stage doc={doc} selectedId={selectedId} selectedIds={selectedIds} onSelect={select} onToggle={toggleSelect}
         onSelectMany={(ids) => { setSelectedIds(ids); if (ids.length !== 1) setPanel((x) => (x === 'layers' || x === 'export' ? x : null)); }}
         onTransient={p.setTransient} onCommit={commit}
         onEditText={(lid) => { setSelectedId(lid); setPanel('text'); }} aiFlash={aiFlash} grid={grid}
-        pen={penMode} onPenFinish={finishPen} onPenCancel={() => setPenMode(false)} />
+        pen={penMode} onPenFinish={finishPen} onPenCancel={() => setPenMode(false)}
+        penEditId={penEditId} onPenEditDone={() => setPenEditId(null)} onError={onError} />
 
       {desktop && <aside className="side">{sheet ?? issuesHint}</aside>}
 
-      {!penMode && <div className="dock">
+      {!penMode && !penEditId && <div className="dock">
         {!desktop && sheet}
         <nav className="toolbar" aria-label="Outils">
           {tools.map((tool) => (

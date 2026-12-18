@@ -274,6 +274,9 @@ button { cursor: pointer; }
 .pen-hint span { display: block; margin-top: 2px; font-size: 12.5px; color: var(--text-2); }
 .pen-actions { display: flex; gap: 8px; }
 .pen-actions .btn { flex: 1; min-height: 48px; padding: 0 8px; }
+.pen-actions.wrap { flex-wrap: wrap; }
+.pen-actions.wrap .btn { flex: 1 1 42%; }
+.pen-anchor.selected { stroke-width: 3; }
 .pen-start { width: 100%; justify-content: flex-start; gap: 12px; min-height: 60px; margin-bottom: 12px; text-align: left; }
 .pen-start svg { width: 26px; height: 26px; color: var(--sel); }
 .pen-start b { display: block; font-size: 15px; }

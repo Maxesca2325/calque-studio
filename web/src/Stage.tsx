@@ -11,6 +11,11 @@ import {
   PEN_CLOSE_PX, newPenDraft, penCancelPending, penCanFinish, penDrag, penPress,
   penPreviewPath, penRelease, penUndoPoint, type PenDraft,
 } from '../../core/penDraft';
+import {
+  penEditCanDelete, penEditCanToggleClosed, penEditConvert, penEditDelete, penEditDragTo,
+  penEditFromLayer, penEditLayerProps, penEditPress, penEditRelease, penEditToggleClosed,
+  type PenEditDrag,
+} from '../../core/penEdit';
 
 const rad = (d: number) => (d * Math.PI) / 180;
 const r1 = (n: number) => Math.round(n * 10) / 10;
@@ -63,7 +68,8 @@ type Gesture =
   | { kind: 'rotate'; id: string; start: Layer }
   | { kind: 'camera'; startScale: number; startD: number; cpx: number; cpy: number }
   | { kind: 'marquee'; x0: number; y0: number; add: boolean; base: string[] }
-  | { kind: 'pen' };
+  | { kind: 'pen' }
+  | { kind: 'pen-edit'; drag: PenEditDrag | null };
 
 interface Props {
   doc: Document;
@@ -81,6 +87,10 @@ interface Props {
   pen: boolean;
   onPenFinish: (path: PenPath) => void;
   onPenCancel: () => void;
+  /** Existing path being edited by its anchors, or null. Every gesture commits once, like moving a layer. */
+  penEditId: string | null;
+  onPenEditDone: () => void;
+  onError: (m: string) => void;
 }
 
 /** Union bounding box of several layers (axis-aligned, rotation included). */
@@ -91,7 +101,7 @@ function unionBounds(layers: Layer[]): Box {
   return { x, y, width: Math.max(...bs.map((b) => b.x + b.width)) - x, height: Math.max(...bs.map((b) => b.y + b.height)) - y };
 }
 
-export function Stage({ doc, selectedId, selectedIds, onSelect, onToggle, onSelectMany, onTransient, onCommit, onEditText, aiFlash, grid, pen, onPenFinish, onPenCancel }: Props) {
+export function Stage({ doc, selectedId, selectedIds, onSelect, onToggle, onSelectMany, onTransient, onCommit, onEditText, aiFlash, grid, pen, onPenFinish, onPenCancel, penEditId, onPenEditDone, onError }: Props) {
   const stageRef = useRef<HTMLDivElement>(null);
   const canvasRef = useRef<HTMLCanvasElement>(null);
   const [size, setSize] = useState({ w: 0, h: 0 });
@@ -104,6 +114,9 @@ export function Stage({ doc, selectedId, selectedIds, onSelect, onToggle, onSele
   const [penHover, setPenHover] = useState<PenXY | null>(null);
   // Every entry into pen mode starts a blank draft; leaving it drops the preview.
   useEffect(() => { setDraft(newPenDraft()); setPenHover(null); }, [pen]);
+  const [editSelected, setEditSelected] = useState<number | null>(null);
+  const [editPreview, setEditPreview] = useState<PenPath | null>(null);
+  useEffect(() => { setEditSelected(null); setEditPreview(null); }, [penEditId]);
   const gesture = useRef<Gesture | null>(null);
   const pointers = useRef(new Map<number, { x: number; y: number }>());
   const lastTap = useRef({ id: '', t: 0 });
@@ -193,6 +206,26 @@ export function Stage({ doc, selectedId, selectedIds, onSelect, onToggle, onSele
   const selectedLayers = selectedIds.map((id) => doc.layers.find((l) => l.id === id)).filter((l): l is Layer => !!l);
   const multi = selectedLayers.length >= 2;
 
+  // The anchors re-derive from the layer on every render, so an undo, a redo or
+  // an agent edit during the session lands under the finger instead of being
+  // overwritten by a stale copy. Only the gesture in progress is local.
+  const editLayer = penEditId ? doc.layers.find((l) => l.id === penEditId) : undefined;
+  const editBase = editLayer?.type === 'shape' && editLayer.shape === 'path' && editLayer.d && !editLayer.locked
+    ? penEditFromLayer(editLayer.d, editLayer, editLayer.rotation) : null;
+  const editing = !!(editLayer && editBase);
+  const editPath = editPreview ?? editBase;
+  const editIndex = editPath && editSelected !== null && editSelected < editPath.points.length ? editSelected : null;
+  // Deleted, locked, or undone back to a compound path: leave cleanly rather than edit a ghost.
+  useEffect(() => { if (penEditId && !editing) onPenEditDone(); }, [penEditId, editing, onPenEditDone]);
+  const commitEdit = (path: PenPath | null) => {
+    const props = path && penEditLayerProps(path);
+    if (editLayer && props) onCommit([{ op: 'update', id: editLayer.id, props }]);
+    else {
+      onTransient(null);
+      if (path) onError('Tracé trop détaillé pour être enregistré : retire quelques points.');
+    }
+  };
+
   const emit = (id: string, props: Partial<Layer>) => emitMany([{ id, props }]);
   const emitMany = (edits: Edit[]) => {
     latest.current = edits;
@@ -271,6 +304,7 @@ export function Stage({ doc, selectedId, selectedIds, onSelect, onToggle, onSele
       // A second finger means zoom or pan, never a pen point: drop the anchor under the first finger.
       setDraft(penCancelPending);
       setPenHover(null);
+      setEditPreview(null); // and never a half-pulled anchor: the edit gesture is dropped, uncommitted
       onTransient(null);
       latest.current = null;
       setActive(false);
@@ -283,6 +317,19 @@ export function Stage({ doc, selectedId, selectedIds, onSelect, onToggle, onSele
       gesture.current = { kind: 'pen' };
       setPenHover(null);
       setDraft((d) => penPress(d, p, view.current?.ds ?? ds));
+      return;
+    }
+
+    if (editing && editBase && editLayer) {
+      const press = penEditPress(editBase, editIndex, p, view.current?.ds ?? ds);
+      setEditSelected(press.selected);
+      gesture.current = { kind: 'pen-edit', drag: press.drag };
+      if (press.drag?.inserted) {
+        // The new point is on screen at once, in the real shape, before the finger lifts.
+        setEditPreview(press.drag.path);
+        const props = penEditLayerProps(press.drag.path);
+        if (props) onTransient({ id: editLayer.id, props });
+      }
       return;
     }
 
@@ -356,6 +403,14 @@ export function Stage({ doc, selectedId, selectedIds, onSelect, onToggle, onSele
 
     if (g.kind === 'pen') {
       setDraft((d) => penDrag(d, p));
+    } else if (g.kind === 'pen-edit') {
+      if (!g.drag || !editLayer) return;
+      g.drag = penEditDragTo(g.drag, p, view.current?.ds ?? ds);
+      if (g.drag.moved || g.drag.inserted) {
+        setEditPreview(g.drag.path);
+        const props = penEditLayerProps(g.drag.path);
+        if (props) onTransient({ id: editLayer.id, props });
+      } else { setEditPreview(null); onTransient(null); }
     } else if (g.kind === 'marquee') {
       setMarquee({ x: Math.min(g.x0, p.x), y: Math.min(g.y0, p.y), width: Math.abs(p.x - g.x0), height: Math.abs(p.y - g.y0) });
     } else if (g.kind === 'move') {
@@ -433,6 +488,12 @@ export function Stage({ doc, selectedId, selectedIds, onSelect, onToggle, onSele
       setDraft((d) => (cancelled ? penCancelPending(d) : penRelease(d, end, scale)));
       return;
     }
+    if (g.kind === 'pen-edit') {
+      setEditPreview(null);
+      // One commit when the finger lifts, none for a tap or a cancelled touch.
+      commitEdit(!cancelled && g.drag ? penEditRelease(g.drag) : null);
+      return;
+    }
     if (g.kind === 'marquee') {
       const r = { x: Math.min(g.x0, end.x), y: Math.min(g.y0, end.y), width: Math.abs(end.x - g.x0), height: Math.abs(end.y - g.y0) };
       if (r.width * scale < 4 && r.height * scale < 4) {
@@ -464,12 +525,17 @@ export function Stage({ doc, selectedId, selectedIds, onSelect, onToggle, onSele
         ? 'Touche pour un coin. Touche et glisse pour une courbe.'
         : 'Continue ton tracé, ou touche le premier point entouré pour fermer la forme.';
 
+  const editPoint = editPath && editIndex !== null ? editPath.points[editIndex] : null;
+  const editHint = editPoint
+    ? `Point ${(editIndex as number) + 1} sur ${editPath?.points.length}, ${editPoint.kind === 'smooth' ? 'doux' : 'en coin'}. ${editPoint.in || editPoint.out ? 'Glisse-le, ou glisse ses poignées pour courber le trait.' : 'Glisse-le, ou touche Rendre doux pour le courber.'}`
+    : 'Touche un point pour le choisir et le glisser. Touche le trait pour ajouter un point à cet endroit, sans changer le dessin.';
+
   const g = gesture.current;
   const sizeBadge = active && selected && g && g.kind === 'resize'
     ? `${selected.width}×${selected.height}${selected.type === 'text' ? ` · ${Math.round(selected.fontSize)}px` : ''}` : null;
 
   return (
-    <div className={`stage ${pen ? 'pen-mode' : ''}`} ref={stageRef} onPointerDown={onDown} onPointerMove={onMove} onPointerUp={onUp} onPointerCancel={(e) => onUp(e, true)} onPointerLeave={() => setPenHover(null)}>
+    <div className={`stage ${pen || editing ? 'pen-mode' : ''}`} ref={stageRef} onPointerDown={onDown} onPointerMove={onMove} onPointerUp={onUp} onPointerCancel={(e) => onUp(e, true)} onPointerLeave={() => setPenHover(null)}>
       <canvas ref={canvasRef} className="doc" style={{ left: ox, top: oy, width: W * ds, height: H * ds }}
         role="img" aria-label={`Design ${doc.name}`} />
       {grid.show && grid.size * ds >= 3 && (
@@ -511,7 +577,7 @@ export function Stage({ doc, selectedId, selectedIds, onSelect, onToggle, onSele
         <div className="marquee" style={{ left: ox + marquee.x * ds, top: oy + marquee.y * ds, width: marquee.width * ds, height: marquee.height * ds }} />
       )}
 
-      {multi && (() => {
+      {!editing && multi && (() => {
         const u = unionBounds(selectedLayers);
         return (
           <div className="sel-box multi" style={{ left: ox + u.x * ds, top: oy + u.y * ds, width: u.width * ds, height: u.height * ds }}>
@@ -526,7 +592,7 @@ export function Stage({ doc, selectedId, selectedIds, onSelect, onToggle, onSele
         );
       })()}
 
-      {selected && selected.visible && (
+      {!editing && selected && selected.visible && (
         <div className={`sel-box ${selected.locked ? 'locked' : ''} ${selected.type === 'group' ? 'group' : ''}`} style={box(selected)}>
           {selected.type === 'group' && selected.children.map((c) => (
             <div key={c.id} className="child-box" style={{
@@ -595,7 +661,49 @@ export function Stage({ doc, selectedId, selectedIds, onSelect, onToggle, onSele
         </div>
       )}
 
-      {!pen && !doc.layers.length && <p className="empty-hint">Ajoute un texte, une image ou une forme — ou demande à ton IA de le faire.</p>}
+      {editing && editPath && ds > 0 && (
+        <svg className="pen-overlay" width={size.w} height={size.h} aria-hidden="true">
+          <g transform={`translate(${ox} ${oy}) scale(${ds})`}>
+            {penToPathD(editPath) && <path d={penToPathD(editPath)} className="pen-shape" vectorEffect="non-scaling-stroke" />}
+            {editPoint && [editPoint.in, editPoint.out].map((h, j) => h && (
+              <g key={j}>
+                <line x1={editPoint.x} y1={editPoint.y} x2={h.x} y2={h.y} className="pen-handle-line" vectorEffect="non-scaling-stroke" />
+                <circle cx={h.x} cy={h.y} r={8 / ds} className="pen-handle" vectorEffect="non-scaling-stroke" />
+              </g>
+            ))}
+            {editPath.points.map((q, i) => (
+              <g key={i}>
+                {i === editIndex && <circle cx={q.x} cy={q.y} r={17 / ds} className="pen-close-target" vectorEffect="non-scaling-stroke" />}
+                <circle cx={q.x} cy={q.y} r={(i === editIndex ? 10 : 7.5) / ds}
+                  className={`pen-anchor ${q.kind === 'smooth' ? 'smooth' : ''} ${i === editIndex ? 'selected' : ''}`} vectorEffect="non-scaling-stroke" />
+              </g>
+            ))}
+          </g>
+        </svg>
+      )}
+
+      {editing && editPath && (
+        <div className="pen-bar" onPointerDown={(e) => e.stopPropagation()}>
+          <p className="pen-hint" aria-live="polite"><b>Tracé</b> {editHint}<span>Deux doigts pour zoomer ou déplacer la vue. Chaque geste est enregistré et s’annule avec la flèche Annuler en haut.</span></p>
+          <div className="pen-actions wrap">
+            <button className="btn" disabled={!editPoint}
+              onClick={() => commitEdit(penEditConvert(editPath, editIndex))}>
+              {editPoint?.kind === 'smooth' ? 'Faire un coin' : 'Rendre doux'}
+            </button>
+            <button className="btn" disabled={!penEditCanDelete(editPath, editIndex)}
+              onClick={() => { const r = penEditDelete(editPath, editIndex); if (r) { setEditSelected(r.selected); commitEdit(r.path); } }}>
+              Supprimer le point
+            </button>
+            <button className="btn" disabled={!penEditCanToggleClosed(editPath)}
+              onClick={() => commitEdit(penEditToggleClosed(editPath))}>
+              {editPath.closed ? 'Rouvrir la forme' : 'Fermer la forme'}
+            </button>
+            <button className="btn primary" onClick={onPenEditDone}>Terminé</button>
+          </div>
+        </div>
+      )}
+
+      {!pen && !editing && !doc.layers.length && <p className="empty-hint">Ajoute un texte, une image ou une forme — ou demande à ton IA de le faire.</p>}
 
       <div className="zoom-ctl" onPointerDown={(e) => e.stopPropagation()}>
         <button className="btn ghost icon" aria-label="Dézoomer" onClick={() => zoomBy(1 / 1.25)}>−</button>

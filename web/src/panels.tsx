@@ -2,6 +2,7 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import type { Background, ChildLayer, Document, GroupLayer, ImageLayer, Layer, Paint, Shadow, ShapeLayer, TextLayer } from '../../core/schema';
 import { BLEND_MODES } from '../../core/schema';
 import { isValidPath } from '../../core/path';
+import { penEditFromLayer } from '../../core/penEdit';
 import type { Operation } from '../../core/ops';
 import { renderDocument } from '../../core/render';
 import { scaleStyle, type TextStylePreset } from '../../core/presets';
@@ -350,7 +351,7 @@ export const PATH_PRESETS: { id: string; label: string; d: string; fillRule?: 'e
   { id: 'ring', label: 'Anneau', fillRule: 'evenodd', d: 'M50 2 A48 48 0 1 1 49.99 2 Z M50 26 A24 24 0 1 0 50.01 26 Z' },
 ];
 
-export function ShapeKindPanel({ b }: { b: Bind<ShapeLayer> }) {
+export function ShapeKindPanel({ b, onPenEdit }: { b: Bind<ShapeLayer>; onPenEdit?: () => void }) {
   const l = b.layer;
   const [draft, setDraft] = useState(l.d ?? '');
   useEffect(() => setDraft(l.d ?? ''), [l.d]);
@@ -368,6 +369,11 @@ export function ShapeKindPanel({ b }: { b: Bind<ShapeLayer> }) {
           </button>
         ))}
       </div>
+      {l.shape === 'path' && l.d && onPenEdit && !l.locked && (
+        penEditFromLayer(l.d, l, l.rotation)
+          ? <button className="btn pen-start" style={{ marginTop: 14 }} onClick={onPenEdit}>{Icons.pen}<span><b>Modifier le tracé au doigt</b><small>Déplacer les points et les courbes, en ajouter, en retirer</small></span></button>
+          : <p className="hint" style={{ marginTop: 14 }}>Ce tracé a un trou ou plusieurs morceaux : la plume ne l’ouvre pas, pour ne rien perdre. Il se modifie dans le champ Tracé SVG ci-dessous.</p>
+      )}
       {l.shape === 'path' && (
         <div className="field">
           <label htmlFor="path-d">Tracé SVG (d) — grille conseillée 0 0 100 100</label>
