@@ -2,6 +2,8 @@ import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react'
 import type { Background, IconLayer, ImageLayer, Layer, ShapeLayer, TextLayer } from '../../core/schema';
 import type { Operation } from '../../core/ops';
 import { childToCanvas, layerBounds } from '../../core/geometry';
+import type { PenPath } from '../../core/pen';
+import { penDraftLayer } from '../../core/penDraft';
 import { copyLayers, freshId, parseLayers, readLayers, withFreshIds } from './clipboard';
 import { api, type Commit, type Meta } from './api';
 import { useProject } from './useProject';
@@ -57,6 +59,7 @@ export function Editor({ id, meta, onBack }: { id: string; meta: Meta; onBack: (
   const setSelectedId = (sid: string | null) => setSelectedIds(sid ? [sid] : []);
   const toggleSelect = (sid: string) => setSelectedIds((ids) => (ids.includes(sid) ? ids.filter((x) => x !== sid) : [...ids, sid]));
   const [panel, setPanel] = useState<string | null>(null);
+  const [penMode, setPenMode] = useState(false);
   const [toasts, setToasts] = useState<Toast[]>([]);
   const [aiFlash, setAiFlash] = useState<{ ids: string[]; key: number }>({ ids: [], key: 0 });
   const fileInput = useRef<HTMLInputElement>(null);
@@ -156,6 +159,25 @@ export function Editor({ id, meta, onBack }: { id: string; meta: Meta; onBack: (
     } }]);
     setSelectedId(lid);
     setPanel('color');
+  }
+
+  function startPen() {
+    setSelectedIds([]);
+    setPanel(null);
+    setPenMode(true);
+  }
+
+  // One commit for the whole drawing, so one undo takes it back. The layer is an
+  // ordinary path shape: Couleur, Contour, Ombre and Calque edit it from here.
+  function finishPen(path: PenPath) {
+    if (!doc) return;
+    const fields = penDraftLayer(path, Math.min(doc.canvas.width, doc.canvas.height));
+    setPenMode(false);
+    if (!fields) return;
+    const lid = newId('plume');
+    commit([{ op: 'add', layer: { type: 'shape', id: lid, shape: 'path', ...fields } }]);
+    setSelectedId(lid);
+    setPanel(path.closed ? 'color' : 'stroke');
   }
 
   async function onFile(file: File | undefined) {
@@ -272,6 +294,7 @@ export function Editor({ id, meta, onBack }: { id: string; meta: Meta; onBack: (
     const typing = (t: EventTarget | null) => t instanceof HTMLElement && (t.isContentEditable || ['INPUT', 'TEXTAREA', 'SELECT'].includes(t.tagName));
     const onKey = (e: KeyboardEvent) => {
       if (typing(e.target)) return;
+      if (penMode) { if (e.key === 'Escape') setPenMode(false); return; }
       const mod = e.metaKey || e.ctrlKey;
       if (mod && e.key.toLowerCase() === 'z') { e.preventDefault(); void (e.shiftKey ? p.redo() : p.undo()); return; }
       if (mod && e.key.toLowerCase() === 'y') { e.preventDefault(); void p.redo(); return; }
@@ -310,7 +333,7 @@ export function Editor({ id, meta, onBack }: { id: string; meta: Meta; onBack: (
       }
     };
     const onPaste = (e: ClipboardEvent) => {
-      if (typing(e.target)) return;
+      if (typing(e.target) || penMode) return;
       const copied = parseLayers(e.clipboardData?.getData('text/plain'));
       if (copied) { e.preventDefault(); pasteLayers(copied); return; }
       const f = [...(e.clipboardData?.files ?? [])].find((x) => x.type.startsWith('image/'));
@@ -339,7 +362,7 @@ export function Editor({ id, meta, onBack }: { id: string; meta: Meta; onBack: (
   } else if (!selected) {
     tools = [
       t('add-text', 'Texte', Icons.text, addText), t('add-image', 'Image', Icons.image),
-      t('add-icon', 'Icônes', Icons.iconLayer), t('add-shape', 'Forme', Icons.shape), t('background', 'Fond', Icons.background),
+      t('add-icon', 'Icônes', Icons.iconLayer), t('add-shape', 'Forme', Icons.shape), t('pen', 'Plume', Icons.pen, startPen), t('background', 'Fond', Icons.background),
       t('paste', 'Coller', Icons.paste, pasteFromClipboard),
       t('layers', 'Calques', Icons.layers), t('grid', 'Grille', Icons.grid),
       t('zones', grid.safeZones ? 'Zones ✓' : 'Zones', Icons.zones, () => setGrid({ ...grid, safeZones: !grid.safeZones })),
@@ -399,6 +422,8 @@ export function Editor({ id, meta, onBack }: { id: string; meta: Meta; onBack: (
       }} />
     );
     if (panel === 'add-shape') return (
+      <>
+      <button className="btn pen-start" onClick={startPen}>{Icons.pen}<span><b>Tracer à la plume</b><small>Ta propre forme, point par point, coins et courbes</small></span></button>
       <div className="row">
         {(['rect', 'ellipse', 'triangle', 'star', 'line'] as const).map((s) => (
           <button key={s} className="btn" style={{ fontSize: 22, width: 64, height: 64 }} onClick={() => addShape(s)} aria-label={s}>
@@ -411,6 +436,7 @@ export function Editor({ id, meta, onBack }: { id: string; meta: Meta; onBack: (
           </button>
         ))}
       </div>
+      </>
     );
     if (panel === 'grid') return <GridPanel grid={grid} onChange={setGrid} />;
     if (panel === 'align' && multi) return (
@@ -504,7 +530,7 @@ export function Editor({ id, meta, onBack }: { id: string; meta: Meta; onBack: (
 
   const body = panel ? panelBody() : null;
   const sheet = body ? <Sheet key={panel} title={TITLES[panel!] ?? ''} onClose={() => setPanel(null)}>{body}</Sheet> : null;
-  const issuesHint = desktop && !sheet ? <p className="side-empty">Sélectionne un élément pour voir ses réglages.<br /><br />Double-clic sur un texte pour le modifier. Glisse une image depuis ton ordinateur ou colle-la (Ctrl+V).</p> : null;
+  const issuesHint = desktop && !sheet && !penMode ? <p className="side-empty">Sélectionne un élément pour voir ses réglages.<br /><br />Double-clic sur un texte pour le modifier. Glisse une image depuis ton ordinateur ou colle-la (Ctrl+V).</p> : null;
 
   return (
     <div className="editor">
@@ -514,19 +540,20 @@ export function Editor({ id, meta, onBack }: { id: string; meta: Meta; onBack: (
           <b>{doc.name}</b>
           <span><i className={`status-dot ${p.online ? '' : 'off'}`} />{p.online ? `${doc.canvas.width}×${doc.canvas.height}` : 'Hors ligne — reconnexion…'}</span>
         </div>
-        <button className="btn ghost icon" onClick={() => void p.undo()} disabled={!p.canUndo} aria-label="Annuler">{Icons.undo}</button>
-        <button className="btn ghost icon" onClick={() => void p.redo()} disabled={!p.canRedo} aria-label="Rétablir">{Icons.redo}</button>
-        <button className="btn primary" onClick={() => { select(null); setPanel('export'); }}>{Icons.export}<span>Exporter</span></button>
+        <button className="btn ghost icon" onClick={() => void p.undo()} disabled={!p.canUndo || penMode} aria-label="Annuler">{Icons.undo}</button>
+        <button className="btn ghost icon" onClick={() => void p.redo()} disabled={!p.canRedo || penMode} aria-label="Rétablir">{Icons.redo}</button>
+        <button className="btn primary" disabled={penMode} onClick={() => { select(null); setPanel('export'); }}>{Icons.export}<span>Exporter</span></button>
       </header>
 
       <Stage doc={doc} selectedId={selectedId} selectedIds={selectedIds} onSelect={select} onToggle={toggleSelect}
         onSelectMany={(ids) => { setSelectedIds(ids); if (ids.length !== 1) setPanel((x) => (x === 'layers' || x === 'export' ? x : null)); }}
         onTransient={p.setTransient} onCommit={commit}
-        onEditText={(lid) => { setSelectedId(lid); setPanel('text'); }} aiFlash={aiFlash} grid={grid} />
+        onEditText={(lid) => { setSelectedId(lid); setPanel('text'); }} aiFlash={aiFlash} grid={grid}
+        pen={penMode} onPenFinish={finishPen} onPenCancel={() => setPenMode(false)} />
 
       {desktop && <aside className="side">{sheet ?? issuesHint}</aside>}
 
-      <div className="dock">
+      {!penMode && <div className="dock">
         {!desktop && sheet}
         <nav className="toolbar" aria-label="Outils">
           {tools.map((tool) => (
@@ -536,7 +563,7 @@ export function Editor({ id, meta, onBack }: { id: string; meta: Meta; onBack: (
             </button>
           ))}
         </nav>
-      </div>
+      </div>}
 
       <input ref={fileInput} type="file" accept="image/png,image/jpeg,image/webp,image/gif" hidden
         onChange={(e) => { void onFile(e.target.files?.[0]); e.target.value = ''; }} />

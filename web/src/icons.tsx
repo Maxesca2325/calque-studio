@@ -23,6 +23,7 @@ export const Icons = {
   shadow: <I><rect x="3" y="3" width="13" height="13" rx="2" /><path d="M20 8v11a1 1 0 0 1-1 1H8" /></I>,
   glow: <I><circle cx="12" cy="12" r="4" /><path d="M12 2v2M12 20v2M2 12h2M20 12h2M4.9 4.9l1.4 1.4M17.7 17.7l1.4 1.4M4.9 19.1l1.4-1.4M17.7 6.3l1.4-1.4" /></I>,
   cube: <I><path d="M12 3l8 4.5v9L12 21l-8-4.5v-9L12 3z" /><path d="M12 12l8-4.5M12 12v9M12 12L4 7.5" /></I>,
+  pen: <I><path d="M5 19C5 10 10 5 19 5" /><rect x="3" y="17" width="4" height="4" rx="1" /><rect x="17" y="3" width="4" height="4" rx="1" /><path d="M5 19l6-2M19 5l-2 6" opacity=".55" /><circle cx="11" cy="17" r="1.6" /><circle cx="17" cy="11" r="1.6" /></I>,
   curve: <I><path d="M3 17c4-10 14-10 18 0" /></I>,
   band: <I><rect x="2" y="8" width="20" height="8" rx="2" /><path d="M7 12h10" /></I>,
   spacing: <I><path d="M4 7h16M4 12h16M4 17h16" /></I>,

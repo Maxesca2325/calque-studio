@@ -6,6 +6,11 @@ import { hitTest, intersects, layerBounds } from '../../core/geometry';
 import { getCanvasPreset, genericPreset } from '../../core/presets';
 import { browserEnv, onAssetsReady, prepare } from './browserEnv';
 import type { GridSettings } from './panels';
+import { penToPathD, type PenPath, type PenXY } from '../../core/pen';
+import {
+  PEN_CLOSE_PX, newPenDraft, penCancelPending, penCanFinish, penDrag, penPress,
+  penPreviewPath, penRelease, penUndoPoint, type PenDraft,
+} from '../../core/penDraft';
 
 const rad = (d: number) => (d * Math.PI) / 180;
 const r1 = (n: number) => Math.round(n * 10) / 10;
@@ -57,7 +62,8 @@ type Gesture =
   | { kind: 'resize'; id: string; start: Layer; sx: number; sy: number; ax: number; ay: number; keep: boolean }
   | { kind: 'rotate'; id: string; start: Layer }
   | { kind: 'camera'; startScale: number; startD: number; cpx: number; cpy: number }
-  | { kind: 'marquee'; x0: number; y0: number; add: boolean; base: string[] };
+  | { kind: 'marquee'; x0: number; y0: number; add: boolean; base: string[] }
+  | { kind: 'pen' };
 
 interface Props {
   doc: Document;
@@ -71,6 +77,10 @@ interface Props {
   onEditText: (id: string) => void;
   aiFlash: { ids: string[]; key: number };
   grid: GridSettings;
+  /** Pen creation mode: the stage owns the draft, the editor commits or drops it. */
+  pen: boolean;
+  onPenFinish: (path: PenPath) => void;
+  onPenCancel: () => void;
 }
 
 /** Union bounding box of several layers (axis-aligned, rotation included). */
@@ -81,7 +91,7 @@ function unionBounds(layers: Layer[]): Box {
   return { x, y, width: Math.max(...bs.map((b) => b.x + b.width)) - x, height: Math.max(...bs.map((b) => b.y + b.height)) - y };
 }
 
-export function Stage({ doc, selectedId, selectedIds, onSelect, onToggle, onSelectMany, onTransient, onCommit, onEditText, aiFlash, grid }: Props) {
+export function Stage({ doc, selectedId, selectedIds, onSelect, onToggle, onSelectMany, onTransient, onCommit, onEditText, aiFlash, grid, pen, onPenFinish, onPenCancel }: Props) {
   const stageRef = useRef<HTMLDivElement>(null);
   const canvasRef = useRef<HTMLCanvasElement>(null);
   const [size, setSize] = useState({ w: 0, h: 0 });
@@ -90,6 +100,10 @@ export function Stage({ doc, selectedId, selectedIds, onSelect, onToggle, onSele
   const [dists, setDists] = useState<Gap[]>([]);
   const [active, setActive] = useState(false);
   const [marquee, setMarquee] = useState<Box | null>(null);
+  const [draft, setDraft] = useState<PenDraft>(newPenDraft);
+  const [penHover, setPenHover] = useState<PenXY | null>(null);
+  // Every entry into pen mode starts a blank draft; leaving it drops the preview.
+  useEffect(() => { setDraft(newPenDraft()); setPenHover(null); }, [pen]);
   const gesture = useRef<Gesture | null>(null);
   const pointers = useRef(new Map<number, { x: number; y: number }>());
   const lastTap = useRef({ id: '', t: 0 });
@@ -254,6 +268,9 @@ export function Stage({ doc, selectedId, selectedIds, onSelect, onToggle, onSele
       const mx = (a.x + b.x) / 2 - r.left;
       const my = (a.y + b.y) / 2 - r.top;
       gesture.current = { kind: 'camera', startScale: ds, startD: Math.max(1, Math.hypot(b.x - a.x, b.y - a.y)), cpx: (mx - ox) / ds, cpy: (my - oy) / ds };
+      // A second finger means zoom or pan, never a pen point: drop the anchor under the first finger.
+      setDraft(penCancelPending);
+      setPenHover(null);
       onTransient(null);
       latest.current = null;
       setActive(false);
@@ -261,6 +278,13 @@ export function Stage({ doc, selectedId, selectedIds, onSelect, onToggle, onSele
       return;
     }
     if (pointers.current.size > 1) return;
+
+    if (pen) {
+      gesture.current = { kind: 'pen' };
+      setPenHover(null);
+      setDraft((d) => penPress(d, p, view.current?.ds ?? ds));
+      return;
+    }
 
     const additive = e.shiftKey || e.metaKey || e.ctrlKey;
     // A selected layer stays grabbable even if another one is on top at that point.
@@ -309,6 +333,8 @@ export function Stage({ doc, selectedId, selectedIds, onSelect, onToggle, onSele
   }
 
   function onMove(e: RPointerEvent) {
+    // Mouse with no button down: show the segment that would follow the cursor.
+    if (pen && e.pointerType === 'mouse' && !pointers.current.size) { setPenHover(toCanvas(e.clientX, e.clientY)); return; }
     if (!pointers.current.has(e.pointerId)) return;
     pointers.current.set(e.pointerId, { x: e.clientX, y: e.clientY });
     const g = gesture.current;
@@ -328,7 +354,9 @@ export function Stage({ doc, selectedId, selectedIds, onSelect, onToggle, onSele
 
     const p = toCanvas(e.clientX, e.clientY);
 
-    if (g.kind === 'marquee') {
+    if (g.kind === 'pen') {
+      setDraft((d) => penDrag(d, p));
+    } else if (g.kind === 'marquee') {
       setMarquee({ x: Math.min(g.x0, p.x), y: Math.min(g.y0, p.y), width: Math.abs(p.x - g.x0), height: Math.abs(p.y - g.y0) });
     } else if (g.kind === 'move') {
       const dx = p.x - g.px;
@@ -380,7 +408,7 @@ export function Stage({ doc, selectedId, selectedIds, onSelect, onToggle, onSele
     }
   }
 
-  function onUp(e: RPointerEvent) {
+  function onUp(e: RPointerEvent, cancelled = false) {
     pointers.current.delete(e.pointerId);
     const g = gesture.current;
     if (g?.kind === 'camera') {
@@ -400,6 +428,11 @@ export function Stage({ doc, selectedId, selectedIds, onSelect, onToggle, onSele
     setActive(false);
     setMarquee(null);
     if (!g) return;
+    if (g.kind === 'pen') {
+      // A cancelled pointer (the system took the touch) plants nothing.
+      setDraft((d) => (cancelled ? penCancelPending(d) : penRelease(d, end, scale)));
+      return;
+    }
     if (g.kind === 'marquee') {
       const r = { x: Math.min(g.x0, end.x), y: Math.min(g.y0, end.y), width: Math.abs(end.x - g.x0), height: Math.abs(end.y - g.y0) };
       if (r.width * scale < 4 && r.height * scale < 4) {
@@ -422,12 +455,21 @@ export function Stage({ doc, selectedId, selectedIds, onSelect, onToggle, onSele
     transform: l.rotation ? `rotate(${l.rotation}deg)` : undefined,
   });
 
+  const penPath = pen ? penPreviewPath(draft, ds || 1, penHover) : null;
+  const penHint = draft.path.closed
+    ? 'Forme fermée. Touche Terminer pour la créer, ou Retirer un point pour la rouvrir.'
+    : !draft.path.points.length
+      ? 'Touche le dessin pour poser le premier point. Touche et glisse pour partir en courbe.'
+      : draft.path.points.length < 3
+        ? 'Touche pour un coin. Touche et glisse pour une courbe.'
+        : 'Continue ton tracé, ou touche le premier point entouré pour fermer la forme.';
+
   const g = gesture.current;
   const sizeBadge = active && selected && g && g.kind === 'resize'
     ? `${selected.width}×${selected.height}${selected.type === 'text' ? ` · ${Math.round(selected.fontSize)}px` : ''}` : null;
 
   return (
-    <div className="stage" ref={stageRef} onPointerDown={onDown} onPointerMove={onMove} onPointerUp={onUp} onPointerCancel={onUp}>
+    <div className={`stage ${pen ? 'pen-mode' : ''}`} ref={stageRef} onPointerDown={onDown} onPointerMove={onMove} onPointerUp={onUp} onPointerCancel={(e) => onUp(e, true)} onPointerLeave={() => setPenHover(null)}>
       <canvas ref={canvasRef} className="doc" style={{ left: ox, top: oy, width: W * ds, height: H * ds }}
         role="img" aria-label={`Design ${doc.name}`} />
       {grid.show && grid.size * ds >= 3 && (
@@ -513,7 +555,47 @@ export function Stage({ doc, selectedId, selectedIds, onSelect, onToggle, onSele
           {sizeBadge && <span className="badge-size" style={{ left: '50%', top: '100%' }}>{sizeBadge}</span>}
         </div>
       )}
-      {!doc.layers.length && <p className="empty-hint">Ajoute un texte, une image ou une forme — ou demande à ton IA de le faire.</p>}
+      {pen && penPath && ds > 0 && (
+        <svg className="pen-overlay" width={size.w} height={size.h} aria-hidden="true">
+          <g transform={`translate(${ox} ${oy}) scale(${ds})`}>
+            {penToPathD(penPath) && (
+              <path d={penToPathD(penPath)} className={penPath.closed ? 'pen-shape closed' : 'pen-shape'} vectorEffect="non-scaling-stroke" />
+            )}
+            {!draft.path.closed && draft.path.points.length >= 3 && (
+              <circle cx={draft.path.points[0].x} cy={draft.path.points[0].y} r={PEN_CLOSE_PX / ds} className="pen-close-target" vectorEffect="non-scaling-stroke" />
+            )}
+            {penPath.points.map((q, i) => {
+              // Handles only where they help: the anchor being drawn and the one before it.
+              const showHandles = i >= penPath.points.length - 2;
+              return (
+                <g key={i}>
+                  {showHandles && [q.in, q.out].map((h, j) => h && (
+                    <g key={j}>
+                      <line x1={q.x} y1={q.y} x2={h.x} y2={h.y} className="pen-handle-line" vectorEffect="non-scaling-stroke" />
+                      <circle cx={h.x} cy={h.y} r={5.5 / ds} className="pen-handle" vectorEffect="non-scaling-stroke" />
+                    </g>
+                  ))}
+                  <circle cx={q.x} cy={q.y} r={(i === 0 && draft.path.points.length >= 3 && !draft.path.closed ? 9 : 7) / ds}
+                    className={q.kind === 'smooth' ? 'pen-anchor smooth' : 'pen-anchor'} vectorEffect="non-scaling-stroke" />
+                </g>
+              );
+            })}
+          </g>
+        </svg>
+      )}
+
+      {pen && (
+        <div className="pen-bar" onPointerDown={(e) => e.stopPropagation()}>
+          <p className="pen-hint" aria-live="polite"><b>Plume</b> {penHint}<span>Deux doigts pour zoomer ou déplacer la vue, même au milieu du tracé.</span></p>
+          <div className="pen-actions">
+            <button className="btn" onClick={onPenCancel}>Annuler</button>
+            <button className="btn" disabled={!draft.path.points.length} onClick={() => setDraft(penUndoPoint)}>Retirer un point</button>
+            <button className="btn primary" disabled={!penCanFinish(draft)} onClick={() => onPenFinish(draft.path)}>Terminer</button>
+          </div>
+        </div>
+      )}
+
+      {!pen && !doc.layers.length && <p className="empty-hint">Ajoute un texte, une image ou une forme — ou demande à ton IA de le faire.</p>}
 
       <div className="zoom-ctl" onPointerDown={(e) => e.stopPropagation()}>
         <button className="btn ghost icon" aria-label="Dézoomer" onClick={() => zoomBy(1 / 1.25)}>−</button>
